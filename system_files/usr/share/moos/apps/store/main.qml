@@ -1616,6 +1616,7 @@ ApplicationWindow {
             if (win.jobIsTerminal()) {
                 jobPoll.stop()
                 win.applyJobInstalledState(document)
+                win.forgetDeletedKept(document)
                 if (document.action === "refresh-index"
                         && document.state === "success")
                     win.loadIndex()
@@ -2329,6 +2330,16 @@ ApplicationWindow {
         }
         removeSheet.close()
         jobPoll.restart()
+    }
+
+    // Kept files a finished remove deleted leave My apps now, not at the next index.
+    function forgetDeletedKept(document) {
+        if (!document || document.action !== "remove" || win.retainedData.length === 0) return
+        var deleted = (document.items || []).filter(function(item) {
+            return item.state === "done" && item.message_key === "removed_with_data"
+        }).map(function(item) { return item.id })
+        if (deleted.length > 0)
+            win.retainedData = win.retainedData.filter(function(kept) { return deleted.indexOf(kept.id) < 0 })
     }
 
     // Deleting kept files is two deliberate taps: the first arms the row, the second deletes.

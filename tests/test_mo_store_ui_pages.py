@@ -694,6 +694,16 @@ class StoreLifecycleContract(unittest.TestCase):
             {"label": "first tap only arms", "do": "app.deleteRetained(app.retainedData[0])",
              "until": "app.retainedConfirm === 'giada-windows' && !app.jobIsActive()", "settle": 150,
              "timeout": 3000},
+            {"label": "a refused delete keeps the row",
+             "do": "app.forgetDeletedKept({'action': 'remove', 'items': [{'id': 'giada-windows', 'state': 'failed', "
+                   "'message_key': 'not_installed'}]})",
+             "until": "app.retainedData.length === 1 && harness.shown('libraryKeptData')", "settle": 100,
+             "timeout": 2000},
+            {"label": "a finished delete takes the row away",
+             "do": "app.forgetDeletedKept({'action': 'remove', 'items': [{'id': 'giada-windows', 'state': 'done', "
+                   "'message_key': 'removed_with_data'}]})",
+             "until": "app.retainedData.length === 0 && !harness.shown('libraryKeptData')", "settle": 150,
+             "timeout": 3000},
             {"label": "another kind hides the section", "do": "app.libraryKind = 'linux'",
              "until": "app.libraryKind === 'linux' && !harness.shown('libraryKeptData')", "settle": 150,
              "timeout": 3000},
