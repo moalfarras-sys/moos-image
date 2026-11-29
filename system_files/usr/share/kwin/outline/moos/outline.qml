@@ -48,18 +48,41 @@ QuickWindow.Window {
             id: map
             anchors.centerIn: parent
             visible: target.area.width > 0 && target.area.height > 0 && target.width >= width && target.height >= height
-            width: 92
+            width: 104
             height: Math.max(28, Math.min(110, width * target.area.height / Math.max(1, target.area.width)))
             radius: 7
             color: Kirigami.Theme.backgroundColor
-            border.color: Kirigami.Theme.textColor
+            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.45)
+            Grid {
+                anchors.fill: parent
+                anchors.margins: 5
+                columns: 2
+                spacing: 2
+                Repeater {
+                    model: 4
+                    Rectangle {
+                        width: (map.width - 12) / 2
+                        height: (map.height - 12) / 2
+                        radius: 3
+                        color: Qt.alpha(Kirigami.Theme.textColor, 0.15)
+                    }
+                }
+            }
             Rectangle {
-                x: 4 + (target.cell.x - target.area.x) / Math.max(1, target.area.width) * (map.width - 8)
-                y: 4 + (target.cell.y - target.area.y) / Math.max(1, target.area.height) * (map.height - 8)
-                width: Math.min(1, target.cell.width / Math.max(1, target.area.width)) * (map.width - 8)
-                height: Math.min(1, target.cell.height / Math.max(1, target.area.height)) * (map.height - 8)
+                x: 5 + (target.cell.x - target.area.x) / Math.max(1, target.area.width) * (map.width - 10)
+                y: 5 + (target.cell.y - target.area.y) / Math.max(1, target.area.height) * (map.height - 10)
+                width: Math.min(1, target.cell.width / Math.max(1, target.area.width)) * (map.width - 10)
+                height: Math.min(1, target.cell.height / Math.max(1, target.area.height)) * (map.height - 10)
                 radius: 3
                 color: target.accent
+                component Glide: NumberAnimation {
+                    duration: Kirigami.Units.shortDuration
+                    easing.type: Easing.OutCubic
+                }
+                Behavior on x { enabled: preview.visible; Glide {} }
+                Behavior on y { enabled: preview.visible; Glide {} }
+                Behavior on width { enabled: preview.visible; Glide {} }
+                Behavior on height { enabled: preview.visible; Glide {} }
             }
         }
     }
