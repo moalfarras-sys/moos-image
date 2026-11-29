@@ -17,6 +17,19 @@
    "route": "moos://settings/window-scripts"
   },
   {
+   "id": "store-library-kept-files",
+   "merged": "2026-11-29T17:30:00Z",
+   "glyph": "install",
+   "title": {
+    "ar": "متجر أغنى وتطبيقاتي أوضح",
+    "en": "A richer Store and a clearer My apps"
+   },
+   "body": {
+    "ar": "أضيف 64 تطبيقاً بأسماء ووصف عربي: مشغّلات فيديو وموسيقى، أدوات تصميم وطباعة ثلاثية الأبعاد، محاكيات ألعاب كلاسيكية وألعاب جديدة. تطبيقاتي تعرض الآن أسماء وأيقونات صحيحة، والملفات التي أبقتها إزالة برامج ويندوز مع حجمها لتحذفها بنقرتين عند الحاجة.",
+    "en": "64 more apps with Arabic names and descriptions: video and music players, design and 3D printing tools, classic console emulators and new games. My apps now shows proper names and icons, plus the files removed Windows programs kept, with their size, to delete in two taps when you want."
+   }
+  },
+  {
    "id": "mova-library-touch-and-words",
    "merged": "2026-11-25T09:00:00Z",
    "glyph": "grid",

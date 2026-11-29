@@ -216,6 +216,9 @@ ApplicationWindow {
     property var installedApps: []
     property var installedVariants: []
     property var libraryApps: []
+    // Files an ordinary remove kept (index "retained"): shown in My apps, deleted only on request.
+    property var retainedData: []
+    property string retainedConfirm: ""
     property string query: ""
     property string searchKind: "all"
     property var searchMatches: []
@@ -1345,6 +1348,7 @@ ApplicationWindow {
         win.storeCategories = win.resolveCategories(document.categories || [])
         win.collections = win.resolveCollections(document.collections || [])
         win.featured = win.resolveFeatured(document.featured || [])
+        win.retainedData = Array.isArray(document.retained) ? document.retained : []
         win.recompute()
         win.recomputeLibrary()
         if (win.query !== "") win.runSearch()
@@ -2326,6 +2330,33 @@ ApplicationWindow {
         removeSheet.close()
         jobPoll.restart()
     }
+
+    // Deleting kept files is two deliberate taps: the first arms the row, the second deletes.
+    function deleteRetained(item) {
+        if (!item || !item.id) return
+        if (win.jobIsActive()) {
+            win.flash(win.rtl ? "انتظر اكتمال العملية الحالية" : "Wait for the current operation")
+            return
+        }
+        if (win.retainedConfirm !== item.id) {
+            win.retainedConfirm = item.id
+            retainedConfirmTimer.restart()
+            return
+        }
+        win.retainedConfirm = ""
+        if (typeof MoosStore === "undefined" || typeof MoosStore.removeAppData !== "function") {
+            win.flash(win.needsUpdateText)
+            return
+        }
+        win.expectJob("remove", [item.id])
+        if (!MoosStore.removeAppData(item.id)) {
+            win.waitingForJob = false
+            win.flash(win.rtl ? "تعذّر بدء الحذف" : "Could not start deleting")
+            return
+        }
+        jobPoll.restart()
+    }
+    Timer { id: retainedConfirmTimer; interval: 5000; onTriggered: win.retainedConfirm = "" }
 
     function updateAll() {
         if (win.jobIsActive()) return

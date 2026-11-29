@@ -682,6 +682,27 @@ class StoreLifecycleContract(unittest.TestCase):
                 self.assertIn(f"STORE WALK DONE {len(steps)}", result.stderr)
                 self.assertEqual(problems(result.stderr), [], result.stderr[-6000:])
 
+    def test_kept_files_from_removed_programs_show_and_need_two_taps(self):
+        # V3, 2026-11-29: 2 GB kept by two removed Windows programs had no Store surface.
+        kept = [{"id": "giada-windows", "kind": "windows", "name_en": "Giada · Windows",
+                 "name_ar": "Giada · ويندوز", "listed": False, "icon": None, "bytes": 1000464384}]
+        steps = [
+            {"label": "My apps with kept files", "do": "app.navigate('library'); app.libraryKind = 'all'; "
+                                                       "app.retainedData = " + json.dumps(kept, ensure_ascii=False),
+             "until": "app.page === 'library' && harness.shown('libraryKeptData')", "settle": 300,
+             "timeout": 5000},
+            {"label": "first tap only arms", "do": "app.deleteRetained(app.retainedData[0])",
+             "until": "app.retainedConfirm === 'giada-windows' && !app.jobIsActive()", "settle": 150,
+             "timeout": 3000},
+            {"label": "another kind hides the section", "do": "app.libraryKind = 'linux'",
+             "until": "app.libraryKind === 'linux' && !harness.shown('libraryKeptData')", "settle": 150,
+             "timeout": 3000},
+        ]
+        for locale in ("ar", "en"):
+            with self.subTest(locale=locale), tempfile.TemporaryDirectory() as directory:
+                result = run_walk(dict(VARIANTS[0], language=locale), STORE, Path(directory) / "store", steps=steps)
+                self.assertEqual(result.returncode, 0, result.stdout[-3000:] + result.stderr[-3000:])
+
     def test_library_explains_how_each_installation_is_managed(self):
         steps = []
         for item, ar, en in [

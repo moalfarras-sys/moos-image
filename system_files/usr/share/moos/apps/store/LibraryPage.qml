@@ -130,6 +130,112 @@ Item {
             Keys.onPressed: (event) => MoUI.KeyboardViewport.pageScrollKeys(libraryList, event)
             onActiveFocusChanged: if (activeFocus && count > 0 && currentIndex < 0) currentIndex = 0
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            // Files an ordinary remove kept (a Windows program keeps its own data by default):
+            // what they are, how much room they take, and a deliberate two-tap delete. Nothing
+            // here deletes by itself, and a kept program that the catalogue still offers can
+            // simply be installed again over its files.
+            footer: Item {
+                id: kept
+                width: libraryList.width
+                visible: library.win.retainedData.length > 0 && library.win.libraryKind === "all"
+                height: visible ? keptColumn.implicitHeight + library.design.space5 : 0
+                ColumnLayout {
+                    id: keptColumn
+                    objectName: "libraryKeptData"
+                    x: 0
+                    y: library.design.space5
+                    width: parent.width
+                    spacing: library.design.space2
+                    Text {
+                        horizontalAlignment: Text.AlignLeft
+                        Layout.fillWidth: true
+                        text: library.win.local("ملفات محفوظة من برامج أزلتها", "Files kept from programs you removed")
+                        color: library.win.txt
+                        font.family: library.win.uiFont
+                        font.pixelSize: library.win.typePx(15)
+                        font.weight: Font.DemiBold
+                    }
+                    Text {
+                        horizontalAlignment: Text.AlignLeft
+                        Layout.fillWidth: true
+                        text: library.win.local("أبقت الإزالة إعدادات هذه البرامج وملفاتها. احذفها إن لم تعد تحتاجها.",
+                                                "Removing these programs kept their settings and files. Delete them if you no longer need them.")
+                        color: library.win.txt2
+                        wrapMode: Text.Wrap
+                        font.family: library.win.uiFont
+                        font.pixelSize: library.win.typePx(12)
+                    }
+                    Repeater {
+                        model: kept.visible ? library.win.retainedData : []
+                        delegate: Rectangle {
+                            id: keptRow
+                            required property var modelData
+                            readonly property bool armed: library.win.retainedConfirm === keptRow.modelData.id
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.max(library.win.fs(64), keptWords.implicitHeight + library.design.space3 * 2)
+                            radius: library.design.radiusCard
+                            // The MoOS corner: the top-trailing corner is square.
+                            topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, library.design.radiusSquare) : radius
+                            topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, library.design.radiusSquare)
+                            color: library.win.cardColor
+                            border.width: 1
+                            border.color: keptRow.armed ? library.win.warningInk : library.win.cardBorder
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: library.design.space4
+                                anchors.rightMargin: library.design.space4
+                                spacing: library.design.space4
+                                Glyph {
+                                    win: library.win
+                                    Layout.preferredWidth: library.win.fs(32)
+                                    Layout.preferredHeight: library.win.fs(32)
+                                    name: "folder"
+                                    tint: library.win.txt2
+                                }
+                                ColumnLayout {
+                                    id: keptWords
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Text {
+                                        horizontalAlignment: Text.AlignLeft
+                                        Layout.fillWidth: true
+                                        text: library.win.rtl ? keptRow.modelData.name_ar : keptRow.modelData.name_en
+                                        color: library.win.txt
+                                        font.family: library.win.uiFont
+                                        font.pixelSize: library.win.typePx(14)
+                                        font.weight: Font.DemiBold
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        horizontalAlignment: Text.AlignLeft
+                                        Layout.fillWidth: true
+                                        text: keptRow.armed
+                                              ? library.win.local("انقر «احذف» مرة أخرى لحذف هذه الملفات نهائياً",
+                                                                  "Tap Delete again to delete these files for good")
+                                              : (keptRow.modelData.bytes > 0
+                                                 ? library.win.sizeText(keptRow.modelData.bytes)
+                                                 : library.win.local("الحجم غير معروف", "Size unknown"))
+                                        color: keptRow.armed ? library.win.warningInk : library.win.txt2
+                                        font.family: library.win.uiFont
+                                        font.pixelSize: library.win.typePx(12)
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                                ActionButton {
+                                    objectName: "deleteKept-" + keptRow.modelData.id
+                                    win: library.win
+                                    pill: true
+                                    label: keptRow.armed ? library.win.local("احذف نهائياً", "Delete for good")
+                                                         : library.win.local("احذف", "Delete")
+                                    glyphName: "trash"
+                                    enabled: !library.win.jobIsActive()
+                                    triggered: function() { library.win.deleteRetained(keptRow.modelData) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             delegate: Rectangle {
                 id: entry
                 required property var modelData

@@ -91,6 +91,34 @@ The Library opens the existing native application's Task Manager page through
 the fixed `moos://app/task-manager` route. The stock launcher remains upstream's;
 MoOS adds no duplicate desktop entry or background process monitor.
 
+## Kept files, readable names and launcher pictures (2026-11-29)
+
+- **Kept files.** An ordinary Windows remove keeps the program's portable files
+  (`<id>/retained-app` with `<id>/.retained.json`, schema 1, naming the id). The index now
+  publishes them as top-level `retained: [{id, kind:"windows", name_en, name_ar, listed,
+  icon, bytes}]` (`bytes` null past 200 000 entries), read through
+  `moos_windows_portable.retained_record()`: a foreign or malformed receipt, a linked folder
+  or an installed receipt is not kept data. My apps lists them at the end with their size;
+  "Delete" arms the row and a second tap within five seconds runs
+  `moos-storectl remove --delete-data <id>`. A kept program the catalogue no longer offers
+  is reachable only by that explicit delete; an ordinary remove never touches kept files.
+  Measured on the V3: DOSBox Staging and Giada kept 1.06 GB and 1.00 GB with no Store surface.
+- **Readable file-installed APK names.** `android_display_name()` turns
+  `krita-x86_64-5.3.5-release-signed.apk` into "Krita": architecture, version and build
+  words are dropped, and an empty result falls back to the package's last part.
+- **Launcher pictures.** MoOS gives Files, Disks and Phone interface symbols
+  (`moos-folder-symbolic`, …) that live among actions. `moos_store_desktop.launcher_icon()`
+  tries the launcher's own application names first, then the symbol in the actions,
+  places, devices and status contexts, so no row falls back to a letter tile.
+- **Catalogue.** 64 curated Flathub entries (media, 3D printing and CAD, office and
+  tasks, mail and chat, emulators and games) with Arabic names, descriptions and
+  keywords, verified against Flathub's appstream and summary endpoints on 2026-11-29;
+  eight are x86_64-only and say so. Two new collections: `retro-gaming` and
+  `make-and-print`. Dolphin Emulator stays reachable through the Flathub index only: its
+  id's domain part is not canonical for the catalogue gate. Transliterations were unified
+  across platform variants (Joplin, Jellyfin, Xournal++, PeaZip, Upscayl) and imported APK
+  labels were shortened (Tasks.org, AnkiDroid, OpenKeychain, OsmAnd, Etar).
+
 ## catalog.json (v2)
 
 Top level: `_comment`, `categories[]`, `collections[]`, `featured[]`, `bundles[]`, `apps[]`.

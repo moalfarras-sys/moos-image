@@ -154,6 +154,53 @@ def read_receipt(path: Path) -> dict:
         os.close(fd)
 
 
+def retained_record(data: Path, app_id: str) -> dict:
+    """The receipt of portable data an ordinary remove kept, when it is exactly MoOS's own.
+
+    Only a schema-1 receipt naming this id, beside a real (not linked) kept program folder
+    and with no installed receipt, counts: anything else is unknown data and stays untouched.
+    """
+    if not ID.fullmatch(app_id):
+        return {}
+    folder = data / "moos/windows-apps"
+    base = folder / app_id
+    try:
+        _directory(base)
+        _directory(base / "retained-app")
+        if (folder / f"{app_id}.json").exists() or (base / "app").exists():
+            return {}
+        kept = read_receipt(base / ".retained.json")
+    except (Error, OSError):
+        return {}
+    if kept.get("schema") != 1 or kept.get("id") != app_id:
+        return {}
+    return kept
+
+
+def retained_bytes(data: Path, app_id: str, *, limit: int = 200_000) -> int | None:
+    """Bytes held by one kept program folder and its settings; None past `limit` entries."""
+    base = data / "moos/windows-apps" / app_id
+    total, seen, stack = 0, 0, [base]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as entries:
+                for entry in entries:
+                    seen += 1
+                    if seen > limit:
+                        return None
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                        elif entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_blocks * 512
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return total
+
+
 def installed_record(data: Path, app_id: str, *, unlisted: bool = False) -> dict:
     """Read Windows metadata using the transaction's receipt limit and ownership checks.
 

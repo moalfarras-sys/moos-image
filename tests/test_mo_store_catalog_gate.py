@@ -93,8 +93,9 @@ class TheShippedCatalogue(unittest.TestCase):
 
     def test_it_has_the_v2_shape(self):
         self.assertEqual({c["id"] for c in SHIPPED["categories"]}, gate.CATEGORY_IDS)
-        self.assertEqual(len(SHIPPED["collections"]), 18)
-        self.assertLessEqual({"craft-family", "instead-of-adobe", "music-workbench", "study-toolkit"},
+        self.assertEqual(len(SHIPPED["collections"]), 20)
+        self.assertLessEqual({"craft-family", "instead-of-adobe", "music-workbench", "study-toolkit",
+                              "retro-gaming", "make-and-print"},
                              {row["id"] for row in SHIPPED["collections"]})
         self.assertTrue(5 <= len(SHIPPED["featured"]) <= 7)
         self.assertEqual(len(SHIPPED["bundles"]), 5)

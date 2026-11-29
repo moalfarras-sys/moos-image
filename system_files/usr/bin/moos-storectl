@@ -3349,6 +3349,9 @@ class Controller:
     def _unlisted_windows(self, app_id: str) -> bool:
         return bool(self._library("moos_windows_portable").installed_record(data_home(), app_id, unlisted=True))
 
+    def _retained_windows(self, app_id: str) -> bool:
+        return bool(self._library("moos_windows_portable").retained_record(data_home(), app_id))
+
     def _remove_unlisted(self, app_id: str, delete_data: bool, remove: Callable) -> tuple[int, dict[str, Any]]:
         """Use the installation's normal remover when its catalogue entry is retired."""
         try:
@@ -3964,6 +3967,10 @@ class Controller:
             return self._remove_unlisted(app_id, delete_data, self._remove_vendor)
         if recipe is None and self._unlisted_windows(app_id):
             return self._remove_unlisted(app_id, delete_data, self._remove_windows)
+        # Files a person kept when removing a Windows program the catalogue no longer offers:
+        # only an explicit "delete its data" reaches them, never an ordinary remove.
+        if recipe is None and delete_data and self._retained_windows(app_id):
+            return self._remove_unlisted(app_id, True, self._remove_windows)
         package = self._dropped_android_package(app_id)
         if package:
             return self._remove_android_record(package, delete_data, app_id=app_id)
