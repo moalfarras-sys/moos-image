@@ -49,7 +49,8 @@ class ReleaseCandidateScript(unittest.TestCase):
             root = Path(folder)
             upstream, author, checkout = (root / name for name in ('upstream', 'author', 'review'))
             env = {**os.environ, 'GIT_CONFIG_NOSYSTEM': '1',
-                   'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_TERMINAL_PROMPT': '0'}
+                   'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_TERMINAL_PROMPT': '0',
+                   'TMPDIR': str(root)}
 
             def git(*args, cwd=None):
                 return subprocess.check_output(
