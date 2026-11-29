@@ -34,6 +34,8 @@ Type=simple
 # five-second D-Bus/polkit stall is killed and falls through to the same agent
 # without inhibition. No probe/execute race and no active-but-agentless unit.
 ExecStart=/usr/libexec/mo-remote-start
+# Dispose normally removes these session markers. Also retire them after a crash.
+ExecStopPost=-/usr/bin/find %t/mo-remote -maxdepth 1 -type f ( -name presence-active-* -o -name presence-paused-* ) -delete
 Restart=on-failure
 RestartSec=3
 # The desktop portal helper owns a PipeWire main loop and does not always leave on SIGTERM. The

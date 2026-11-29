@@ -274,3 +274,6 @@ ButtonsOnLeft=XIA
 ButtonsOnRight=_
 BorderSize=None
 BorderSizeAuto=false
+
+[Outline]
+QmlPath=kwin/outline/moos/outline.qml
