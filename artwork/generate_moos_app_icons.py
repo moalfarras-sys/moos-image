@@ -128,6 +128,22 @@ MARKS: dict[str, dict[str, str]] = {
   </g>
 """,
     },
+    # Nasaq (2026-11-29): a main section and two beside it; the active section holds the
+    # snap point. KWin script and settings icon, not a launcher.
+    "moos-nasaq": {
+        "tile": "Highlight",
+        "ink": "HighlightedText",
+        "body": """
+  <g class="$INK" fill="currentColor">
+    <rect x="268" y="268" width="236" height="488" rx="60"/>
+    <rect x="540" y="268" width="216" height="226" rx="60" opacity=".46"/>
+    <rect x="540" y="530" width="216" height="226" rx="60" opacity=".46"/>
+  </g>
+  <g class="$TILE" fill="currentColor">
+    <circle cx="386" cy="512" r="40"/>
+  </g>
+""",
+    },
     "moos-pc-remote": {
         "tile": "Highlight",
         "ink": "HighlightedText",

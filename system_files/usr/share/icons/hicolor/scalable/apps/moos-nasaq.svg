@@ -6,8 +6,7 @@
        palette icon theme (FollowsColorScheme=false).  Glass sheens are white/black
        opacity only — theme-safe material.  No clipPath: every fill is a rounded
        rect so Plasma cannot paint a square scratch behind the squircle.
-       Generated with icon_svg() from artwork/generate_moos_app_icons.py (Nasaq mark:
-       a main section and two beside it, the active section holding the snap point). -->
+       Regenerate with artwork/generate_moos_app_icons.py. -->
   <defs>
     <style id="current-color-scheme" type="text/css">
       .ColorScheme-Text { color: #e8f1ef; }
