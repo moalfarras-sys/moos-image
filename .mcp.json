@@ -66,6 +66,18 @@
       ]
     },
 
+    "moos-station": {
+      "type": "stdio",
+      "command": "python3",
+      "args": ["scripts/mcp-moos-station.py"],
+      "$comment": [
+        "Read-only answers to the questions AGENTS.md requires before any edit: booted and",
+        "staged signed deployments, outputs and scale, failed units, user-local copies that",
+        "shadow the image, loaded KWin scripts/effects and Mo Store state. Standard library",
+        "only, no credentials, changes nothing. See docs/MCP.md."
+      ]
+    },
+
     "image-gen": {
       "type": "stdio",
       "command": "bash",

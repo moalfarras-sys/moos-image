@@ -482,6 +482,8 @@ check:
     # silently makes its whole && chain false. onCurrentDesktop is exactly that on KWin 6.7.5:
     # the first version arranged nothing and said so. These are the live-measured properties.
     python3 tests/test_moos_arrange.py
+    # Nasaq: chosen layouts with memory on KWin tiles, the menu bridge, the group opener, Glide.
+    python3 tests/test_moos_nasaq.py
     # The full Launcher must be operable with the keyboard alone: sidebar
     # focus + activation keys, search-field <-> content crossing, Shift+Tab.
     python3 tests/test_moos_launcher_keyboard.py
@@ -704,6 +706,7 @@ check:
     # pasted API key, an unapproved server, or a quietly deleted deny rule all reach
     # the next agent — and the first of those reaches the public internet.
     python3 tests/test_mcp_config.py
+    python3 tests/test_mcp_moos_station.py
     python3 tests/test_workflow_security.py
     # Same gate build.sh runs against the finished image, pointed at the tree that
     # is about to become it. Keeping it here means a drifted catalogue recipe or a
