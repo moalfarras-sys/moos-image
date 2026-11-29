@@ -3,6 +3,20 @@
  "_": "What a person can SEE or DO after an update, newest first. One entry per user-visible change, written for the owner of the machine, not for a developer: what it is, where it is, and (when MoOS has a route to it) a way to try it now. 'merged' is when the change reached main (a little later is fine, earlier is not: an entry dated before a machine's previous system is never marked new there); a machine marks an entry new when the system it ran BEFORE the update was built earlier than that. tests/test_whats_new.py reads every entry the way MoOS Settings will.",
  "entries": [
   {
+   "id": "nasaq-window-layouts",
+   "merged": "2026-11-29T18:00:00Z",
+   "glyph": "grid",
+   "title": {
+    "ar": "نَسَق: أنت تختار تقسيم الشاشة ويتذكّره",
+    "en": "Nasaq: you choose the split, it remembers"
+   },
+   "body": {
+    "ar": "اضغط Meta+Z أو اسحب نافذة نحو الأعلى واختر قسمين أو ثلاثة أو أربعة، ثم اختر بنفسك برنامج كل قسم. يتذكّر نَسَق البرامج التي رتّبتها معاً ويعيدها عند فتحها، وتفتح المجموعة المثبّتة بـMeta+Ctrl+رقم. النوافذ المتجاورة تتغيّر معاً وتنساب إلى أماكنها.",
+    "en": "Press Meta+Z or drag a window towards the top, pick two, three or four sections and choose each program yourself. Nasaq remembers programs you arranged together and restores them when they open; a pinned group opens with Meta+Ctrl+number. Neighbours resize together and glide into place."
+   },
+   "route": "moos://settings/window-scripts"
+  },
+  {
    "id": "mova-library-touch-and-words",
    "merged": "2026-11-25T09:00:00Z",
    "glyph": "grid",
@@ -966,19 +980,6 @@
     "en": "Choose one of the sixteen MoOS looks, your desktop image, glass clarity and wallpaper motion on one page under Appearance & Style. A look is marked only once the desktop confirms it, and Undo brings the previous one back."
    },
    "route": "moos://settings/themes"
-  },
-  {
-   "id": "moai-desktop-control",
-   "merged": "2026-09-25T09:00:00Z",
-   "glyph": "ai",
-   "title": {
-    "ar": "Mo AI يرتّب سطح المكتب ويفتح أي إعداد",
-    "en": "Mo AI arranges your desktop and opens any setting"
-   },
-   "body": {
-    "ar": "اطلب من Mo AI عرض كل النوافذ أو ترتيبها أنصافاً أو أثلاثاً، أو تبديل سطح المكتب، أو عدم الإزعاج، أو كتم الميكروفون، أو تغيير لغة لوحة المفاتيح. ويفتح لك الصفحة الصحيحة من الإعدادات مباشرة، ويخبرك إن لم يستطع.",
-    "en": "Ask Mo AI to show all windows, arrange them in halves or thirds, switch desktops, turn on do not disturb, mute the microphone or change the keyboard language. It opens the exact settings page you need, and tells you when it cannot."
-   }
   }
  ]
 }

@@ -25,10 +25,15 @@ make the feature real rather than shipped:
 4.  kwinrc enables it — a script nothing enables is a file, not a feature;
 5.  every menu entry it offers has a handler, because `AGENTS.md` forbids a dead action;
 6.  the automatic arrangement (owner steering 2026-11-23: two programs split the screen,
-    four take a quarter each) runs from real add/remove/minimise signals: halves, main and
-    two, quarters, a fifth window floating, a lone survivor taking the area, portrait rows,
-    a window that cannot shrink refusing the layout, dialogs ignored, and the Meta+Alt+A
-    toggle with its on-screen notice. The previous script, which had none of it, must fail.
+    four take a quarter each) runs from real add/remove/minimise signals once a person turns
+    it on: halves, main and two, quarters, a fifth window floating, a lone survivor taking
+    the area, portrait rows, a window that cannot shrink refusing the layout, dialogs
+    ignored, and the Meta+Alt+A toggle with its on-screen notice. The previous script,
+    which had none of it, must fail;
+7.  that every-window mode ships OFF (owner steering 2026-11-29: "I choose which program is
+    split, not the system"): with no setting, two opened programs keep their own places.
+    Nasaq (tests/test_moos_nasaq.py) owns chosen layouts and their memory, and the window
+    menu's "Choose a layout…" invokes Nasaq's registered action for that window.
 """
 
 from __future__ import annotations
@@ -68,13 +73,24 @@ function run(override, kind, throughMenu = false) {
     const other = window();
     const shortcuts = {};
     let menu;
+    const calls = [];
     const context = {console: {info() {}}, KWin: {MaximizeArea: 1},
         workspace: {activeWindow: leader, currentDesktop: "current", stackingOrder: [other, leader],
             clientArea() { return {x: 0, y: 0, width: 1280, height: 720}; }},
+        callDBus(...args) { calls.push(args); },
         registerShortcut(name, text, keys, callback) { shortcuts[name] = callback; },
         registerUserActionsMenu(callback) { menu = callback; }};
     vm.runInNewContext(SOURCE, context);
-    const item = throughMenu ? menu(leader).items[kind === "centre" ? 4 : 0] : null;
+    if (kind === "layout") {
+        context.workspace.activeWindow = other;
+        const choose = menu(leader).items.find(i => i.text.includes("Choose a layout"));
+        choose.triggered();
+        assert.equal(context.workspace.activeWindow, leader, "the menu's window becomes the one Nasaq arranges");
+        assert.deepEqual(calls, [["org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component",
+                                  "invokeShortcut", "Nasaq: Choose layout"]], "the menu invokes Nasaq's registered action");
+        return writes;
+    }
+    const item = throughMenu ? menu(leader).items.find(i => i.text.includes(kind === "centre" ? "Centre" : "Halves")) : null;
     Object.assign(leader, override);
     if (item) item.triggered();
     else shortcuts["MoOS Arrange: " + kind]();
@@ -88,6 +104,7 @@ for (const kind of ["centre", "halves", "thirds", "quarters", "main"]) {
         assert.equal(run(excluded, kind), 0, kind + " moved windows from excluded anchor " + JSON.stringify(excluded));
     }
 }
+assert.equal(run({}, "layout"), 0, "choosing a layout moves nothing until Nasaq's picker is answered");
 assert.equal(run({fullScreen: true}, "centre", true), 0, "menu must revalidate its anchor");
 assert.equal(run({resizeable: false}, "halves", true), 0, "stale menu must not rearrange other windows");
 '''
@@ -105,7 +122,9 @@ function signal() { const slots = []; return {connect(f) { slots.push(f); }, emi
 function desk(area) {
     const output = {geometry: {...area}}; const stack = []; const added = signal(); const removed = signal();
     const shortcuts = {}; const osd = []; let menu; let serial = 0;
+    // The person has turned the every-window mode on (it ships off since 2026-11-29).
     const context = {console: {info() {}}, KWin: {MaximizeArea: 1},
+        readConfig(key, fallback) { return key === "AutoArrange" ? true : fallback; },
         callDBus(...a) { osd.push(a.join(" ")); },
         registerShortcut(n, t, k, f) { shortcuts[n] = f; }, registerUserActionsMenu(f) { menu = f; },
         workspace: {currentDesktop: "current", currentActivity: "here", stackingOrder: stack, activeWindow: null,
@@ -196,7 +215,7 @@ const manual = desk(wide);
 manual.shortcuts["MoOS Arrange: auto"]();
 const normal = manual.open();
 const large = manual.open({minSize: {width: 1000, height: 250}});
-manual.menu()(normal).items[0].triggered();
+manual.menu()(normal).items.find(i => i.text.includes("Halves")).triggered();
 assert.equal(normal.writes + large.writes, 0, "a later window must veto the whole menu action");
 manual.shortcuts["MoOS Arrange: centre"]();
 assert.equal(large.writes, 0, "centring must keep the client's minimum");
@@ -229,6 +248,36 @@ off.resize(portrait);
 assert.equal(o1.writes + o2.writes, 0, "turned off, nothing moves");
 const item = off.menu()(o1).items.find(i => i.checkable);
 assert.ok(item && typeof item.triggered === "function" && item.checked === false, "the menu shows the checkable state");
+"""
+    return subprocess.run([shutil.which("node") or "node", "-e",
+                           "const SOURCE = " + json.dumps(source) + ";\n" + harness],
+                          text=True, capture_output=True, timeout=15)
+
+
+def default_contract(source: str) -> subprocess.CompletedProcess[str]:
+    """With no configuration at all, opening two programs must not move either."""
+    harness = r"""
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+function signal() { const slots = []; return {connect(f) { slots.push(f); }, emit(...a) { for (const f of slots) f(...a); }}; }
+const output = {geometry: {x: 0, y: 0, width: 1280, height: 720}}; const stack = []; const added = signal();
+const context = {console: {info() {}}, KWin: {MaximizeArea: 1}, callDBus() {},
+    registerShortcut() {}, registerUserActionsMenu() {},
+    workspace: {currentDesktop: "current", currentActivity: "here", stackingOrder: stack, activeWindow: null,
+        windowAdded: added, windowRemoved: signal(), windowList() { return stack.slice(); },
+        screens: [output], screensChanged: signal(), clientArea(option, w) { return w.output.geometry; }}};
+vm.runInNewContext(SOURCE, context);
+let serial = 0;
+function open() {
+    let g = {x: 300 + 40 * serial, y: 200, width: 400, height: 300};
+    const w = {internalId: "w" + (++serial), normalWindow: true, minimized: false, skipTaskbar: false,
+        skipSwitcher: false, fullScreen: false, desktops: [], output, moveable: true, resizeable: true,
+        writes: 0, minimizedChanged: signal(), get clientGeometry() { return g; },
+        get frameGeometry() { return g; }, set frameGeometry(v) { ++w.writes; g = v; }};
+    stack.push(w); context.workspace.activeWindow = w; added.emit(w); return w;
+}
+const a = open(); const b = open();
+assert.equal(a.writes + b.writes, 0, "two programs keep their places until the person chooses");
 """
     return subprocess.run([shutil.which("node") or "node", "-e",
                            "const SOURCE = " + json.dumps(source) + ";\n" + harness],
@@ -333,10 +382,21 @@ def main() -> int:
             errors.append("automatic arrangement contract failed: " + automatic.stderr[-2500:])
         # A script that never arranges by itself (the mode forced off, as before
         # 2026-11-23) must fail the same contract, or the contract proves nothing.
-        disabled = source.replace('let autoArrange = setting("AutoArrange", true);',
+        disabled = source.replace('let autoArrange = setting("AutoArrange", false);',
                                   'let autoArrange = false;')
         if disabled == source or auto_contract(disabled).returncode == 0:
             errors.append("a script with the automatic arrangement switched off passed its contract")
+        # 7. Shipped off: without a setting, two programs keep their own places.
+        default = default_contract(source)
+        if default.returncode:
+            errors.append("the every-window mode must ship off: " + default.stderr[-1500:])
+        forced_on = source.replace('let autoArrange = setting("AutoArrange", false);',
+                                   'let autoArrange = true;')
+        if forced_on == source or default_contract(forced_on).returncode == 0:
+            errors.append("a script that arranges every window by default passed the default-off contract")
+        schema = (PACKAGE / "contents/config/main.xml").read_text(encoding="utf-8")
+        if not re.search(r'<entry name="AutoArrange" type="bool">\s*<default>false</default>', schema):
+            errors.append("contents/config/main.xml must default AutoArrange to false, as the script does")
 
     if errors:
         print("GATE FAIL: tests/test_moos_arrange.py")

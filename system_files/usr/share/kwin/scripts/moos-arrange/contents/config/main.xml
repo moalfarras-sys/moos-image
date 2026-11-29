@@ -6,7 +6,7 @@
   <kcfgfile name=""/>
   <group name="">
     <entry name="AutoArrange" type="bool">
-      <default>true</default>
+      <default>false</default>
     </entry>
   </group>
 </kcfg>

@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+"""Prove Nasaq's snap layouts, Snap Assist and memory on a private native KWin.
+
+Owner steering, 2026-11-29: "two, three or four sections; I choose which program
+goes into which section, not the system; make it smart, with memory, and let me
+make shortcuts for programs that work together."
+
+This starts a private `kwin_wayland --virtual` (its own bus, runtime, HOME and XDG
+directories, no service activation), loads the SOURCE declarative script and the
+source org.moos.ui module, opens real Wayland client windows with their own
+desktop file names, and drives the actual surfaces with real pointer events through the private
+compositor's EIS endpoint (the libei client Mawj uses), never a host input device.
+KWin gives a script's window no keyboard focus (InternalWindow::acceptsFocus), so
+the surfaces are pointer/touch surfaces and their positions come from review-only
+markers that the private configuration switches on:
+
+  1. Meta+Z's registered action opens the picker for the active window (picture);
+  2. a click chooses "halves", left section; Snap Assist offers the other windows,
+     and a click places the first offer on the right (pictures);
+  3. KWin's own custom tiles hold both windows (window.tile), at the padded halves;
+  4. the memory file holds the group by desktop file name, never a window title;
+  5. closing and reopening the partner restores the remembered halves by itself;
+  6. "Three columns" fills three sections, the other two through Snap Assist;
+  7. a negative control: the same source with RememberGroups forced off records
+     nothing and does not restore.
+
+Software compositor evidence only: no physical display, touch or owner session.
+
+    python3 scripts/review/nasaq-native.py [--keep]
+"""
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+PACKAGE = ROOT / "system_files/usr/share/kwin/scripts/moos-nasaq"
+QML_SOURCE = ROOT / "system_files/usr/lib64/qt6/qml"
+QDBUS = "/usr/lib64/qt6/bin/qdbus"
+
+r = pathlib.Path(tempfile.mkdtemp(prefix="moos-nasaq-native-"))
+print(r, flush=True)
+for d in ("home", "runtime", "config", "cache", "data"):
+    (r / d).mkdir(mode=0o700)
+# The signed host may install enabled copies; only the named source runs here.
+(r / "config/kwinrc").write_text("[Plugins]\nmoos-arrangeEnabled=false\nmoos-nasaqEnabled=false\nmoos-glideEnabled=false\n"
+                                "\n[Script-nasaq_on]\nReviewMarkers=true\n\n[Script-nasaq_off]\nReviewMarkers=true\n")
+(r / "bus.conf").write_text(
+    "<busconfig><type>session</type><listen>unix:path=" + str(r / "bus") + "</listen><auth>EXTERNAL</auth>"
+    '<policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/>'
+    "</policy></busconfig>")
+env = {k: v for k, v in os.environ.items()
+       if not k.startswith(("WAYLAND", "DBUS", "XDG_", "QT_", "DISPLAY", "KDE", "PLASMA", "QML"))}
+env.update(HOME=str(r / "home"), XDG_RUNTIME_DIR=str(r / "runtime"), XDG_CONFIG_HOME=str(r / "config"),
+           XDG_CACHE_HOME=str(r / "cache"), XDG_DATA_HOME=str(r / "data"), XDG_CONFIG_DIRS=str(r / "config"),
+           DBUS_SESSION_BUS_ADDRESS="unix:path=" + str(r / "bus"), WAYLAND_DISPLAY="wayland-nasaq-native",
+           QT_QPA_PLATFORM="wayland", LIBGL_ALWAYS_SOFTWARE="1", KWIN_WAYLAND_NO_PERMISSION_CHECKS="1",
+           KWIN_COMPOSE="O2", QT_QUICK_BACKEND="software", LANG="C.UTF-8",
+           QML_IMPORT_PATH=str(QML_SOURCE), QT_FORCE_STDERR_LOGGING="1", QT_LOGGING_TO_CONSOLE="1")
+procs = []
+
+
+def qdbus(*args):
+    return subprocess.run([QDBUS, *args], env=env, text=True, capture_output=True, timeout=8)
+
+
+def script(name, source):
+    path = r / (name + ".js")
+    path.write_text(source)
+    out = qdbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.loadScript", str(path), name)
+    if out.returncode:
+        raise RuntimeError(out.stderr)
+    qdbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.start")
+    time.sleep(0.4)
+
+
+def invoke(action):
+    out = qdbus("org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component.invokeShortcut", action)
+    if out.returncode:
+        raise RuntimeError(out.stderr)
+
+
+def window(title, app):
+    client = r / (title + ".py")
+    client.write_text(
+        "from PySide6.QtWidgets import QApplication, QWidget\n"
+        "from PySide6.QtGui import QGuiApplication\n"
+        "a = QApplication([])\n"
+        f"QGuiApplication.setDesktopFileName({app!r})\n"
+        f"w = QWidget(); w.setWindowTitle({title!r}); w.resize(460, 320); w.show()\n"
+        "a.exec()\n")
+    proc = subprocess.Popen([sys.executable, str(client)], env=env,
+                            stdout=(r / (title + ".log")).open("w"), stderr=subprocess.STDOUT)
+    procs.append(proc)
+    time.sleep(1.5)
+    return proc
+
+
+READ = ('const out = workspace.windowList().filter(w => /^NASAQ_/.test(w.caption)).map(w => {'
+        'const g = w.frameGeometry; return {title: w.caption, app: w.desktopFileName, tiled: !!w.tile,'
+        'g: [Math.round(g.x), Math.round(g.y), Math.round(g.width), Math.round(g.height)]}; });'
+        'console.info("NASAQ_READ_{tag} " + JSON.stringify(out));')
+
+
+def read(tag):
+    script("read_" + tag, READ.replace("{tag}", tag))
+    for line in reversed((r / "kwin.log").read_text(errors="replace").splitlines()):
+        if "NASAQ_READ_" + tag + " " in line:
+            return {w["title"]: w for w in json.loads(line.split("NASAQ_READ_" + tag + " ", 1)[1])}
+    raise RuntimeError("no geometry for " + tag)
+
+
+def activate(title):
+    script("activate_" + title, "for (const w of workspace.windowList()) if (w.caption === "
+           + json.dumps(title) + ") workspace.activeWindow = w;")
+
+
+def capture(name):
+    import dbus
+    from PySide6.QtGui import QImage
+    session = dbus.bus.BusConnection("unix:path=" + str(r / "bus"))
+    shot = dbus.Interface(session.get_object("org.kde.KWin", "/org/kde/KWin/ScreenShot2"), "org.kde.KWin.ScreenShot2")
+    rd, wr = os.pipe()
+    try:
+        meta = shot.CaptureActiveScreen({"native-resolution": True, "include-cursor": False}, dbus.types.UnixFd(wr))
+    finally:
+        os.close(wr)
+    data = bytearray()
+    with os.fdopen(rd, "rb") as fh:
+        while chunk := fh.read(1 << 20):
+            data += chunk
+    w, h, stride, fmt = (int(meta[k]) for k in ("width", "height", "stride", "format"))
+    QImage(bytes(data), w, h, stride, QImage.Format(fmt)).copy().save(str(r / name))
+    return str(r / name)
+
+
+def memory():
+    path = r / "data/moos/nasaq/memory.conf"
+    if not path.exists():
+        return []
+    import configparser
+    raw = path.read_text()
+    for line in raw.splitlines():
+        if line.startswith("groups="):
+            value = line.split("=", 1)[1]
+            # QSettings escapes the JSON as a quoted string with \" escapes.
+            if value.startswith('"') and value.endswith('"'):
+                value = value[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+            return json.loads(value)
+    return []
+
+
+def near(a, b, tolerance=2):
+    return all(abs(x - y) <= tolerance for x, y in zip(a, b))
+
+
+def main(variant):
+    import gi
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio, GLib
+    sys.path.insert(0, str(ROOT / "moremote/agent-linux"))
+    from mo_remote_eis import EisInput
+
+    source = PACKAGE / "contents/ui/main.qml"
+    if variant == "off":
+        # The negative control: identical source, memory switched off at its one switch.
+        copy = r / "off-package"
+        subprocess.run(["cp", "-a", str(PACKAGE), str(copy)], check=True)
+        text = (copy / "contents/ui/main.qml").read_text()
+        forced = text.replace('if (!setting("RememberGroups", true))', "if (true)")
+        if forced == text:
+            raise RuntimeError("cannot construct the memory-off negative")
+        (copy / "contents/ui/main.qml").write_text(forced)
+        source = copy / "contents/ui/main.qml"
+    out = qdbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.loadDeclarativeScript",
+                str(source), "nasaq_" + variant)
+    if out.returncode:
+        raise RuntimeError(out.stderr)
+    qdbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.start")
+    time.sleep(1.2)
+
+    bus = Gio.DBusConnection.new_for_address_sync(
+        "unix:path=" + str(r / "bus"),
+        Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+    eis = EisInput(bus, Gio, GLib)
+    deadline = time.monotonic() + 8
+    while not eis.ready and time.monotonic() < deadline:
+        eis.dispatch()
+        time.sleep(0.05)
+    if not eis.ready:
+        raise RuntimeError("the private EIS devices never resumed")
+
+    def park():
+        # The pointer rests in a corner, away from the picker, so only the keyboard chooses.
+        eis.absolute(0.01, 0.98)
+        time.sleep(0.2)
+
+    def click(x, y):
+        eis.absolute(x / 1280, y / 800)
+        time.sleep(0.25)
+        eis.send("NotifyPointerButton", (272, 1), None)
+        time.sleep(0.06)
+        eis.send("NotifyPointerButton", (272, 0), None)
+        time.sleep(0.2)
+
+    def markers(kind, after=0):
+        tag = "NASAQ_MARKERS_" + kind + " "
+        for _ in range(30):
+            lines = [ln for ln in (r / "kwin.log").read_text(errors="replace").splitlines() if tag in ln]
+            if len(lines) > after:
+                return json.loads(lines[-1].split(tag, 1)[1]), len(lines)
+            time.sleep(0.2)
+        raise RuntimeError("no " + kind + " markers")
+
+    def pick_layout(layout, zone_fraction_x, seen):
+        found, seen = markers("PICKER", seen)
+        tile = next(t for t in found["tiles"] if t["layout"] == layout)
+        click(tile["x"] + tile["w"] * zone_fraction_x, tile["y"] + tile["h"] / 2)
+        return seen
+
+    def pick_offer(seen):
+        found, seen = markers("ASSIST", seen)
+        first = min(found["offers"], key=lambda o: o["index"])
+        click(first["x"] + first["w"] / 2, first["y"] + first["h"] / 2)
+        return found, seen
+
+    result = {"variant": variant}
+    try:
+        tag = variant.upper()
+        opened = {name: window(f"NASAQ_{tag}_{name}", "org.moos.test." + name)
+                  for name in ("alpha", "beta", "gamma")}
+        park()
+        activate(f"NASAQ_{tag}_alpha")
+        invoke("Nasaq: Choose layout")
+        time.sleep(1.0)
+        result["picker"] = capture(f"{variant}-1-picker.png")
+        picker_seen = pick_layout("halves", 0.25, 0)    # halves, the left section
+        time.sleep(1.2)
+        result["assist"] = capture(f"{variant}-2-assist.png")
+        offers, assist_seen = pick_offer(0)             # the first offer takes the right section
+        result["firstOffers"] = offers
+        time.sleep(1.2)
+        result["halves"] = capture(f"{variant}-3-halves.png")
+        halves = read(f"HALVES_{tag}")
+        result["halvesGeometry"] = halves
+        result["memoryAfterHalves"] = memory()
+        # With no memory yet, Snap Assist offers the top-most window first.
+        partner = min(offers["offers"], key=lambda o: o["index"])["app"].rsplit(".", 1)[1]
+        result["partner"] = partner
+        opened[partner].terminate()
+        opened[partner].wait(timeout=5)
+        time.sleep(0.8)
+        # Move alpha away so a restore is visible, then reopen the partner.
+        script("float_" + tag, "for (const w of workspace.windowList()) if (w.caption === "
+               + json.dumps(f"NASAQ_{tag}_alpha") + ") { if (w.tile) w.tile.unmanage(w); w.frameGeometry = {x: 300, y: 200, width: 420, height: 300}; }")
+        time.sleep(0.6)
+        window(f"NASAQ_{tag}_{partner}", "org.moos.test." + partner)
+        time.sleep(1.4)
+        result["restored"] = read(f"RESTORED_{tag}")
+        result["restoredPicture"] = capture(f"{variant}-4-restored.png")
+
+        # Thirds: Right ×2 walks halves' second section then wide-left's first; walk on
+        # to "thirds" (layout 3), its first section, and fill the rest through Snap Assist.
+        park()
+        activate(f"NASAQ_{tag}_gamma")
+        invoke("Nasaq: Choose layout")
+        time.sleep(1.0)
+        result["pickerThirds"] = capture(f"{variant}-5-picker-thirds.png")
+        picker_seen = pick_layout("thirds", 1 / 6, picker_seen)
+        time.sleep(1.2)
+        _offers, assist_seen = pick_offer(assist_seen)
+        time.sleep(1.0)
+        _offers, assist_seen = pick_offer(assist_seen)
+        time.sleep(1.2)
+        result["thirds"] = read(f"THIRDS_{tag}")
+        result["thirdsPicture"] = capture(f"{variant}-6-thirds.png")
+        result["memoryFinal"] = memory()
+    finally:
+        eis.close()
+        qdbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", "nasaq_" + variant)
+        for proc in list(procs):
+            if proc.args and str(proc.args[-1]).endswith(".py") and "NASAQ_" in str(proc.args[-1]) and proc.poll() is None:
+                proc.terminate()
+        time.sleep(1.0)
+    return result
+
+
+try:
+    bus = subprocess.Popen(["dbus-daemon", "--nofork", "--config-file=" + str(r / "bus.conf")], env=env,
+                           stdout=(r / "bus.log").open("w"), stderr=subprocess.STDOUT)
+    procs.append(bus)
+    time.sleep(0.3)
+    kwin = subprocess.Popen(["kwin_wayland", "--virtual", "--width", "1280", "--height", "800",
+                             "--socket", env["WAYLAND_DISPLAY"], "--no-lockscreen", "--no-kactivities"],
+                            env=env, stdout=(r / "kwin.log").open("w"), stderr=subprocess.STDOUT)
+    procs.append(kwin)
+    for _ in range(100):
+        if (r / "runtime" / env["WAYLAND_DISPLAY"]).is_socket():
+            break
+        if kwin.poll() is not None:
+            raise RuntimeError("KWin exited " + str(kwin.returncode))
+        time.sleep(0.1)
+    else:
+        raise RuntimeError("no private Wayland socket")
+    time.sleep(0.8)
+
+    on = main("on")
+    errors = [ln for ln in (r / "kwin.log").read_text(errors="replace").splitlines()
+              if ("moos-nasaq" in ln and ("warn" in ln.lower() or "error" in ln.lower()))
+              or "nasaq_on" in ln and "failed" in ln.lower()
+              or (".qml:" in ln and ("Error" in ln or "TypeError" in ln or "ReferenceError" in ln))]
+    tagged = {k: v for k, v in on.items()}
+    h = on["halvesGeometry"]
+    partner = on["partner"]
+    left, right = h["NASAQ_ON_alpha"], h["NASAQ_ON_" + partner]
+    assert left["tiled"] and right["tiled"], h
+    assert near(left["g"], [8, 8, 628, 784]) and near(right["g"], [644, 8, 628, 784]), h
+    remembered = on["memoryAfterHalves"]
+    assert len(remembered) == 1 and remembered[0]["layout"] == "halves", remembered
+    assert sorted(a["app"] for a in remembered[0]["apps"]) == sorted(
+        ["org.moos.test.alpha", "org.moos.test." + partner]), remembered
+    assert {a["app"]: a["zone"] for a in remembered[0]["apps"]}["org.moos.test.alpha"] == 0, remembered
+    assert "NASAQ" not in json.dumps(remembered), "a window title reached the memory file"
+    restored = on["restored"]
+    assert restored["NASAQ_ON_alpha"]["tiled"] and near(restored["NASAQ_ON_alpha"]["g"], [8, 8, 628, 784]), restored
+    assert near(restored["NASAQ_ON_" + partner]["g"], [644, 8, 628, 784]), restored
+    thirds = sorted(w["g"] for w in on["thirds"].values() if w["tiled"])
+    assert len(thirds) == 3 and all(abs(g[2] - 416) <= 3 for g in thirds), on["thirds"]
+
+    # The negative control starts from an empty memory, as a fresh account would.
+    (r / "data/moos/nasaq/memory.conf").unlink(missing_ok=True)
+    off = main("off")
+    assert off["memoryAfterHalves"] == [] and off["memoryFinal"] == [], off["memoryFinal"]
+    assert not near(off["restored"]["NASAQ_OFF_alpha"]["g"], [8, 8, 628, 784]), off["restored"]
+    assert on["thirds"] and off["halvesGeometry"]["NASAQ_OFF_alpha"]["tiled"], off["halvesGeometry"]
+
+    receipt = {"result": "PASS", "on": on, "off": off, "scriptErrors": errors,
+               "scope": "private virtual KWin 6.8, native Wayland clients, private EIS keyboard; "
+                        "no physical display, touch or owner session"}
+    (r / "result.json").write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + "\n")
+    print(json.dumps({"result": "PASS", "pictures": sorted(str(p) for p in r.glob("*.png")),
+                      "scriptErrors": errors}, indent=2), flush=True)
+finally:
+    for proc in reversed(procs):
+        if proc and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+    print("EVIDENCE " + str(r), flush=True)

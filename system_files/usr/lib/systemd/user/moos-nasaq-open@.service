@@ -1,0 +1,15 @@
+# Opens one program of a Nasaq window group (Meta+Ctrl+1…9, "Arrange as before",
+# the layout picker's remembered groups). KWin's Nasaq script starts this instance
+# through the user manager's StartUnit; nothing starts it at login and it holds no
+# process afterwards: KDE's own launcher gives the program its own app unit.
+# Failed instances are collected so a program that is no longer installed never
+# leaves a failed unit behind.
+[Unit]
+Description=Open a program of a Nasaq window group
+Documentation=file:///usr/share/kwin/scripts/moos-nasaq/contents/ui/main.qml
+CollectMode=inactive-or-failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/moos-nasaq-open %I
+TimeoutStartSec=20s
