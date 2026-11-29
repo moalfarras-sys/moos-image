@@ -145,14 +145,30 @@ Item {
                 applyNode(children[i], child)
         }
     }
+    // Windows the previous layout held are released first: KWin hands a removed tile's
+    // windows to a neighbour (measured: quarters -> main-and-two left an unchosen window
+    // stacked in a chosen window's section), and only the person's new choices may fill
+    // the new sections.
+    function releaseTiled(tile) {
+        const held = tile.windows || []
+        for (let i = held.length - 1; i >= 0; --i) {
+            try {
+                tile.unmanage(held[i])
+            } catch (error) {
+            }
+        }
+        const children = tile.tiles || []
+        for (let i = 0; i < children.length; ++i)
+            releaseTiled(children[i])
+    }
     // Replaces this screen's and desktop's custom tile layout with `layout` and returns
-    // its sections in zone order. KWin keeps a window whose section disappears floating
-    // at its own size.
+    // its sections in zone order.
     function buildTiles(output, layout) {
         const root = Workspace.rootTile(output, Workspace.currentDesktop)
         if (!root || !layout)
             return null
         try {
+            releaseTiled(root)
             let guard = 0
             while (root.tiles.length > 0 && guard++ < 64)
                 root.tiles[root.tiles.length - 1].remove()

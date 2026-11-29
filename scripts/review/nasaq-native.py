@@ -23,6 +23,8 @@ markers that the private configuration switches on:
   6. "Three columns" fills three sections, the other two through Snap Assist;
   8. a real title-bar drag towards the top reveals the layout strip, and releasing over
      a strip section tiles the window there and opens Snap Assist (pictures);
+  9. four windows fill "Quarters", then "Main and two" keeps the main window and the two
+     chosen ones while the unchosen fourth is released, never left stacked in a section;
   7. a negative control: the same source with RememberGroups forced off records
      nothing and does not restore.
 
@@ -321,6 +323,35 @@ def main(variant):
         result["assistAfterDrag"] = capture(f"{variant}-8-assist-after-drag.png")
         invoke("Nasaq: Choose layout")     # Meta+Z during Snap Assist ends it
         time.sleep(0.6)
+
+        # Quarters with a fourth window, then a different layout over them.
+        window(f"NASAQ_{tag}_delta", "org.moos.test.delta")
+        park()
+        activate(f"NASAQ_{tag}_alpha")
+        invoke("Nasaq: Choose layout")
+        time.sleep(1.0)
+        found, picker_seen = markers("PICKER", picker_seen)
+        tile = next(t for t in found["tiles"] if t["layout"] == "quarters")
+        click(tile["x"] + tile["w"] * 0.25, tile["y"] + tile["h"] * 0.25)
+        time.sleep(1.2)
+        for _ in range(3):
+            _offers, assist_seen = pick_offer(assist_seen)
+            time.sleep(1.0)
+        result["quarters"] = read(f"QUARTERS_{tag}")
+        result["quartersPicture"] = capture(f"{variant}-9-quarters.png")
+        park()
+        activate(f"NASAQ_{tag}_beta")
+        invoke("Nasaq: Choose layout")
+        time.sleep(1.0)
+        found, picker_seen = markers("PICKER", picker_seen)
+        tile = next(t for t in found["tiles"] if t["layout"] == "main-left")
+        click(tile["x"] + tile["w"] * 0.3, tile["y"] + tile["h"] * 0.5)
+        time.sleep(1.2)
+        for _ in range(2):
+            _offers, assist_seen = pick_offer(assist_seen)
+            time.sleep(1.0)
+        result["mainLeft"] = read(f"MAINLEFT_{tag}")
+        result["mainLeftPicture"] = capture(f"{variant}-10-main-left.png")
     finally:
         eis.close()
         qdbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", "nasaq_" + variant)
@@ -377,6 +408,15 @@ try:
     (r / "data/moos/nasaq/memory.conf").unlink(missing_ok=True)
     dragged = on["afterDrag"]["NASAQ_ON_beta"]
     assert dragged["tiled"] and near(dragged["g"], [644, 8, 628, 784]), on["afterDrag"]
+    quarters = sorted(tuple(w["g"]) for w in on["quarters"].values() if w["tiled"])
+    assert len(quarters) == 4 and all(near(g[2:], [628, 388]) for g in quarters), on["quarters"]
+    assert len({g[:2] for g in quarters}) == 4, on["quarters"]
+    main_left = on["mainLeft"]
+    tiled = sorted(tuple(w["g"]) for w in main_left.values() if w["tiled"])
+    assert len(tiled) == 3, main_left
+    assert near(main_left["NASAQ_ON_beta"]["g"], [8, 8, 756, 784]), main_left
+    assert all(near(g[2:], [500, 388]) for g in tiled if g[0] > 700), main_left
+    assert len({g for g in tiled}) == 3, "two windows share one section"
     off = main("off")
     assert off["memoryAfterHalves"] == [] and off["memoryFinal"] == [], off["memoryFinal"]
     assert not near(off["restored"]["NASAQ_OFF_alpha"]["g"], [8, 8, 628, 784]), off["restored"]

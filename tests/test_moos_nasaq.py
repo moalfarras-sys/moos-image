@@ -238,6 +238,9 @@ def check_qml() -> None:
         fail("a newly opened window must offer through offerOnce() and respect the restore settle time")
     if "readonly property int offerQuietMs: 15 * 60 * 1000" not in main:
         fail("offers must stay quiet for a quarter hour per group")
+    build = main[main.find("function buildTiles("):main.find("function place(")]
+    if build.find("releaseTiled(root)") < 0 or build.find("releaseTiled(root)") > build.find(".remove()"):
+        fail("a new layout must release the old layout's windows before removing its tiles")
     for needed in ('"org.freedesktop.systemd1.Manager"', '"StartUnit"', '"moos-nasaq-open@"', "Workspace.rootTile(",
                    ".manage(window)", "Workspace.MaximizeArea"):
         if needed not in main:
