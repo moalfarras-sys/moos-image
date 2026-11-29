@@ -21,6 +21,8 @@ markers that the private configuration switches on:
   4. the memory file holds the group by desktop file name, never a window title;
   5. closing and reopening the partner restores the remembered halves by itself;
   6. "Three columns" fills three sections, the other two through Snap Assist;
+  8. a real title-bar drag towards the top reveals the layout strip, and releasing over
+     a strip section tiles the window there and opens Snap Assist (pictures);
   7. a negative control: the same source with RememberGroups forced off records
      nothing and does not restore.
 
@@ -221,6 +223,34 @@ def main(variant):
         click(tile["x"] + tile["w"] * zone_fraction_x, tile["y"] + tile["h"] / 2)
         return seen
 
+    def drag_to_strip(title, layout, fraction_x, seen):
+        frame = read(f"DRAGFROM_{variant.upper()}_" + layout.upper().replace("-", "_") + "_" + str(seen))[title]["g"]
+        grab = (frame[0] + frame[2] / 2, frame[1] + 14)
+        eis.absolute(grab[0] / 1280, grab[1] / 800)
+        time.sleep(0.2)
+        eis.send("NotifyPointerButton", (272, 1), None)
+        time.sleep(0.15)
+        # Travel in steps, as a hand does: KWin starts the move after a few pixels.
+        target = (640, 120)
+        for step in range(1, 13):
+            x = grab[0] + (target[0] - grab[0]) * step / 12
+            y = grab[1] + (target[1] - grab[1]) * step / 12
+            eis.absolute(x / 1280, y / 800)
+            time.sleep(0.05)
+        found, seen = markers("STRIP", seen)
+        glyph = next(g for g in found["glyphs"] if g["layout"] == layout)
+        point = (glyph["x"] + glyph["w"] * fraction_x, glyph["y"] + glyph["h"] / 2)
+        for step in range(1, 7):
+            x = target[0] + (point[0] - target[0]) * step / 6
+            y = target[1] + (point[1] - target[1]) * step / 6
+            eis.absolute(x / 1280, y / 800)
+            time.sleep(0.05)
+        time.sleep(0.4)
+        picture = capture(f"{variant}-7-strip.png")
+        eis.send("NotifyPointerButton", (272, 0), None)
+        time.sleep(1.2)
+        return picture, seen
+
     def pick_offer(seen):
         found, seen = markers("ASSIST", seen)
         first = min(found["offers"], key=lambda o: o["index"])
@@ -278,6 +308,19 @@ def main(variant):
         result["thirds"] = read(f"THIRDS_{tag}")
         result["thirdsPicture"] = capture(f"{variant}-6-thirds.png")
         result["memoryFinal"] = memory()
+
+        # Drag the beta window by its title bar towards the top and drop it on the
+        # right half of "halves" in the strip.
+        script("untile_" + tag, "const spots = {alpha: 20, beta: 450, gamma: 880};"
+               "for (const w of workspace.windowList()) if (/^NASAQ_/.test(w.caption)) {"
+               " if (w.tile) w.tile.unmanage(w);"
+               " w.frameGeometry = {x: spots[w.caption.split('_').pop()], y: 420, width: 380, height: 300}; }")
+        time.sleep(0.8)
+        result["stripPicture"], _seen = drag_to_strip(f"NASAQ_{tag}_beta", "halves", 0.75, 0)
+        result["afterDrag"] = read(f"DRAGGED_{tag}")
+        result["assistAfterDrag"] = capture(f"{variant}-8-assist-after-drag.png")
+        invoke("Nasaq: Choose layout")     # Meta+Z during Snap Assist ends it
+        time.sleep(0.6)
     finally:
         eis.close()
         qdbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", "nasaq_" + variant)
@@ -332,6 +375,8 @@ try:
 
     # The negative control starts from an empty memory, as a fresh account would.
     (r / "data/moos/nasaq/memory.conf").unlink(missing_ok=True)
+    dragged = on["afterDrag"]["NASAQ_ON_beta"]
+    assert dragged["tiled"] and near(dragged["g"], [644, 8, 628, 784]), on["afterDrag"]
     off = main("off")
     assert off["memoryAfterHalves"] == [] and off["memoryFinal"] == [], off["memoryFinal"]
     assert not near(off["restored"]["NASAQ_OFF_alpha"]["g"], [8, 8, 628, 784]), off["restored"]

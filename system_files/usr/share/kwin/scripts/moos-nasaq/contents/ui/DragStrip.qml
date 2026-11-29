@@ -50,6 +50,8 @@ PlasmaCore.Dialog {
             Qt.callLater(() => {
                 strip.x = Math.round(strip.area.x + (strip.area.width - strip.width) / 2)
                 strip.y = Math.round(strip.area.y + MoUI.Tokens.space4)
+                if (strip.brain.setting("ReviewMarkers", false))
+                    Qt.callLater(strip.markers)
             })
         } else if (!reveal && armed && point.y > area.y + Math.max(220, area.height * 0.26)) {
             armed = false
@@ -84,6 +86,18 @@ PlasmaCore.Dialog {
                 Workspace.hideOutline()
             }
         }
+    }
+    // Review-only geometry for the native gate (scripts/review/nasaq-native.py); off by default.
+    function markers() {
+        const glyphs = []
+        for (let i = 0; i < row.children.length; ++i) {
+            const item = row.children[i]
+            if (item.layoutIndex === undefined)
+                continue
+            const p = item.mapToGlobal(0, 0)
+            glyphs.push({ layout: layouts[item.layoutIndex].id, x: p.x, y: p.y, w: item.width, h: item.height })
+        }
+        console.info("NASAQ_MARKERS_STRIP " + JSON.stringify({ glyphs: glyphs }))
     }
     function release() {
         const hit = armed && hotLayout >= 0 && hotZone >= 0 ? { layout: layouts[hotLayout].id, zone: hotZone } : null
