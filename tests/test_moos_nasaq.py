@@ -231,6 +231,13 @@ def check_qml() -> None:
     gate = main[main.find("function remember("):main.find("function togglePin(")]
     if 'if (!setting("RememberGroups", true))' not in gate:
         fail("remember() must honour the RememberGroups switch")
+    # Calm: no rebuild per window of a group just restored, at most one offer per group per
+    # quarter hour, and partial groups only once they were used twice.
+    arrive = main[main.find("function windowArrived("):main.find("function offerOnce(")]
+    if "suggestion.offer(" in arrive or "settleMs" not in arrive or "(partial.uses || 0) >= 2" not in arrive:
+        fail("a newly opened window must offer through offerOnce() and respect the restore settle time")
+    if "readonly property int offerQuietMs: 15 * 60 * 1000" not in main:
+        fail("offers must stay quiet for a quarter hour per group")
     for needed in ('"org.freedesktop.systemd1.Manager"', '"StartUnit"', '"moos-nasaq-open@"', "Workspace.rootTile(",
                    ".manage(window)", "Workspace.MaximizeArea"):
         if needed not in main:

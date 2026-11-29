@@ -276,12 +276,20 @@ Item {
 
     // ── Groups: remembered and pinned ─────────────────────────────────────────
     property var pending: ({})         // app -> {tile, deadline}, for programs being opened
+    // Calm by design: a group restored a moment ago is not rebuilt for each of its windows
+    // (a session restore opens them one after another), and an offer is made at most once
+    // every quarter of an hour per group, only for groups used at least twice.
+    property var restoredAt: ({})      // group key -> ms
+    property var offeredAt: ({})       // group key -> ms
+    readonly property int settleMs: 5000
+    readonly property int offerQuietMs: 15 * 60 * 1000
 
     function restoreGroup(group, output) {
         const layout = group ? L.byId(group.layout) : null
         const screen = output || Workspace.activeScreen
         if (!layout || !screen)
             return
+        restoredAt[group.key] = Date.now()
         const open = windowsOn(screen, true)
         const zones = buildTiles(screen, layout)
         if (!zones)
@@ -390,15 +398,23 @@ Item {
         const open = openApps(window.output)
         const complete = L.groupFor(groups, app, open, now, false)
         if (complete) {
+            if (now - (restoredAt[complete.key] || 0) < settleMs)
+                return
             if (setting("RestoreAutomatically", true))
                 restoreGroup(complete, window.output)
             else
-                suggestion.offer(complete, window)
+                offerOnce(complete, window, now)
             return
         }
         const partial = L.groupFor(groups, app, open, now, true)
-        if (partial)
-            suggestion.offer(partial, window)
+        if (partial && (partial.uses || 0) >= 2)
+            offerOnce(partial, window, now)
+    }
+    function offerOnce(group, window, now) {
+        if (now - (offeredAt[group.key] || 0) < offerQuietMs)
+            return
+        offeredAt[group.key] = now
+        suggestion.offer(group, window)
     }
     Connections {
         target: Workspace
