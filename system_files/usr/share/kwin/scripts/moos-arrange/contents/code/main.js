@@ -422,6 +422,23 @@ registerUserActionsMenu(function (window) {
             triggered: function () { arrange(kind, window); },
         });
     }
+    const partners = windowsOn(window.output).filter(w => w !== window);
+    if (partners.length) {
+        items.push({
+            text: "قسّم مع نافذة… | Split with…",
+            items: partners.map(other => ({
+                text: String(other.caption || other.resourceClass).replace(/&/g, "&&"),
+                triggered: function () {
+                    const current = windowsOn(window.output);
+                    if (!current.includes(window) || !current.includes(other)) return;
+                    const area = anchor(window);
+                    const vertical = area.height > area.width;
+                    const ordered = [window, other].sort(vertical ? byY : byX);
+                    layout(ordered, vertical ? rows(2) : columns(2), area);
+                },
+            })),
+        });
+    }
     items.push({
         text: "ترتيب تلقائي | Auto arrange",
         checkable: true,

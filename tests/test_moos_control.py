@@ -1217,8 +1217,15 @@ class MoosOpenProjectRouteTests(unittest.TestCase):
         return subprocess.run(["bash", str(OPEN), url], env=environment,
                               capture_output=True, text=True, timeout=30)
 
-    def terminals(self):
-        return [call[1:] for call in self.machine.calls(settle=0.3) if call[0] == "konsole"]
+    def terminals(self, *, expect_launch=False):
+        # The URL handler returns after detaching Konsole. Observe its actual
+        # receipt before checking argv on a busy runner.
+        deadline = time.monotonic() + (5 if expect_launch else 0.3)
+        while True:
+            calls = [call[1:] for call in self.machine.calls() if call[0] == "konsole"]
+            if calls or time.monotonic() >= deadline:
+                return calls
+            time.sleep(0.05)
 
     def test_a_registered_project_opens_its_agent_there(self):
         for agent, argv in (("claude", ["moai-code", "--agent", "claude"]),
@@ -1228,7 +1235,7 @@ class MoosOpenProjectRouteTests(unittest.TestCase):
                 self.machine.log.write_text("")
                 done = self.open(f"moos://dev/{agent}/{self.PROJECT}")
                 self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertEqual(self.terminals(), [["--hold", "-e", *argv, str(self.folder)]])
+                self.assertEqual(self.terminals(expect_launch=True), [["--hold", "-e", *argv, str(self.folder)]])
 
     def test_anything_else_opens_nothing(self):
         for url in (f"moos://dev/claude/{self.OUTSIDE}",          # registered, outside home
