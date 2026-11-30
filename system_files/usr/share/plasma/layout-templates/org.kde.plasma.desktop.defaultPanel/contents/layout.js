@@ -100,8 +100,9 @@ try {
 try { panel.addWidget("org.moos.island"); } catch (e) { /* media is optional */ }
 
 /* Icons-Only Task Manager — Mo AI pinned FIRST, then Mo Store, the browser,
- * MoPlayer, Files and Mo PC Remote (the mirror of moos-bar.conf [tasks]
- * defaultLaunchers).
+ * MoPlayer and Files (the mirror of moos-bar.conf [tasks] defaultLaunchers).
+ * Mawj (Mo PC Remote) is not pinned since 2026-11-30 (owner: keep the program in
+ * the image, not on the bar); an active remote session shows in the Island.
  *
  * ONE remote icon, not two. Mo PC Remote and Fast Remote used to sit side by
  * side in the dock — two glyphs for one feature, which reads as clutter, not
@@ -124,8 +125,7 @@ tasks.writeConfig("launchers", [
     "applications:org.moos.store.desktop",
     "preferred://browser",
     "applications:org.moos.moplayer.desktop",
-    "applications:org.kde.dolphin.desktop",
-    "applications:org.moos.remote.desktop"
+    "applications:org.kde.dolphin.desktop"
 ].join(","));
 tasks.writeConfig("showOnlyCurrentDesktop", false);
 

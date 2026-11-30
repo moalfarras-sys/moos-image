@@ -55,7 +55,10 @@ QtObject {
     readonly property color panelGround: darkGround
         ? Kirigami.ColorUtils.tintWithAlpha(glassGround, "#000000", 0.18)
         : Kirigami.ColorUtils.tintWithAlpha(glassGround, glassInk, 0.04)
-    property color keyboardBackgroundColor: Qt.alpha(panelGround, MoOSKeyboard.PanelState.surfaceOpacity / 100)
+    // MoOS: the Meyar Glass sheet; the native window paints it in keyboardBackgroundColor,
+    // which stays clear while the session panel draws its own floating surface.
+    readonly property color glassSheetColor: Qt.alpha(panelGround, MoOSKeyboard.PanelState.surfaceOpacity / 100)
+    property color keyboardBackgroundColor: MoOSKeyboard.PanelState.ownsSurface ? "transparent" : glassSheetColor
     property color normalKeyBackgroundColor: letterKey
     property color normalKeyPressedBackgroundColor: Kirigami.ColorUtils.tintWithAlpha(letterKey,
         Kirigami.Theme.highlightColor, 0.42)
@@ -73,7 +76,7 @@ QtObject {
     property color popupHighlightBorderColor: Kirigami.Theme.highlightColor
     property color popupHighlightColor: Kirigami.Theme.highlightColor
     property color selectionListTextColor: textOnPrimaryColor
-    property color selectionListSeparatorColor: Kirigami.ColorUtils.tintWithAlpha(keyboardBackgroundColor, glassInk, 0.14)
+    property color selectionListSeparatorColor: Kirigami.ColorUtils.tintWithAlpha(glassSheetColor, glassInk, 0.14)
     property color selectionListBackgroundColor: keyboardBackgroundColor
     property color navigationHighlightColor: Qt.rgba(navigationHighlightBorderColor.r, navigationHighlightBorderColor.g, navigationHighlightBorderColor.b, 0.3)
     property color navigationHighlightBorderColor: Kirigami.Theme.highlightColor

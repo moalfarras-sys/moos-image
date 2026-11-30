@@ -90,6 +90,28 @@ class Decision(unittest.TestCase):
         self.assertEqual(P.decide(1, False, {"managed": True, "restore": 1}), (None, {"managed": False}),
                          "the person changed the mode meanwhile: theirs wins")
 
+    def test_desktop_touch_bar_table(self):
+        # With the desktop Touch Bar on, a keyboard lets the panel appear as the bar alone.
+        self.assertEqual(P.decide(1, True, {}, True), (2, {"managed": True, "restore": 1, "set": 2}))
+        self.assertEqual(P.decide(0, True, {"managed": True, "restore": 1}, True),
+                         (2, {"managed": True, "restore": 1, "set": 2}), "an older release's 0 becomes the bar")
+        self.assertEqual(P.decide(0, True, {}, True), (None, {}), "a person's own Never still wins")
+        self.assertEqual(P.decide(2, True, {}, True), (None, {}), "a person's own 2 is theirs, not managed")
+        self.assertEqual(P.decide(2, False, {"managed": True, "restore": 1, "set": 2}, True), (1, {"managed": False}))
+        self.assertEqual(P.decide(2, True, {"managed": True, "restore": 1, "set": 2}, False),
+                         (0, {"managed": True, "restore": 1}), "turning the bar off hides the panel again")
+        self.assertEqual(P.decide(1, True, {"managed": True, "restore": 1, "set": 2}, True), (None, {"managed": False}),
+                         "a mode the person picked while the policy held one is left to them")
+        # KWin's overlay option: written only when wanted, removed only when this policy wrote it.
+        self.assertEqual(P.overlay_plan(True, "", {}), ("true", {"overlay": True}))
+        self.assertEqual(P.overlay_plan(True, "true", {}), (None, {}))
+        self.assertEqual(P.overlay_plan(False, "true", {"overlay": True, "managed": True}), ("", {"managed": True}))
+        self.assertEqual(P.overlay_plan(False, "true", {}), (None, {}), "a person's own overlay stays")
+        # The active program: an id, never a title or anything else.
+        self.assertEqual(P.active_app("org.kde.konsole"), "org.kde.konsole")
+        for bad in ("Mail — inbox", "a/b", "", "x" * 129, "kate\n"):
+            self.assertEqual(P.active_app(bad), "", bad)
+
     def test_owner_opt_out(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp)
@@ -120,6 +142,7 @@ XML = """<node>
  <property name="alphaNumericKeyboard" type="b" access="read"/><property name="enabled" type="b" access="read"/></interface>
 <interface name="org.kde.KWin.TabletModeManager"><property name="tabletMode" type="b" access="read"/>
  <signal name="tabletModeChanged"><arg type="b"/></signal></interface>
+<interface name="org.kde.KWin"><method name="reconfigure"/></interface>
 <interface name="org.moos.Test"><method name="Add"><arg type="s" direction="in"/><arg type="b" direction="in"/></method>
  <method name="Remove"><arg type="s" direction="in"/></method><method name="Tablet"><arg type="b" direction="in"/></method>
  <method name="SetMode"><arg type="i" direction="in"/></method><method name="Mode"><arg type="i" direction="out"/></method></interface>
@@ -127,6 +150,7 @@ XML = """<node>
 node = Gio.DBusNodeInfo.new_for_xml(XML)
 iface = {i.name: i for i in node.interfaces}
 state = {"mode": int(sys.argv[1]), "tablet": sys.argv[2] == "1", "devices": {}}
+open(sys.argv[3], "a").close()
 bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 registrations = {}
 
@@ -149,7 +173,11 @@ def register(path, name):
 
 def method_call(conn, sender, path, interface, method, params, invocation):
     args = params.unpack()
-    if method == "Add":
+    if method == "reconfigure":
+        print("RECONFIGURE", flush=True)
+        with open(sys.argv[3], "a") as log:
+            log.write("reconfigure\n")
+    elif method == "Add":
         state["devices"][args[0]] = args[1]
         register(f"/org/kde/KWin/InputDevice/{args[0]}", "org.kde.KWin.InputDevice")
         bus.emit_signal(None, "/org/kde/KWin/InputDevice", "org.kde.KWin.InputDeviceManager", "deviceAdded",
@@ -173,6 +201,7 @@ register("/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard")
 register("/org/kde/KWin/InputDevice", "org.kde.KWin.InputDeviceManager")
 register("/org/kde/KWin", "org.kde.KWin.TabletModeManager")
 register("/test", "org.moos.Test")
+register("/KWin", "org.kde.KWin")
 Gio.bus_own_name_on_connection(bus, "org.kde.KWin", Gio.BusNameOwnerFlags.NONE, None, None)
 print("FAKE_KWIN_READY", flush=True)
 GLib.MainLoop().run()
@@ -210,6 +239,17 @@ class NativeJourney(unittest.TestCase):
                         DBUS_SESSION_BUS_ADDRESS=f"unix:path={self.tmp}/run/bus",
                         DBUS_SYSTEM_BUS_ADDRESS=f"unix:path={self.tmp}/no-system-bus",
                         MOOS_KEYBOARD_POLICY_SYSFS=str(self.sysfs))
+        stubs = self.tmp / "bin"
+        stubs.mkdir()
+        (stubs / "kreadconfig6").write_text(
+            '#!/bin/sh\necho "kreadconfig6 $*" >> "$STUB_LOG"\n[ -f "$STUB_OVERLAY" ] && cat "$STUB_OVERLAY"\nexit 0\n')
+        (stubs / "kwriteconfig6").write_text(
+            '#!/bin/sh\necho "kwriteconfig6 $*" >> "$STUB_LOG"\n'
+            'case "$*" in *--delete*) rm -f "$STUB_OVERLAY";; *) for last in "$@"; do :; done; echo "$last" > "$STUB_OVERLAY";; esac\n')
+        for stub in stubs.iterdir():
+            stub.chmod(0o755)
+        self.env.update(PATH=f"{stubs}:{self.env.get('PATH', '/usr/bin:/bin')}",
+                        STUB_LOG=str(self.tmp / "kconfig.log"), STUB_OVERLAY=str(self.tmp / "overlay"))
         self.start(["dbus-daemon", "--nofork", f"--config-file={conf}"])
         for _ in range(50):
             if (self.tmp / "run/bus").is_socket():
@@ -232,7 +272,8 @@ class NativeJourney(unittest.TestCase):
 
     def fake(self, mode=1, tablet=True):
         (self.tmp / "fake.py").write_text(FAKE_KWIN)
-        process = self.start([sys.executable, "-s", "-B", str(self.tmp / "fake.py"), str(mode), "1" if tablet else "0"],
+        process = self.start([sys.executable, "-s", "-B", str(self.tmp / "fake.py"), str(mode), "1" if tablet else "0",
+                              str(self.tmp / "kwin-calls.log")],
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         seen = []
         for line in process.stdout:
@@ -263,7 +304,11 @@ class NativeJourney(unittest.TestCase):
     def policy(self, script=SCRIPT):
         return self.start([sys.executable, "-s", "-B", str(script)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    def no_desktop_bar(self):
+        (self.tmp / "config/moos-keyboardrc").write_text("[TouchBar]\ndesktopBar=false\n")
+
     def test_authenticated_remote_pause_disconnect_and_reconnect(self):
+        self.no_desktop_bar()
         self.fake(mode=2, tablet=True)
         self.policy()
         time.sleep(0.4)
@@ -283,6 +328,7 @@ class NativeJourney(unittest.TestCase):
     def test_a_connected_keyboard_hides_the_panel_and_its_removal_restores_it(self):
         if not shutil.which("gdbus"):
             self.skipTest("gdbus is not installed")
+        self.no_desktop_bar()
         self.fake(mode=2, tablet=True)
         self.call("Add", "event22", True)       # ydotoold: virtual, never counts
         self.policy()
@@ -313,6 +359,7 @@ class NativeJourney(unittest.TestCase):
     def test_a_never_the_person_chose_is_kept_and_the_opt_out_restores(self):
         if not shutil.which("gdbus"):
             self.skipTest("gdbus is not installed")
+        self.no_desktop_bar()
         self.fake(mode=0, tablet=True)          # the person chose Never in System Settings
         self.policy()
         self.call("Add", "event8", True)
@@ -322,7 +369,8 @@ class NativeJourney(unittest.TestCase):
         self.call("SetMode", 1)
         self.call("Add", "event8", True)
         self.wait_mode(0)
-        (self.tmp / "config/moos-keyboardrc").write_text("[Policy]\nHideWithPhysicalKeyboard=false\n")
+        (self.tmp / "config/moos-keyboardrc").write_text("[Policy]\nHideWithPhysicalKeyboard=false\n"
+                                                         "[TouchBar]\ndesktopBar=false\n")
         self.call("Tablet", True)               # any event re-reads the opt-out
         self.wait_mode(1)
 
@@ -334,11 +382,59 @@ class NativeJourney(unittest.TestCase):
         old = 'if kind == "external" or (kind == "internal" and not tablet_mode):'
         self.assertEqual(text.count(old), 1)
         mutant.write_text(text.replace(old, 'if kind in ("external", "virtual") or (kind == "internal" and not tablet_mode):'))
+        self.no_desktop_bar()
         self.fake(mode=1, tablet=True)
         self.call("Add", "event22", True)
         self.policy(mutant)
         time.sleep(1.2)
         self.assertEqual(self.mode(), 0, "control: the mutant hides the panel for ydotoold")
+
+
+    def test_a_keyboard_brings_the_desktop_touch_bar_and_its_removal_restores_everything(self):
+        if not shutil.which("gdbus"):
+            self.skipTest("gdbus is not installed")
+        self.fake(mode=1, tablet=True)
+        self.policy()
+        time.sleep(0.6)
+        self.assertFalse((self.tmp / "overlay").exists(), "no keyboard: KWin's overlay option untouched")
+        self.call("Add", "event8", True)
+        self.wait_mode(2)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not (self.tmp / "overlay").exists():
+            time.sleep(0.1)
+        self.assertEqual((self.tmp / "overlay").read_text().strip(), "true", "the bar floats over windows")
+        self.assertIn("kwriteconfig6 --file kwinrc --group Wayland --key OverlayVirtualKeyboardOnWindows --type bool true",
+                      (self.tmp / "kconfig.log").read_text())
+        self.assertIn("reconfigure", (self.tmp / "kwin-calls.log").read_text(), "KWin re-reads its options")
+        state = json.loads((self.tmp / "state/moos/keyboard-policy.json").read_text())
+        self.assertEqual(state, {"managed": True, "restore": 1, "set": 2, "overlay": True})
+        # The focused program reaches the bar as an id only.
+        def app(*args):
+            argv = ["gdbus", "call", "--session", "--dest", "org.moos.KeyboardPolicy", "--object-path",
+                    "/KeyboardPolicy", "--method", *args]
+            return subprocess.check_output(argv, env=self.env, text=True).strip()
+        app("org.moos.KeyboardPolicy.SetActiveApp", "org.kde.konsole")
+        self.assertEqual(app("org.freedesktop.DBus.Properties.Get", "org.moos.KeyboardPolicy", "ActiveApp"),
+                         "(<'org.kde.konsole'>,)")
+        app("org.moos.KeyboardPolicy.SetActiveApp", "Inbox — 3 unread")
+        self.assertEqual(app("org.freedesktop.DBus.Properties.Get", "org.moos.KeyboardPolicy", "ActiveApp"), "(<''>,)",
+                         "a window title is never carried")
+        # Turning the desktop bar off keeps the panel away again, as before the Touch Bar.
+        (self.tmp / "config/moos-keyboardrc").write_text("[TouchBar]\ndesktopBar=false\n")
+        self.wait_mode(0)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and (self.tmp / "overlay").exists():
+            time.sleep(0.1)
+        self.assertFalse((self.tmp / "overlay").exists(), "the overlay option this policy wrote is removed")
+        (self.tmp / "config/moos-keyboardrc").write_text("[TouchBar]\ndesktopBar=true\n")
+        self.wait_mode(2)
+        self.call("Remove", "event8")
+        self.wait_mode(1)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and (self.tmp / "overlay").exists():
+            time.sleep(0.1)
+        self.assertFalse((self.tmp / "overlay").exists(), "unplugging restores KWin's own default")
+        self.assertEqual(json.loads((self.tmp / "state/moos/keyboard-policy.json").read_text()), {"managed": False})
 
 
 if __name__ == "__main__":

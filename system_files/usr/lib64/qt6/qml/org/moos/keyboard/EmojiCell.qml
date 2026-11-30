@@ -15,6 +15,9 @@ Item {
     property string family: "Noto Color Emoji"
     property QtObject theme: null
     property bool hasTones: false
+    // 0..1: how close the pointer is (the Touch Bar's magnifying scrubber). The glyph grows
+    // and rises; the cell keeps its size, so the row never reflows under the pointer.
+    property real magnify: 0
 
     signal picked(string emoji)
     signal held(Item cell, string emoji)
@@ -34,7 +37,8 @@ Item {
         text: cell.emoji
         font.family: cell.family
         font.pixelSize: Math.max(1, Math.round(Math.min(cell.width, cell.height) * 0.6))
-        scale: tap.pressed ? 1.18 : 1
+        scale: tap.pressed ? 1.18 + cell.magnify * 0.3 : 1 + cell.magnify * 0.5
+        transform: Translate { y: -Math.round(cell.height * 0.12 * cell.magnify) }
         Behavior on scale { NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutBack } }
     }
 

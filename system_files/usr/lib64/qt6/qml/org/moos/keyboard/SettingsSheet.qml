@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 // The Touch Bar's own settings, in the keys' place like the emoji sheet: whether the
+// bar appears while typing on a real keyboard and rests as a pill when idle, whether the
 // keyboard learns the words this person writes, forgetting them, clearing recent emoji,
 // and the way to Plasma's full keyboard settings. Every row is a 44-pixel-plus glass
 // control; its opaque face and catch-all area keep touches off the keys underneath.
@@ -20,17 +21,22 @@ Rectangle {
     property int learnedCount: 0
     property int recentCount: 0
     property real rowHeight: 48
+    property bool desktopBar: true
+    property bool shrinkWhenIdle: true
 
     signal learningToggled(bool on)
     signal forgetWords()
     signal clearRecent()
     signal allSettings()
+    signal desktopBarToggled(bool on)
+    signal shrinkToggled(bool on)
 
     readonly property color ink: theme ? theme.glassInk : Kirigami.Theme.textColor
     readonly property color quietInk: theme ? theme.keySmallTextColor : Kirigami.Theme.textColor
     function say(ar, en) { return language === "ar" ? ar : en }
 
-    color: theme ? Qt.alpha(theme.keyboardBackgroundColor, 1) : Kirigami.Theme.backgroundColor
+    color: theme ? Qt.alpha(theme.glassSheetColor !== undefined ? theme.glassSheetColor : theme.keyboardBackgroundColor, 1)
+                 : Kirigami.Theme.backgroundColor
 
     MouseArea {
         anchors.fill: parent
@@ -168,6 +174,7 @@ Rectangle {
 
     Flickable {
         id: scroller
+        objectName: "moosKeyboardSettingsScroller"
         anchors.fill: parent
         anchors.margins: Math.round(sheet.rowHeight * 0.2)
         clip: true
@@ -236,6 +243,25 @@ Rectangle {
                 maximum: 100
                 step: 4
                 onChosen: (value) => PanelState.appearance.surfaceOpacity = value
+            }
+            SettingRow {
+                objectName: "moosKeyboardDesktopBar"
+                toggle: true
+                checked: sheet.desktopBar
+                label: sheet.say("الشريط أثناء الكتابة بلوحة مفاتيح", "Touch Bar while typing on a keyboard")
+                detail: sheet.say("يطفو فوق البار بلا مفاتيح، وتخفيه بالسحب للأسفل.",
+                                  "Floats above the dock without keys; swipe down to hide it.")
+                onActivated: sheet.desktopBarToggled(!sheet.desktopBar)
+            }
+            SettingRow {
+                objectName: "moosKeyboardShrink"
+                toggle: true
+                checked: sheet.shrinkWhenIdle
+                enabledRow: sheet.desktopBar
+                label: sheet.say("يصغر حين لا تكتب", "Shrink when idle")
+                detail: sheet.say("يصبح كبسولة صغيرة بعد ثوانٍ، ويعود حين تكتب.",
+                                  "Rests as a small pill after a few seconds; typing opens it.")
+                onActivated: sheet.shrinkToggled(!sheet.shrinkWhenIdle)
             }
         }
     }

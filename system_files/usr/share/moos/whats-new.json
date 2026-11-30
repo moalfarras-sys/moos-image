@@ -3,6 +3,20 @@
  "_": "What a person can SEE or DO after an update, newest first. One entry per user-visible change, written for the owner of the machine, not for a developer: what it is, where it is, and (when MoOS has a route to it) a way to try it now. 'merged' is when the change reached main (a little later is fine, earlier is not: an entry dated before a machine's previous system is never marked new there); a machine marks an entry new when the system it ran BEFORE the update was built earlier than that. tests/test_whats_new.py reads every entry the way MoOS Settings will.",
  "entries": [
   {
+   "id": "touchbar-liquid-glass",
+   "merged": "2026-12-01T06:00:00Z",
+   "glyph": "keyboard",
+   "title": {
+    "ar": "شريط لمس زجاجي فوق البار",
+    "en": "A glass Touch Bar above the dock"
+   },
+   "body": {
+    "ar": "حين تكتب بلوحة مفاتيح يطفو شريط زجاجي فوق البار: كلماتك والإيموجي، وأدوات البرنامج الذي تكتب فيه (الطرفية، البرمجة، البريد، الروابط)، ولصق ونسخ. يصغر حين تتوقف، وتخفيه بالسحب للأسفل. أيقونة موج غادرت البار وبقي البرنامج في القائمة.",
+    "en": "Typing on a keyboard floats a glass bar above the dock: your words and emoji, helpers for the program you type in (terminal, code, mail, links), paste and copy. It rests small when you stop; swipe it down to hide it. Mawj left the dock and stays in the menu."
+   },
+   "route": "moos://settings/virtual-keyboard"
+  },
+  {
    "id": "nasaq-window-layouts",
    "merged": "2026-11-29T18:00:00Z",
    "glyph": "grid",

@@ -2,6 +2,8 @@
 """Keep the on-screen keyboard away while a physical keyboard is connected.
 
 Owner steering 2026-11-24: "when a keyboard is connected I don't want it to appear".
+Owner steering 2026-11-30: a smart Touch Bar on the desktop while typing, which the person
+can hide. With a keyboard connected the keys still never appear; only the Touch Bar does.
 
 KWin 6.8 shows its input panel by [Wayland] VirtualKeyboardMode (0 never, 1 after touch
 or pen input, 2 after any input) and decides tablet mode from the cover's switch, which
@@ -10,15 +12,24 @@ in use, KWin is in tablet mode and the panel kept appearing. This user service f
 KWin's own input-device and tablet-mode signals (no polling) and sets that mode through
 KWin's org.kde.kwin.VirtualKeyboard interface:
 
-  - a usable physical keyboard -> 0 (never);
-  - none -> the mode it replaced (normally 1).
+  - a usable physical keyboard -> 2 (after any input) when the desktop Touch Bar is on:
+    the keyboard style then shows the bar alone, never the keys, and KWin's own
+    [Wayland] OverlayVirtualKeyboardOnWindows lets it float over the focused window
+    instead of shrinking that window each time it appears;
+  - a usable physical keyboard with the Touch Bar off -> 0 (never);
+  - none -> the mode it replaced (normally 1), and the overlay option as it was.
 
 A usable physical keyboard is an enabled, alphanumeric, non-virtual input device; an
 external one (USB, Bluetooth) always counts, an internal one (i8042 and the like) only
 outside tablet mode, i.e. with the cover attached. A uinput device such as ydotoold never
 counts. Choices stay the person's: a Never chosen in System Settings is never undone (only
 a 0 this service set is restored, recorded in ~/.local/state/moos/keyboard-policy.json),
-and ~/.config/moos-keyboardrc [Policy] HideWithPhysicalKeyboard=false turns the policy off.
+and ~/.config/moos-keyboardrc [Policy] HideWithPhysicalKeyboard=false turns the policy off;
+[TouchBar] desktopBar=false (the Touch Bar settings sheet writes it) keeps the panel away entirely while a keyboard is connected.
+
+It also carries the focused program's id from KWin (the moos-touchbar-context script calls
+SetActiveApp) to the Touch Bar as the ActiveApp property: a desktop-file name or app id,
+nothing else, never a title. It only chooses which typing helpers the bar shows.
 """
 from __future__ import annotations
 
@@ -26,7 +37,9 @@ import configparser
 import json
 import os
 import re
+import shutil
 import stat
+import subprocess
 from pathlib import Path
 import sys
 
@@ -37,7 +50,8 @@ DEVICE_IFACE = "org.kde.KWin.InputDevice"
 TABLET_PATH, TABLET_IFACE = "/org/kde/KWin", "org.kde.KWin.TabletModeManager"
 PRESENCE = "org.moos.KeyboardPolicy"
 PRESENCE_PATH = "/KeyboardPolicy"
-NEVER, TOUCH = 0, 1
+NEVER, TOUCH, ANY = 0, 1, 2
+OVERLAY_GROUP, OVERLAY_KEY = "Wayland", "OverlayVirtualKeyboardOnWindows"
 BUS_USB, BUS_BLUETOOTH, BUS_VIRTUAL = 0x03, 0x05, 0x06
 
 
@@ -84,25 +98,78 @@ def remote_keyboard(directory: Path) -> bool:
     return False
 
 
-def decide(current: int, keyboard: bool, state: dict) -> tuple[int | None, dict]:
-    """The mode to set (None: leave it) and the state to keep."""
+def decide(current: int, keyboard: bool, state: dict, bar: bool = False) -> tuple[int | None, dict]:
+    """The mode to set (None: leave it) and the state to keep.
+
+    With a keyboard the panel either never appears (0) or, with the desktop Touch Bar on,
+    appears as that bar alone (2). Only a value this policy wrote is ever changed back: the
+    person's own Never stays, and so does any mode they pick while the policy holds one.
+    A state written before the Touch Bar (no "set") recorded the 0 it wrote.
+    """
+    managed = bool(state.get("managed"))
+    written = state.get("set", NEVER)
+
+    def held(value, restore):
+        # The shape older releases wrote is kept for a Never.
+        return {"managed": True, "restore": restore, **({"set": value} if value != NEVER else {})}
+
     if keyboard:
+        want = ANY if bar else NEVER
+        if managed:
+            if current == want:
+                return None, held(want, state.get("restore", TOUCH)) if written != want else state
+            if current == written:
+                return want, held(want, state.get("restore", TOUCH))
+            return None, {"managed": False}  # the person changed it themselves
         if current == NEVER:
-            return None, state  # already hidden, by us or by the person's own choice
-        return NEVER, {"managed": True, "restore": current}
-    if state.get("managed") and current == NEVER:
+            return None, state  # the person's own Never
+        if current == want:
+            return None, state
+        return want, held(want, current)
+    if managed and current == written:
         restore = state.get("restore")
-        return (restore if restore in (1, 2) else TOUCH), {"managed": False}
-    return None, {"managed": False} if state.get("managed") else state
+        restore = restore if restore in (1, 2) else TOUCH
+        return (None if restore == current else restore), {"managed": False}
+    return None, {"managed": False} if managed else state
 
 
-def enabled_by_owner(config_home: Path) -> bool:
+def owner_setting(config_home: Path, group: str, key: str) -> bool:
+    """A true/false choice in ~/.config/moos-keyboardrc; anything but "false" is true."""
     parser = configparser.ConfigParser(interpolation=None)
+    parser.optionxform = str
     try:
         parser.read(config_home / "moos-keyboardrc", encoding="utf-8")
     except (OSError, configparser.Error):
         return True
-    return parser.get("Policy", "HideWithPhysicalKeyboard", fallback="true").strip().lower() != "false"
+    return parser.get(group, key, fallback="true").strip().lower() != "false"
+
+
+def enabled_by_owner(config_home: Path) -> bool:
+    return owner_setting(config_home, "Policy", "HideWithPhysicalKeyboard")
+
+
+def desktop_bar_by_owner(config_home: Path) -> bool:
+    return owner_setting(config_home, "TouchBar", "desktopBar")
+
+
+def overlay_plan(wanted: bool, current: str, state: dict) -> tuple[str | None, dict]:
+    """KWin's overlay option: what to write ("true", "" to delete, None to leave) and state.
+
+    Only a value this policy wrote is removed again; a person's own setting is never touched.
+    """
+    if wanted:
+        if current == "true":
+            return None, state
+        return "true", {**state, "overlay": True}
+    if state.get("overlay"):
+        rest = {k: v for k, v in state.items() if k != "overlay"}
+        return ("" if current == "true" else None), rest
+    return None, state
+
+
+def active_app(value) -> str:
+    text = str(value)
+    return text if re.fullmatch(r"[A-Za-z0-9._-]{1,128}", text) else ""
 
 
 class Policy:
@@ -118,11 +185,16 @@ class Policy:
         self.remote_monitor = Gio.File.new_for_path(str(self.remote_dir)).monitor_directory(
             Gio.FileMonitorFlags.NONE, None)
         self.remote_monitor.connect("changed", lambda *_: self.schedule())
+        self.app = ""
+        self.settings_monitor = Gio.File.new_for_path(str(self.config / "moos-keyboardrc")).monitor_file(
+            Gio.FileMonitorFlags.NONE, None)
+        self.settings_monitor.connect("changed", lambda *_: self.schedule())
         schema = Gio.DBusNodeInfo.new_for_xml(
-            f'<node><interface name="{PRESENCE}"><property name="PhysicalKeyboard" '
-            'type="b" access="read"/></interface></node>')
-        self.bus.register_object(PRESENCE_PATH, schema.interfaces[0], None,
-                                 lambda *_: GLib.Variant("b", self.keyboard_present), None)
+            f'<node><interface name="{PRESENCE}"><property name="PhysicalKeyboard" type="b" access="read"/>'
+            '<property name="ActiveApp" type="s" access="read"/>'
+            '<method name="SetActiveApp"><arg name="app" type="s" direction="in"/></method>'
+            '</interface></node>')
+        self.bus.register_object(PRESENCE_PATH, schema.interfaces[0], self.method_call, self.get_property, None)
         self.name_id = Gio.bus_own_name_on_connection(self.bus, PRESENCE, Gio.BusNameOwnerFlags.NONE, None, None)
         self.bus.signal_subscribe(KWIN, "org.freedesktop.DBus.Properties", "PropertiesChanged", None,
                                   DEVICE_IFACE, Gio.DBusSignalFlags.NONE, self.device_changed, None)
@@ -135,6 +207,40 @@ class Policy:
                                   "/org/freedesktop/DBus", KWIN, Gio.DBusSignalFlags.NONE,
                                   lambda *args: self.schedule(), None)
         self.schedule()
+
+    def get_property(self, connection, sender, path, interface, name):
+        if name == "ActiveApp":
+            return self.GLib.Variant("s", self.app)
+        return self.GLib.Variant("b", self.keyboard_present)
+
+    def method_call(self, connection, sender, path, interface, method, parameters, invocation):
+        if method == "SetActiveApp":
+            app = active_app(parameters.unpack()[0])
+            if app != self.app:
+                self.app = app
+                self.bus.emit_signal(None, PRESENCE_PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                                     self.GLib.Variant("(sa{sv}as)", (PRESENCE, {"ActiveApp": self.GLib.Variant("s", app)}, [])))
+            invocation.return_value(None)
+            return
+        invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method)
+
+    def overlay(self, wanted: bool, state: dict) -> dict:
+        """Let the Touch Bar float over windows only while this policy wants it to."""
+        read, write = shutil.which("kreadconfig6"), shutil.which("kwriteconfig6")
+        if not read or not write:
+            return state
+        current = subprocess.run([read, "--file", "kwinrc", "--group", OVERLAY_GROUP, "--key", OVERLAY_KEY],
+                                 capture_output=True, text=True, timeout=10).stdout.strip()
+        value, state = overlay_plan(wanted, current, state)
+        if value is None:
+            return state
+        argv = [write, "--file", "kwinrc", "--group", OVERLAY_GROUP, "--key", OVERLAY_KEY]
+        argv += ["--type", "bool", "true"] if value else ["--delete"]
+        subprocess.run(argv, check=True, timeout=10)
+        self.bus.call_sync(KWIN, "/KWin", "org.kde.KWin", "reconfigure", None, None,
+                           self.Gio.DBusCallFlags.NONE, 5000, None)
+        print(f"moos-keyboard-policy: overlay on windows {'on' if value else 'restored'}", flush=True)
+        return state
 
     def device_changed(self, connection, sender, path, interface, signal, parameters, data):
         _, changed, invalidated = parameters.unpack()
@@ -177,7 +283,11 @@ class Policy:
         self.pending = 0
         try:
             state = self.read_state()
+            # The overlay record outlives any mode decision: it says who wrote KWin's option.
+            overlay_held = bool(state.pop("overlay", False))
             keyboard = False
+            bar = False
+            effective = NEVER
             if not enabled_by_owner(self.config):
                 mode, state = decide(self.get(VK_PATH, VK_IFACE, "mode"), False, state)
             else:
@@ -188,13 +298,19 @@ class Policy:
                                     for key in ("sysName", "alphaNumericKeyboard", "enabled")})
                 tablet = bool(self.get(TABLET_PATH, TABLET_IFACE, "tabletMode"))
                 keyboard = physical_keyboard(devices, tablet) or remote_keyboard(self.remote_dir)
-                mode, state = decide(int(self.get(VK_PATH, VK_IFACE, "mode")), keyboard, state)
+                bar = desktop_bar_by_owner(self.config)
+                current = int(self.get(VK_PATH, VK_IFACE, "mode"))
+                mode, state = decide(current, keyboard, state, bar)
+                effective = current if mode is None else mode
             self.publish_presence(keyboard)
             if mode is not None:
                 self.bus.call_sync(KWIN, VK_PATH, "org.freedesktop.DBus.Properties", "Set",
                                    self.GLib.Variant("(ssv)", (VK_IFACE, "mode", self.GLib.Variant("i", mode))),
                                    None, self.Gio.DBusCallFlags.NONE, 3000, None)
                 print(f"moos-keyboard-policy: on-screen keyboard mode {mode}", flush=True)
+            if overlay_held:
+                state = {**state, "overlay": True}
+            state = self.overlay(bar and keyboard and effective == ANY, state)
             self.write_state(state)
         except Exception as error:  # KWin away or restarting: its NameOwnerChanged re-arms us
             self.publish_presence(False)

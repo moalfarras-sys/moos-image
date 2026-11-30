@@ -1,0 +1,20 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "MoOS"
+            }
+        ],
+        "Description": "Tells the MoOS Touch Bar which program you are typing in, so it can offer that program's helpers",
+        "Description[ar]": "يخبر شريط اللمس في MoOS بالبرنامج الذي تكتب فيه ليعرض أدواته",
+        "EnabledByDefault": true,
+        "Id": "moos-touchbar-context",
+        "License": "GPL-2.0-or-later",
+        "Name": "MoOS Touch Bar context",
+        "Name[ar]": "سياق شريط اللمس في MoOS",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

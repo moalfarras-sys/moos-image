@@ -74,7 +74,19 @@ KeyboardStyle {
 
     readonly property real keysHeight: Math.max(150, Math.round(Screen.height * MoOSKeyboard.PanelState.heightPercent / 100))
     readonly property real touchBarHeight: Math.max(44, Math.round(keysHeight * 0.15))
-    readonly property real touchBarBand: touchBarHeight + Math.max(8, Math.round(keysHeight * 0.03))
+    // MoOS: alone on the desktop the bar is a capsule of Liquid Glass floating just above
+    // the dock. KWin centres the panel's interactive region inside the work area, so this
+    // region is the capsule plus room for its shadow (lift) and a little air below it
+    // (gap); when the bar rests as a pill (barCompact) the region shrinks to the pill so
+    // the rest of the screen stays touchable.
+    property bool barCompact: false
+    readonly property real capsuleHeight: Math.max(52, touchBarHeight)
+    readonly property real capsuleLift: Math.max(12, Math.round(capsuleHeight * 0.28))
+    readonly property real capsuleGap: Math.max(8, Math.round(capsuleHeight * 0.18))
+    readonly property real capsuleWidth: barCompact ? Math.round(capsuleHeight * 2.4)
+        : Math.min(Screen.width - 2 * capsuleLift - 16, Math.max(560, Math.min(880, Math.round(Screen.width * 0.52))))
+    readonly property real touchBarBand: barOnly ? capsuleLift + capsuleHeight + capsuleGap
+                                                 : touchBarHeight + Math.max(8, Math.round(keysHeight * 0.03))
     readonly property real targetKeyboardHeight: (barOnly ? 0 : keysHeight) + touchBarBand
     // upstream's design height for the keys; scaleHint (height / design height) is unchanged
     readonly property real keysDesignHeight: {
@@ -91,6 +103,10 @@ KeyboardStyle {
 
     // The value to multiply the height by to get the width
     readonly property real aspectRatio: {
+        // MoOS: the desktop capsule keeps its own width, whatever the panel setting.
+        if (barOnly) {
+            return (capsuleWidth + 2 * capsuleLift) / targetKeyboardHeight;
+        }
         // Ratio to just fill the screen width
         const fillScreenWidth = Screen.width / targetKeyboardHeight;
         if (PlasmaKeyboardSettings.panelFillScreenWidth) {
@@ -153,15 +169,24 @@ KeyboardStyle {
             property: "sessionInputPanel"
             value: !!panelFace.Window.window && typeof panelFace.Window.window.showSettings === "function"
         }
+        // MoOS: the desktop capsule draws its own glass; the native window's sheet (painted
+        // in BreezeConstants.keyboardBackgroundColor) stays clear around it.
+        Binding {
+            target: MoOSKeyboard.PanelState
+            property: "ownsSurface"
+            value: currentStyle.sessionInputPanel && currentStyle.barOnly
+        }
         // The native input window already paints this glass under the panel.
         color: Window.window && typeof Window.window.showSettings === "function" ? "transparent" : theme.keyboardBackgroundColor
         Rectangle {
+            visible: !currentStyle.barOnly
             anchors.top: parent.top
             width: parent.width
             height: 1
             color: Qt.rgba(1, 1, 1, theme.darkGround ? 0.08 : 0.7)
         }
         Rectangle {
+            visible: !currentStyle.barOnly
             anchors.top: parent.top
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.round(160 * scaleHint)
@@ -183,8 +208,14 @@ KeyboardStyle {
             z: 2
             inputContext: InputContext
             theme: currentStyle.theme
-            barHeight: currentStyle.touchBarHeight
+            barHeight: currentStyle.barOnly ? currentStyle.capsuleHeight : currentStyle.touchBarHeight
             bandHeight: (currentStyle.barOnly ? 0 : Math.round(6 * currentStyle.scaleHint)) + currentStyle.touchBarBand
+            capsule: currentStyle.barOnly
+            capsuleLift: currentStyle.capsuleLift
+            capsuleSide: currentStyle.capsuleLift
+            onRegionCompactChanged: currentStyle.barCompact = regionCompact
+            // The keyboard's own hide key does the same (Qt Virtual Keyboard's HideInputPanel).
+            onHideRequested: InputContext.priv.hideInputPanel()
             desktopBar: currentStyle.desktopBar
             keysShown: currentStyle.keysRequested
             onToggleKeys: currentStyle.keysRequested = !currentStyle.keysRequested

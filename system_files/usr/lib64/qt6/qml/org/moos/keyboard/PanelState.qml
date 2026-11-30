@@ -15,7 +15,11 @@ QtObject {
     // KWin owns the detachable cover, external pointers and the user's tablet
     // policy. Keep the keys usable until it publishes a typed desktop posture.
     readonly property bool postureKnown: service.registered && typeof tablet.properties.tabletMode === "boolean"
-    readonly property bool desktopPosture: postureKnown && tablet.properties.tabletMode === false
+    // A connected keyboard is a desktop too: KWin's posture comes from the cover's switch,
+    // which cannot see a USB or Bluetooth keyboard (moos-keyboard-policy). With the
+    // desktop Touch Bar on, the panel then shows the bar alone, never the keys.
+    readonly property bool desktopPosture: postureKnown
+        && (tablet.properties.tabletMode === false || (physicalKeyboard && desktopBar))
     readonly property DBus.DBusServiceWatcher service: DBus.DBusServiceWatcher {
         busType: DBus.BusType.Session
         watchedService: "org.kde.KWin"
@@ -62,6 +66,14 @@ QtObject {
         path: "/KeyboardPolicy"
         iface: "org.moos.KeyboardPolicy"
     }
+    readonly property bool physicalKeyboard: keyboardPolicy.registered && presence.properties.PhysicalKeyboard === true
+    // The focused program's desktop-file name or app id (moos-touchbar-context through
+    // the policy service): it only chooses which typing helpers the bar offers.
+    readonly property string activeApp: keyboardPolicy.registered && typeof presence.properties.ActiveApp === "string"
+        ? presence.properties.ActiveApp : ""
+    // The session panel sets this while it draws its own floating surface (the desktop
+    // Touch Bar): BreezeConstants then leaves the native window's sheet transparent.
+    property bool ownsSurface: false
     readonly property bool desktopTextFocus: service.registered && keyboardPolicy.registered
         && presence.properties.PhysicalKeyboard === true && !greeter
         && inputPanel.properties.activeClientSupportsTextInput === true
@@ -73,6 +85,15 @@ QtObject {
         property int heightPercent: 30
         property int surfaceOpacity: 94
     }
+    // The person's Touch Bar choices, read by moos-keyboard-policy from the same file.
+    readonly property Settings touchBarChoices: Settings {
+        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/moos-keyboardrc"
+        category: "TouchBar"
+        property bool desktopBar: true
+        property bool shrinkWhenIdle: true
+    }
+    readonly property bool desktopBar: touchBarChoices.desktopBar
+    readonly property bool shrinkWhenIdle: touchBarChoices.shrinkWhenIdle
     readonly property int heightPercent: Math.max(25, Math.min(42, appearance.heightPercent))
     readonly property int surfaceOpacity: Math.max(72, Math.min(100, appearance.surfaceOpacity))
 }

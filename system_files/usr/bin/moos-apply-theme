@@ -449,7 +449,9 @@ set -uo pipefail
 # 201: Nasaq releases the previous layout's windows before building a new one.
 # 202: Nasaq re-applies a group only for the window that brings a program back, forgets an
 #      unfinished Snap Assist, and its drag strip follows the screen under the cursor.
-THEME_REV=202
+# 203: the Liquid Glass Touch Bar: a capsule floating above the dock while typing on a real
+#      keyboard, helpers for the field and the program, clipboard, resting pill.
+THEME_REV=203
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}"
 mkdir -p "$state_dir" 2>/dev/null || true
 marker="${state_dir}/moos-ui2-theme-applied.v${THEME_REV}"
