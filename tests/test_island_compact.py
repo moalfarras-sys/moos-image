@@ -4,10 +4,12 @@ from pathlib import Path
 import importlib.util
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from native_meyar_fontconfig import configure
 
@@ -190,25 +192,52 @@ def probe():
     window.setProperty('motionEnabled',False)
     window.setProperty('expanded',False)
     window.setProperty('desktopTextFocus',True)
-    QTest.qWait(50)
+    # The Loader builds the strip at its implicit width (every tool fits, contentX 0),
+    # the panel layout then gives it its real width, and SystemStrip restores its
+    # leading tool with Qt.callLater. In Arabic that tool sits at contentX == endOffset;
+    # the Flickable's default 0 shows the LAST page. One fixed 50 ms pause sampled that
+    # default under load: all 24 Arabic cases failed while every English case (leading
+    # tool already at 0) passed, 2026-11-30. Poll, bounded like QTRY_COMPARE, for the
+    # leading pair; the unchanged assertion below still refuses a strip that never gets
+    # there (test_unaligned_arabic_strip_is_a_completed_functional_negative).
+    leading = {"moosStrip_windows", "moosStrip_audio"}
+    def tools_in(view):
+        visible_tools = []
+        for tool in descendants(view):
+            if not tool.objectName().startswith("moosStrip_") or not tool.isVisible():
+                continue
+            left = tool.mapToItem(view, QPointF(0, 0)).x()
+            right = left + tool.width()
+            if right <= .1 or left >= view.width() - .1:
+                continue
+            assert left >= -.1 and right <= view.width() + .1, ("clipped tool", tool.objectName(), left, right)
+            visible_tools.append(tool.objectName())
+        return visible_tools
+    def settled():
+        loader = compact.findChild(QQuickItem,'islandInlineStrip')
+        view = loader.findChild(QQuickItem,'moosToolsViewport') if loader and loader.property('item') else None
+        if not view or view.width() <= 0 or view.property('moving'):
+            return False
+        try:
+            return set(tools_in(view)) == leading
+        except AssertionError:
+            return False
+    began = time.monotonic()
+    while not settled() and time.monotonic() - began < 3:
+        QTest.qWait(10)
+    strip_settle_ms = round((time.monotonic() - began) * 1000)
     strip = compact.findChild(QQuickItem,'islandInlineStrip')
     back = button
     assert strip and strip.property('item') and back.isVisible() and compact.width() == width_before
     viewport = strip.findChild(QQuickItem, "moosToolsViewport")
     def shown_tools():
-        visible_tools = []
-        for tool in descendants(viewport):
-            if not tool.objectName().startswith("moosStrip_") or not tool.isVisible():
-                continue
-            left = tool.mapToItem(viewport, QPointF(0, 0)).x()
-            right = left + tool.width()
-            if right <= .1 or left >= viewport.width() - .1:
-                continue
-            assert left >= -.1 and right <= viewport.width() + .1, ("clipped tool", tool.objectName(), left, right)
-            visible_tools.append(tool.objectName())
-        return visible_tools
+        return tools_in(viewport)
     first = shown_tools()
-    assert set(first) == {"moosStrip_windows", "moosStrip_audio"}, first
+    if os.environ.get('PROBE_UNALIGNED')=='1':
+        assert set(first) != leading, 'unaligned strip did not reproduce'
+        print('UNALIGNED_ISLAND_STRIP '+json.dumps(first),flush=True)
+        raise AssertionError('the Arabic strip does not start at its leading tool')
+    assert set(first) == leading, first
     start = viewport.mapToScene(QPointF(viewport.width() * (.15 if window.property('rtl') else .85),
                                         viewport.height() / 2)).toPoint()
     dx = (1 if window.property('rtl') else -1) * viewport.width() * .65
@@ -235,24 +264,40 @@ def probe():
     assert window.property('stripDismissed') and button.isEnabled(), "touch must restore Island"
     errors=[m for m in messages if any(k in m.lower() for k in ('typeerror','referenceerror','unable to assign','cannot assign','binding loop','failed to load','is not a type'))]
     assert not errors,errors
-    print('ISLAND_COMPACT_PROOF '+json.dumps(dict(samples=rows,tablet=os.environ['KDE_KIRIGAMI_TABLET_MODE'],scale=os.environ['QT_SCALE_FACTOR'],light=os.environ['PROBE_LIGHT'],locale=os.environ['LANG'],input='mouse/key/Qt-touch')),flush=True)
+    print('ISLAND_COMPACT_PROOF '+json.dumps(dict(samples=rows,stripSettleMs=strip_settle_ms,tablet=os.environ['KDE_KIRIGAMI_TABLET_MODE'],scale=os.environ['QT_SCALE_FACTOR'],light=os.environ['PROBE_LIGHT'],locale=os.environ['LANG'],input='mouse/key/Qt-touch')),flush=True)
 
 
 class CompactIsland(unittest.TestCase):
     def setUp(self):
         if importlib.util.find_spec('PySide6') is None:self.skipTest('native Qt development runtime unavailable')
 
-    def case(self, language, light, tablet, scale, factor, old=False, broken_route=False, cramped=False):
+    def case(self, language, light, tablet, scale, factor, old=False, broken_route=False, cramped=False,
+             unaligned=False):
         with tempfile.TemporaryDirectory(prefix='moos-island-compact-') as tmp:
             p=Path(tmp);env={k:v for k,v in os.environ.items() if k in ('PATH','PYTHONPATH')}
             for name in ('HOME','XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_CACHE_HOME','XDG_RUNTIME_DIR'):
                 path=p/name;path.mkdir(mode=0o700);env[name]=str(path)
+            imports=str(ROOT/'system_files/usr/lib64/qt6/qml')
+            if unaligned:
+                # A private copy of the pure-QML keyboard module whose strip never restores
+                # its leading tool. The first import path wins, so only this copy changes.
+                module=p/'qml/org/moos/keyboard'
+                shutil.copytree(ROOT/'system_files/usr/lib64/qt6/qml/org/moos/keyboard',module)
+                strip_source=(module/'SystemStrip.qml').read_text()
+                for line in ('        onWidthChanged: Qt.callLater(alignTools, false)\n',
+                             '        onContentWidthChanged: Qt.callLater(alignTools, false)\n',
+                             '        Component.onCompleted: Qt.callLater(alignTools, false)\n',
+                             '; viewport.alignTools(false)'):
+                    assert strip_source.count(line)==1,('negative must remove the shipped alignment',line)
+                    strip_source=strip_source.replace(line,'\n' if line.endswith('\n') else '')
+                (module/'SystemStrip.qml').write_text(strip_source)
+                imports=str(p/'qml')+os.pathsep+imports
             env.update(DBUS_SESSION_BUS_ADDRESS='unix:path='+str(p/'no-bus'),XDG_CONFIG_DIRS=str(p/'XDG_CONFIG_HOME'),
                 LANG='ar_SA.UTF-8' if language=='ar' else 'en_US.UTF-8',LANGUAGE=language,
                 QT_QPA_PLATFORM='offscreen',QT_QUICK_BACKEND='software',QT_QPA_PLATFORMTHEME='kde',QML_DISABLE_DISK_CACHE='1',
-                QML_IMPORT_PATH=str(ROOT/'system_files/usr/lib64/qt6/qml'),KDE_KIRIGAMI_TABLET_MODE=str(int(tablet)),
+                QML_IMPORT_PATH=imports,KDE_KIRIGAMI_TABLET_MODE=str(int(tablet)),
                 QT_SCALE_FACTOR=str(scale),PROBE_LIGHT=str(int(light)),PROBE_FACTOR=str(factor),PROBE_OLD=str(int(old)),
-                PROBE_CRAMPED=str(int(cramped)))
+                PROBE_CRAMPED=str(int(cramped)),PROBE_UNALIGNED=str(int(unaligned)))
             configure(env,p)
             (p/'XDG_CONFIG_HOME/kdeglobals').write_text('[KDE]\nAnimationDurationFactor='+str(factor)+'\n')
             qml=p/'probe.qml';qml.write_text(fixture(SOURCE.read_text(),old,broken_route,cramped))
@@ -266,12 +311,15 @@ class CompactIsland(unittest.TestCase):
             elif cramped:
                 self.assertNotEqual(result.returncode,0)
                 self.assertIn('OLD_MEYAR_ISLAND_OVERFLOW',result.stdout)
+            elif unaligned:
+                self.assertNotEqual(result.returncode,0)
+                self.assertIn('UNALIGNED_ISLAND_STRIP',result.stdout,result.stdout+result.stderr)
             else:
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr)
                 self.assertIn('ISLAND_COMPACT_PROOF ',result.stdout)
             if os.environ.get('MOOS_COMPACT_PROOF_DIR'):
                 out=Path(os.environ['MOOS_COMPACT_PROOF_DIR']);out.mkdir(parents=True,exist_ok=True)
-                (out/f'{language}-light{int(light)}-tablet{int(tablet)}-scale{scale}-motion{factor}-old{int(old)}-badroute{int(broken_route)}-cramped{int(cramped)}.json').write_text(json.dumps(dict(exit=result.returncode,stdout=result.stdout,stderr=result.stderr),indent=2)+'\n')
+                (out/f'{language}-light{int(light)}-tablet{int(tablet)}-scale{scale}-motion{factor}-old{int(old)}-badroute{int(broken_route)}-cramped{int(cramped)}-unaligned{int(unaligned)}.json').write_text(json.dumps(dict(exit=result.returncode,stdout=result.stdout,stderr=result.stderr),indent=2)+'\n')
 
     def test_actual_native_text_and_controls(self):
         for language in ('ar','en'):
@@ -290,6 +338,10 @@ class CompactIsland(unittest.TestCase):
 
     def test_shipped_insets_clip_actual_meyar_arabic(self):
         self.case('ar',True,False,2.5,0,cramped=True)
+
+    def test_unaligned_arabic_strip_is_a_completed_functional_negative(self):
+        # The bounded wait above must not hide a strip that never reaches its leading tool.
+        self.case('ar',True,False,2.5,1,unaligned=True)
 
 if __name__=='__main__':
     if len(sys.argv)>1 and sys.argv[1]=='--probe':probe()
