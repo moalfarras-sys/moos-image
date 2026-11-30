@@ -61,12 +61,21 @@ Item {
         }
 
         Text {
+            objectName: "searchCount"
             horizontalAlignment: Text.AlignLeft
             Layout.fillWidth: true
             visible: searchPage.typed && searchPage.win.searchResults.length > 0
-            text: searchPage.win.rtl
-                ? searchPage.win.appsCountText(searchPage.win.searchResults.length) + " لـ «" + searchPage.win.query.trim() + "»"
-                : searchPage.win.appsCountText(searchPage.win.searchResults.length) + " for “" + searchPage.win.query.trim() + "”"
+            // When the list is bounded, say so: the best of how many.
+            text: {
+                const shown = searchPage.win.appsCountText(searchPage.win.searchResults.length)
+                const query = searchPage.win.query.trim()
+                const total = searchPage.win.searchFamilyMatches.length
+                if (total > searchPage.win.searchShown)
+                    return searchPage.win.rtl
+                        ? "أفضل " + shown + " من " + searchPage.win.countText(total) + " لـ «" + query + "»"
+                        : "The best " + shown + " of " + searchPage.win.countText(total) + " for “" + query + "”"
+                return searchPage.win.rtl ? shown + " لـ «" + query + "»" : shown + " for “" + query + "”"
+            }
             color: searchPage.win.txt2
             font.family: searchPage.win.uiFont
             font.pixelSize: searchPage.win.typePx(14)

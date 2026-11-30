@@ -157,8 +157,10 @@ def read_receipt(path: Path) -> dict:
 def retained_record(data: Path, app_id: str) -> dict:
     """The receipt of portable data an ordinary remove kept, when it is exactly MoOS's own.
 
-    Only a schema-1 receipt naming this id, beside a real (not linked) kept program folder
-    and with no installed receipt, counts: anything else is unknown data and stays untouched.
+    Only a schema-1 receipt naming this id, with no installed receipt, counts: anything else
+    is unknown data and stays untouched. The kept program folder, when there is one, must be
+    a real (not linked) directory; an ordinary remove of a program whose folder was already
+    gone keeps its settings and documents without one, and those are kept files too.
     """
     if not ID.fullmatch(app_id):
         return {}
@@ -166,7 +168,9 @@ def retained_record(data: Path, app_id: str) -> dict:
     base = folder / app_id
     try:
         _directory(base)
-        _directory(base / "retained-app")
+        retained = base / "retained-app"
+        if retained.exists() or retained.is_symlink():
+            _directory(retained)
         if (folder / f"{app_id}.json").exists() or (base / "app").exists():
             return {}
         kept = read_receipt(base / ".retained.json")

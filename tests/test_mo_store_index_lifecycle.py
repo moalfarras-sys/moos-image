@@ -638,6 +638,21 @@ class KeptFilesOfRemovedPrograms(unittest.TestCase):
                              ("Giada · Windows", "Giada · ويندوز", False))
             self.assertGreaterEqual(retained[0]["bytes"], 5000)
 
+    def test_kept_settings_without_a_program_folder_are_listed_but_a_linked_folder_is_not(self):
+        # Code review, 2026-11-30: removing a program whose folder was already gone keeps its
+        # prefix with a receipt and no retained-app; that is kept data like any other.
+        with tempfile.TemporaryDirectory() as raw:
+            machine = Machine(Path(raw))
+            machine.write(".local/share/moos/windows-apps/notes-windows/prefix/drive_c/notes.txt", "x" * 5000)
+            machine.write(".local/share/moos/windows-apps/notes-windows/.retained.json",
+                          json.dumps({"schema": 1, "id": "notes-windows"}))
+            machine.write(".local/share/moos/windows-apps/linked-windows/.retained.json",
+                          json.dumps({"schema": 1, "id": "linked-windows"}))
+            (machine.home / ".local/share/moos/windows-apps/linked-windows/retained-app").symlink_to(raw)
+            retained = machine.run()["retained"]
+            self.assertEqual([item["id"] for item in retained], ["notes-windows"])
+            self.assertGreaterEqual(retained[0]["bytes"], 5000)
+
     def test_an_installed_program_is_not_kept_data(self):
         with tempfile.TemporaryDirectory() as raw:
             machine = Machine(Path(raw))

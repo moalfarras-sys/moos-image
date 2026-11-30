@@ -16,6 +16,8 @@ Item {
     required property var win
     readonly property var design: win.design
     readonly property real padding: library.width > win.fs(1000) ? design.space6 : design.space5
+    readonly property bool keptShown: win.retainedData.length > 0 && win.libraryKind === "all"
+    readonly property bool nothingShown: win.libraryApps.length === 0
 
     anchors.fill: parent
     visible: win.page === "library"
@@ -130,6 +132,19 @@ Item {
             Keys.onPressed: (event) => MoUI.KeyboardViewport.pageScrollKeys(libraryList, event)
             onActiveFocusChanged: if (activeFocus && count > 0 && currentIndex < 0) currentIndex = 0
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            // Nothing installed, but files kept: the "nothing installed" message leads the list,
+            // above the kept files and scrolling with them, never drawn over them.
+            header: Item {
+                width: libraryList.width
+                height: emptyAbove.active ? emptyAbove.implicitHeight + library.design.space5 : 0
+                Loader {
+                    id: emptyAbove
+                    active: library.nothingShown && library.keptShown
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: library.design.space5
+                    sourceComponent: emptyState
+                }
+            }
             // Files an ordinary remove kept (a Windows program keeps its own data by default):
             // what they are, how much room they take, and a deliberate two-tap delete. Nothing
             // here deletes by itself, and a kept program that the catalogue still offers can
@@ -137,7 +152,7 @@ Item {
             footer: Item {
                 id: kept
                 width: libraryList.width
-                visible: library.win.retainedData.length > 0 && library.win.libraryKind === "all"
+                visible: library.keptShown
                 height: visible ? keptColumn.implicitHeight + library.design.space5 : 0
                 ColumnLayout {
                     id: keptColumn
@@ -353,46 +368,54 @@ Item {
         }
     }
 
-    // Nothing installed yet: said, with the way to Discover.
-    ColumnLayout {
+    // Nothing installed yet: said, with the way to Discover. Alone it sits in the middle of
+    // the page; with kept files it is the list's header instead (above).
+    Loader {
         anchors.centerIn: parent
-        visible: library.win.libraryApps.length === 0
-        spacing: library.design.space2
-        Glyph {
-            win: library.win
-            Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: library.win.fs(44)
-            Layout.preferredHeight: library.win.fs(44)
-            name: "boxes"
-            tint: library.win.txt2
-        }
-        Text {
-            Layout.alignment: Qt.AlignHCenter
-            text: library.win.installedApps.length === 0
-                ? library.win.local("لا تطبيقات مثبّتة بعد", "No apps installed yet")
-                : library.win.local("لا تطبيقات من هذا النوع", "No apps of this kind")
-            color: library.win.txt
-            font.family: library.win.uiFont
-            font.pixelSize: library.win.typePx(20)
-            font.weight: Font.Bold
-        }
-        Text {
-            Layout.alignment: Qt.AlignHCenter
-            text: library.win.local("ما تثبّته من المتجر أو تضيفه من ملف يظهر هنا.",
-                                    "What you install from the Store, or add from a file, appears here.")
-            color: library.win.txt2
-            font.family: library.win.uiFont
-            font.pixelSize: library.win.typePx(13)
-        }
-        ActionButton {
-            win: library.win
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: library.design.space2
-            pill: true
-            primary: true
-            label: library.win.local("اكتشف التطبيقات", "Discover apps")
-            glyphName: "compass"
-            triggered: function() { library.win.navigate("discover") }
+        active: library.nothingShown && !library.keptShown
+        sourceComponent: emptyState
+    }
+    Component {
+        id: emptyState
+        ColumnLayout {
+            objectName: "libraryEmpty"
+            spacing: library.design.space2
+            Glyph {
+                win: library.win
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: library.win.fs(44)
+                Layout.preferredHeight: library.win.fs(44)
+                name: "boxes"
+                tint: library.win.txt2
+            }
+            Text {
+                Layout.alignment: Qt.AlignHCenter
+                text: library.win.installedApps.length === 0
+                    ? library.win.local("لا تطبيقات مثبّتة بعد", "No apps installed yet")
+                    : library.win.local("لا تطبيقات من هذا النوع", "No apps of this kind")
+                color: library.win.txt
+                font.family: library.win.uiFont
+                font.pixelSize: library.win.typePx(20)
+                font.weight: Font.Bold
+            }
+            Text {
+                Layout.alignment: Qt.AlignHCenter
+                text: library.win.local("ما تثبّته من المتجر أو تضيفه من ملف يظهر هنا.",
+                                        "What you install from the Store, or add from a file, appears here.")
+                color: library.win.txt2
+                font.family: library.win.uiFont
+                font.pixelSize: library.win.typePx(13)
+            }
+            ActionButton {
+                win: library.win
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: library.design.space2
+                pill: true
+                primary: true
+                label: library.win.local("اكتشف التطبيقات", "Discover apps")
+                glyphName: "compass"
+                triggered: function() { library.win.navigate("discover") }
+            }
         }
     }
 }

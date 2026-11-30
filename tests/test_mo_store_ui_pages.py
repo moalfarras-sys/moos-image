@@ -617,9 +617,11 @@ class StoreLifecycleContract(unittest.TestCase):
             {"id": "com.github.ahrm.sioyek", "name": "Sioyek", "kind": "flatpak"},
             {"id": "sioyek-windows", "name": "Sioyek", "kind": "windows"},
         ]
-        # A platform edition beyond the first 400 matches must still be reachable.
+        # A platform edition beyond the first 1,000 matches must still be reachable, and a
+        # bounded list says how many matched (code review, 2026-11-30: a one-letter query on
+        # the V3's 3,530 programs folded every match on each keystroke and chip).
         fillers = [{"id": f"reader-{i}", "name": f"Books {i}", "kind": "flatpak"}
-                   for i in range(410)]
+                   for i in range(1010)]
         late = {"id": "android-books", "name": "Books on Android", "kind": "android"}
         cases = [
             ("catalogue", "app.adoptCatalogue(" + json.dumps(rows + fillers + [late]) + ", {})", None),
@@ -638,7 +640,9 @@ class StoreLifecycleContract(unittest.TestCase):
             ("open Windows", "app.openDetails(app.searchResults[0])", "app.selectedApp.id === 'sioyek-windows'"),
             ("back to same search", "app.goBack()", "app.page === 'search' && app.searchKind === 'windows' && app.query === 'Sioyek'"),
             ("empty platform", "app.searchFor('Books')", "harness.shown('searchAllPlatforms')"),
-            ("show all", "harness.byName('searchAllPlatforms').clicked()", "app.searchResults.length === 411"),
+            ("show all", "harness.byName('searchAllPlatforms').clicked()",
+             "app.searchResults.length === 1000 && app.searchMatches.length === 1011"
+             " && harness.byName('searchCount').text.indexOf('1,011') >= 0"),
             ("Android edition", "harness.byName('searchKind-android').activated()",
              "app.searchResults.length === 1 && app.searchResults[0].id === 'android-books'"),
             ("clear field", "app.searchFor('')", "app.searchKind === 'all' && app.searchResults.length === 0"),
@@ -691,6 +695,15 @@ class StoreLifecycleContract(unittest.TestCase):
                                                        "app.retainedData = " + json.dumps(kept, ensure_ascii=False),
              "until": "app.page === 'library' && harness.shown('libraryKeptData')", "settle": 300,
              "timeout": 5000},
+            # Code review, 2026-11-30: with nothing installed the centred "nothing installed"
+            # message was drawn over the kept files. It now leads them, ending above them.
+            {"label": "nothing installed leads the kept files", "do": "app.libraryApps = []",
+             "until": "harness.shown('libraryEmpty') && harness.shown('libraryKeptData')"
+                      " && harness.byName('libraryEmpty').mapToItem(null, 0, harness.byName('libraryEmpty').height).y"
+                      " <= harness.byName('libraryKeptData').mapToItem(null, 0, 0).y",
+             "settle": 300, "timeout": 4000},
+            {"label": "the installed list returns", "do": "app.libraryApps = app.installedApps",
+             "until": "!harness.shown('libraryEmpty')", "settle": 200, "timeout": 3000},
             {"label": "first tap only arms", "do": "app.deleteRetained(app.retainedData[0])",
              "until": "app.retainedConfirm === 'giada-windows' && !app.jobIsActive()", "settle": 150,
              "timeout": 3000},

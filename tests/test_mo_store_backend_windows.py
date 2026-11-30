@@ -261,6 +261,27 @@ class WindowsPortable(WindowsFixture):
         code, result = controller.remove(APP, delete_data=True)
         self.assertEqual((code, result["state"]), (0, "success"), result)
         self.assertFalse(base.exists())
+        # Code review, 2026-11-30: a program whose folder was already gone keeps its prefix
+        # with a receipt but no retained-app. Those files are kept files too: listed, and
+        # deleted on request once the catalogue no longer offers the program.
+        controller.catalog_path.write_text(json.dumps({"apps": [recipe]}))
+        self.assertEqual(controller.install([APP])[0], 0)
+        shutil.rmtree(base / "app")
+        self.assertEqual(controller.remove(APP)[0], 0)
+        self.assertTrue((base / ".retained.json").is_file())
+        self.assertFalse((base / "retained-app").exists())
+        self.assertTrue((base / "prefix/system.reg").is_file())
+        self.assertTrue(portable.retained_record(MODULE.data_home(), APP))
+        controller.catalog_path.write_text('{"apps": []}')
+        code, result = controller.remove(APP, delete_data=True)
+        self.assertEqual((code, result["state"]), (0, "success"), result)
+        self.assertFalse(base.exists())
+        # A linked kept folder is still unknown data.
+        linked = self.windows / "linked"
+        linked.mkdir()
+        (linked / "retained-app").symlink_to(self.windows)
+        (linked / ".retained.json").write_text('{"schema": 1, "id": "linked"}')
+        self.assertFalse(portable.retained_record(MODULE.data_home(), "linked"))
         # Unknown data is never adopted as MoOS's own: a foreign receipt stays.
         stranger = self.windows / "stranger"
         (stranger / "retained-app").mkdir(parents=True)

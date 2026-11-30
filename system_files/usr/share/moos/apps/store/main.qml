@@ -222,11 +222,16 @@ ApplicationWindow {
     property string query: ""
     property string searchKind: "all"
     property var searchMatches: []
+    // Every match stays in searchMatches, so a platform chip still finds an edition that ranks
+    // far down. The list shows the best 1,000 of the chosen platform: on the V3's 3,530-program
+    // index a one-letter query matched 3,431, and folding all of them into products cost
+    // 75–96 ms a search and up to 77 ms a chip; bounded, about 47 ms and 38 ms (2026-11-30).
+    readonly property int searchShown: 1000
+    readonly property var searchFamilyMatches: win.searchKind === "all" ? win.searchMatches
+        : win.searchMatches.filter(app => app.family === win.searchKind)
     readonly property var searchResults: {
-        if (win.searchMatches.length === 0) return []
-        var family = win.searchKind
-        var matches = family === "all" ? win.searchMatches : win.searchMatches.filter(app => app.family === family)
-        return win.uniqueProducts(matches, family)
+        if (win.searchFamilyMatches.length === 0) return []
+        return win.uniqueProducts(win.searchFamilyMatches.slice(0, win.searchShown), win.searchKind)
     }
     property var selectedApp: null
     property var selectedDetails: null

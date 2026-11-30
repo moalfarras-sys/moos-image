@@ -3128,7 +3128,10 @@ class Controller:
         retention = paths.base / ".retained.json"
         retained = paths.base / "retained-app"
         kept = portable.read_receipt(retention) if retention.exists() else {}
-        owned_retained = kept.get("schema") == 1 and kept.get("id") == app_id and retained.is_dir()
+        # An ordinary remove of a program whose folder was already gone keeps its data with
+        # a receipt but no retained-app (it has nothing to move there): still MoOS's own.
+        owned_retained = (kept.get("schema") == 1 and kept.get("id") == app_id
+                          and not retained.is_symlink() and (retained.is_dir() or not retained.exists()))
         if not (owned_record or self._windows_launcher_is_ours(paths, app_id)
                 or (delete_data and owned_retained)):
             job.update_item(app_id, state="skipped", progress=100, message="App is not installed",
