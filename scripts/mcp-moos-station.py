@@ -26,9 +26,29 @@ import subprocess
 import sys
 from pathlib import Path
 
-PROTOCOL = "2025-06-18"
+# MCP versions whose initialize/tools/list/tools/call this server implements, newest first.
+SUPPORTED = ("2025-06-18", "2025-03-26", "2024-11-05")
+PROTOCOL = SUPPORTED[0]
 HOME = Path.home()
 IN_FLATPAK = Path("/.flatpak-info").exists()
+
+
+def image_root() -> Path | None:
+    """Where this process sees the booted image's /usr and /etc, or None.
+
+    Inside a Flatpak editor /usr and /etc are the runtime's own; the host's appear under
+    /run/host only when the app may read them (VS Code's --filesystem=host grants it).
+    Without that view an answer about the image would describe the sandbox, so callers
+    report it as unavailable instead. MOOS_STATION_ROOT names a root explicitly (tests,
+    a mounted deployment).
+    """
+    explicit = os.environ.get("MOOS_STATION_ROOT")
+    if explicit:
+        return Path(explicit)
+    if not IN_FLATPAK:
+        return Path("/")
+    host_root = Path("/run/host")
+    return host_root if (host_root / "usr/share").is_dir() else None
 QDBUS = "/usr/lib64/qt6/bin/qdbus"
 SCRIPTS = ("moos-arrange", "moos-nasaq")
 EFFECTS = ("moos-glide", "moos-quiet-lift", "blur", "maximize", "magiclamp", "scale")
@@ -53,8 +73,15 @@ def read_text(path: Path, limit: int = 64 * 1024) -> str:
 
 
 def os_release() -> dict:
+    root = image_root()
+    candidates = [root / "etc/os-release", root / "usr/lib/os-release"] if root else []
+    if IN_FLATPAK:
+        candidates.append(Path("/run/host/os-release"))  # flatpak always shares this one
+    text = next((read_text(path) for path in candidates if read_text(path)), "")
+    if not text:
+        return {"unavailable": "this sandbox cannot read the host's os-release"}
     fields = {}
-    for line in read_text(Path("/etc/os-release")).splitlines():
+    for line in text.splitlines():
         key, _, value = line.partition("=")
         if key in ("NAME", "VERSION", "VERSION_ID", "IMAGE_NAME", "IMAGE_VERSION", "VARIANT_ID"):
             fields[key] = value.strip().strip('"')
@@ -148,26 +175,36 @@ def shadows(user_root: Path, system_root: Path, depth: int) -> list[dict]:
 
 def live_copies() -> dict:
     data = HOME / ".local/share"
-    copies = []
-    for relative, depth in (("kwin/scripts", 0), ("kwin/effects", 0), ("plasma/plasmoids", 0),
-                            ("plasma/look-and-feel", 0), ("plasma/desktoptheme", 0), ("aurorae/themes", 0),
-                            ("icons/hicolor", 2), ("applications", 0), ("color-schemes", 0)):
-        copies += shadows(data / relative, Path("/usr/share") / relative, depth)
-    units = shadows(HOME / ".config/systemd/user", Path("/usr/lib/systemd/user"), 0)
+    root = image_root()
+    copies, units, new_user_only = [], [], []
+    if root is not None:
+        share = root / "usr/share"
+        for relative, depth in (("kwin/scripts", 0), ("kwin/effects", 0), ("plasma/plasmoids", 0),
+                                ("plasma/look-and-feel", 0), ("plasma/desktoptheme", 0), ("aurorae/themes", 0),
+                                ("icons/hicolor", 2), ("applications", 0), ("color-schemes", 0)):
+            copies += shadows(data / relative, share / relative, depth)
+        units = shadows(HOME / ".config/systemd/user", root / "usr/lib/systemd/user", 0)
     runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "systemd/user"
     dropins = sorted(str(p) for p in runtime.glob("*.d/*.conf")) if runtime.is_dir() else []
     records = []
     for readme in sorted((HOME / ".local/state/moos").glob("live-*/README")):
         records.append({"record": str(readme.parent), "first_lines": read_text(readme, 1200).splitlines()[:6]})
-    new_user_only = []
-    for relative in ("kwin/scripts", "kwin/effects", "plasma/plasmoids"):
-        folder = data / relative
-        if folder.is_dir():
-            new_user_only += [str(p) for p in sorted(folder.iterdir())
-                              if not (Path("/usr/share") / relative / p.name).exists()]
-    return {"shadowing_image": copies, "shadowing_units": units, "user_only_packages": new_user_only,
-            "runtime_dropins": dropins, "documented_live_copies": records,
-            "rule": "Every live copy needs exact bytes and a retirement condition (AGENTS.md)."}
+    if root is not None:
+        for relative in ("kwin/scripts", "kwin/effects", "plasma/plasmoids"):
+            folder = data / relative
+            if folder.is_dir():
+                new_user_only += [str(p) for p in sorted(folder.iterdir())
+                                  if not (root / "usr/share" / relative / p.name).exists()]
+    result = {"shadowing_image": copies, "shadowing_units": units, "user_only_packages": new_user_only,
+              "runtime_dropins": dropins, "documented_live_copies": records,
+              "rule": "Every live copy needs exact bytes and a retirement condition (AGENTS.md)."}
+    if root is None:
+        # Never compare against the sandbox's own /usr: that would call every live copy new.
+        for key in ("shadowing_image", "shadowing_units", "user_only_packages"):
+            result[key] = "unavailable: this sandbox cannot read the image's /usr (grant host-os)"
+    else:
+        result["image_root"] = str(root)
+    return result
 
 
 def kwin_state() -> dict:
@@ -246,8 +283,11 @@ def handle(message: dict) -> None:
     if message_id is None:
         return  # a notification (notifications/initialized, cancelled): nothing to answer
     if method == "initialize":
-        requested = (message.get("params") or {}).get("protocolVersion") or PROTOCOL
-        reply(message_id, {"protocolVersion": requested, "capabilities": {"tools": {}},
+        # MCP: answer with the requested version only when this server implements it, otherwise
+        # with the newest one it does; the client then decides whether to continue.
+        requested = (message.get("params") or {}).get("protocolVersion")
+        version = requested if requested in SUPPORTED else PROTOCOL
+        reply(message_id, {"protocolVersion": version, "capabilities": {"tools": {}},
                            "serverInfo": {"name": "moos-station", "version": "1.0"}})
     elif method == "ping":
         reply(message_id, {})
