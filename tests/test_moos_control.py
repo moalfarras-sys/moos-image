@@ -56,6 +56,9 @@ STUBS = {
 esac
 ''',
     "busctl": '''case "$*" in
+  *" emit "*) if [ "${STUB_EMIT_FAILS:-0}" = 1 ]; then
+                echo "Failed to connect to user scope bus via local transport: No such file or directory" >&2
+                exit 1; fi;;
   *DisplaysDBusNames*) echo '{"type":"as","data":["display0"]}';;
   *MaxBrightness*) echo '{"type":"i","data":10000}';;
   *SetBrightness*) previous=; last=; for arg in "$@"; do previous="$last"; last="$arg"; done
@@ -663,6 +666,22 @@ class MoosControlTests(unittest.TestCase):
                 result = self.control(*args)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual([call for call in self.machine.calls() if call[0] != "logger"], calls)
+
+    def test_a_verified_setting_survives_a_resend_that_reaches_no_session_bus(self):
+        # The resend only helps a desktop that is listening; without a session bus busctl
+        # fails while kwriteconfig6 itself stays quiet. A write that read back correctly is
+        # not a failure, and screen-lock still writes Timeout after Autolock (PR349 review).
+        for args, stored in ((("click", "single"), {"kdeglobals-KDE-SingleClick": "true"}),
+                             (("screen-lock", "5"), {"kscreenlockerrc-Daemon-Autolock": "true",
+                                                     "kscreenlockerrc-Daemon-Timeout": "5"})):
+            with self.subTest(args=args):
+                self.machine.log.write_text("")
+                result = self.control(*args, STUB_EMIT_FAILS="1")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                for name, value in stored.items():
+                    self.assertEqual((self.machine.root / ("kcfg-" + name)).read_text().strip(), value)
+                emitted = [call for call in self.machine.calls() if call[:3] == ["busctl", "--user", "emit"]]
+                self.assertEqual(len(emitted), len(stored))
 
     def test_night_light_refuses_success_when_kwin_does_not_apply(self):
         (self.machine.root / "nightlight").write_text("0\n")

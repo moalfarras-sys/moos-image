@@ -1163,7 +1163,13 @@ def write_setting(file, group, key, value, kind=None):
     # The running desktop learns of the change only from KConfig's notification, and the
     # one kwriteconfig6 sends can be lost at its exit. Send it again through a flushing
     # sender; a second identical notification only makes a watcher re-read the same value.
-    kconfig_notify(file, group, (key,))
+    # Best effort, like kwriteconfig6 itself: a sender that reaches no session bus has no
+    # desktop to tell, and must not turn a verified write into a failure or stop a caller
+    # between two of its writes.
+    try:
+        kconfig_notify(file, group, (key,))
+    except Unavailable:
+        pass
 
 
 def animations(value):

@@ -8,6 +8,7 @@ publication and rejects the generic-style control. No owner preference, device, 
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -19,7 +20,7 @@ OVERLAY = ROOT.parent / 'system_files'
 
 
 class NativeAppearance(unittest.TestCase):
-    def run_case(self, family, *, wrong_style=False, unpublished=False):
+    def run_case(self, family, *, wrong_style=False, unpublished=False, lossy=False):
         colors = OVERLAY / 'usr/share/color-schemes' / (family + '.colors')
         if not colors.exists():
             colors = Path('/usr/share/color-schemes') / (family + '.colors')
@@ -47,6 +48,17 @@ class NativeAppearance(unittest.TestCase):
                        MIRA_PROBE_UNPUBLISHED='1' if unpublished else '0',
                        QML_IMPORT_PATH=str(OVERLAY/'usr/lib64/qt6/qml'),
                        DBUS_SESSION_BUS_ADDRESS='unix:path='+str(base/'run/absent'))
+            if lossy:
+                # The measured loss made certain: KDE's writer still writes, but the
+                # ConfigChanged it would send never arrives. Publication must not need it.
+                shim = base/'lossy'
+                shim.mkdir()
+                (shim/'kwriteconfig6').write_text(
+                    '#!/bin/sh\n'
+                    'for arg in "$@"; do shift; [ "$arg" = --notify ] || set -- "$@" "$arg"; done\n'
+                    'exec ' + shlex.quote(shutil.which('kwriteconfig6')) + ' "$@"\n')
+                (shim/'kwriteconfig6').chmod(0o700)
+                env['PATH'] = str(shim) + os.pathsep + env.get('PATH', os.defpath)
             result = subprocess.run(['dbus-run-session', '--', sys.executable, str(Path(__file__).resolve()),
                                      '--probe', str(ROOT), family], env=env, text=True,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=35)
@@ -72,6 +84,9 @@ class NativeAppearance(unittest.TestCase):
 
         def test_unpublished_motion_write_is_not_native_publication(self):
             self.run_case('MoOSUI2AuroraLight', unpublished=True)
+
+        def test_a_writer_whose_notification_is_lost_still_publishes(self):
+            self.run_case('MoOSUI2AuroraLight', lossy=True)
 
 
 def probe(root, family):
