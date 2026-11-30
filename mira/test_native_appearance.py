@@ -19,7 +19,7 @@ OVERLAY = ROOT.parent / 'system_files'
 
 
 class NativeAppearance(unittest.TestCase):
-    def run_case(self, family, *, wrong_style=False):
+    def run_case(self, family, *, wrong_style=False, unpublished=False):
         colors = OVERLAY / 'usr/share/color-schemes' / (family + '.colors')
         if not colors.exists():
             colors = Path('/usr/share/color-schemes') / (family + '.colors')
@@ -44,6 +44,7 @@ class NativeAppearance(unittest.TestCase):
                        QT_QPA_PLATFORMTHEME='generic' if wrong_style or not native else 'kde',
                        QT_QUICK_BACKEND='software', QT_QUICK_CONTROLS_STYLE='Basic',
                        QML_DISABLE_DISK_CACHE='1', MIRA_TEST_MODE='1',
+                       MIRA_PROBE_UNPUBLISHED='1' if unpublished else '0',
                        QML_IMPORT_PATH=str(OVERLAY/'usr/lib64/qt6/qml'),
                        DBUS_SESSION_BUS_ADDRESS='unix:path='+str(base/'run/absent'))
             result = subprocess.run(['dbus-run-session', '--', sys.executable, str(Path(__file__).resolve()),
@@ -52,6 +53,9 @@ class NativeAppearance(unittest.TestCase):
             if wrong_style and native:
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn('native palette owner mismatch', result.stderr)
+            elif unpublished:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('MIRA_UNPUBLISHED_MOTION_KEPT', result.stdout, result.stdout + result.stderr)
             else:
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn('MIRA_NATIVE_APPEARANCE_PASS', result.stdout)
@@ -65,6 +69,9 @@ class NativeAppearance(unittest.TestCase):
     if os.environ.get('MIRA_NATIVE_KDE_PROOF') == '1':
         def test_generic_qt_palette_is_not_native_kde_acceptance(self):
             self.run_case('MoOSUI2AuroraLight', wrong_style=True)
+
+        def test_unpublished_motion_write_is_not_native_publication(self):
+            self.run_case('MoOSUI2AuroraLight', unpublished=True)
 
 
 def probe(root, family):
@@ -143,6 +150,23 @@ QtObject {
             end=time.monotonic()+4
             while not predicate() and time.monotonic()<end:settle(.03)
             assert predicate(), label
+        def write_motion(factor, publish=True):
+            # kwriteconfig6 sends KConfig's own ConfigChanged signal and exits without flushing
+            # its D-Bus connection. Under CPU load 3 of 300 such signals never reached a private
+            # bus, while busctl (which flushes) delivered 300 of 300 of the byte-identical signal
+            # (2026-11-30; the cloud job of push build 46426674460 timed out here). Keep the
+            # native write and its own --notify, then publish the same a{saay} signal through a
+            # flushing sender, as moos-control already does for NightColor. The consumer under
+            # proof, Kirigami's KConfigWatcher, is unchanged.
+            if not publish:
+                subprocess.run(['kwriteconfig6','--file','kdeglobals','--group','KDE','--key',
+                                'AnimationDurationFactor',factor],check=True)
+                return
+            subprocess.run(['kwriteconfig6','--file','kdeglobals','--group','KDE','--key',
+                            'AnimationDurationFactor','--notify',factor],check=True)
+            key=b'AnimationDurationFactor'
+            subprocess.run(['busctl','--user','emit','/kdeglobals','org.kde.kconfig.notify','ConfigChanged',
+                            'a{saay}','1','KDE','1',str(len(key)),*map(str,key)],check=True,timeout=10)
         if not native: obj.useTestMotion()
         settle()
         assert obj.property('bg') == app.palette().window().color(), 'Mira ignores the native palette'
@@ -179,9 +203,14 @@ QtObject {
         app.setPalette(original);settle()
         initial=win.property('clock');settle(.15)
         assert win.property('clock')>initial, 'ambient control was never running'
-        if native:
-            subprocess.run(['kwriteconfig6','--file','kdeglobals','--group','KDE','--key',
-                            'AnimationDurationFactor','--notify','0'],check=True)
+        if native and os.environ.get('MIRA_PROBE_UNPUBLISHED')=='1':
+            # A file write that nobody announces is not publication: Mira must keep its speed.
+            write_motion('0',publish=False)
+            settle(4)
+            assert obj.property('duration')==200, 'an unpublished write changed Mira'
+            print('MIRA_UNPUBLISHED_MOTION_KEPT',flush=True)
+            raise AssertionError('global-off was written but never published')
+        if native: write_motion('0')
         else: obj.stopTestMotion()
         wait_for(lambda:obj.property('duration')==1,'native global-off did not publish')
         assert obj.property('motion')==0, 'global-off not reflected in Theme'
@@ -189,12 +218,10 @@ QtObject {
         stopped=win.property('clock');settle(.2)
         assert win.property('clock')==stopped, 'clock kept running with global-off'
         if native:
-            subprocess.run(['kwriteconfig6','--file','kdeglobals','--group','KDE','--key',
-                            'AnimationDurationFactor','--notify','1'],check=True)
+            write_motion('1')
             wait_for(lambda:obj.property('duration')==200,'native global-on did not publish')
             settle(.15);assert win.property('clock')>stopped, 'clock did not resume'
-            subprocess.run(['kwriteconfig6','--file','kdeglobals','--group','KDE','--key',
-                            'AnimationDurationFactor','--notify','0'],check=True)
+            write_motion('0')
             wait_for(lambda:obj.property('duration')==1,'native global-off did not return')
         # Exercise every changed page at the physical constrained window and
         # narrow tablet size; pages own their scrolling, while composer stays visible.
