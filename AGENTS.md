@@ -480,7 +480,16 @@ a PlasmaCore.Dialog's default property takes Items only (a Timer child fails to 
 QtQuick windows with BypassWindowManagerHint never show, and KWin's shared QML engine
 keeps a script's first compiled QML until KWin restarts: reloading the script by the
 same path tests old bytes. Preserve `scripts/review/nasaq-native.py` (private KWin,
-real clients, private EIS pointer) and its memory-off negative.
+real clients, private EIS pointer) and its memory-off negative. KWin also refuses a
+second script with an already-loaded name without returning an error: number helper
+scripts, or a repeated activation silently does nothing. A scripted effect's
+`effect.readConfig` answers only keys declared in its `contents/config/main.xml`; a
+kwinrc key alone reads as the default. KWin re-centres a window that resizes itself,
+so "the top-left stayed" does not identify a program's own resize
+(`scripts/review/glide-native.py`). Keep crash-prone private compositors on short
+`/tmp` socket paths with a one-byte core limit: a long path broke the private bus, the
+compositor crashed, and earlier test crashes had left 16 crash-reporter launchers
+(860 MiB) in the owner's session.
 
 ## Where the rest of the knowledge is
 
