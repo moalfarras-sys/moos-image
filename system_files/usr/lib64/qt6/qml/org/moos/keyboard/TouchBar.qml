@@ -69,7 +69,7 @@ Item {
     signal hideRequested()
 
     property bool systemTools: false
-    readonly property bool showSystemTools: systemTools && !toolsOpen && !sensitive && !greeter
+    readonly property bool showSystemTools: systemTools && !toolsOpen && !sensitive && !restricted
     property bool sheetOpen: false
     property bool settingsOpen: false
     property int activeCandidate: -1
@@ -93,7 +93,10 @@ Item {
     readonly property int hints: inputContext ? inputContext.inputMethodHints : 0
     readonly property bool sensitive: (hints & (Qt.ImhHiddenText | Qt.ImhSensitiveData)) !== 0
     readonly property bool greeter: Logic.isGreeterHome(StandardPaths.writableLocation(StandardPaths.HomeLocation))
-    readonly property bool emojiAllowed: !greeter && !sensitive && (hints & (Qt.ImhDigitsOnly | Qt.ImhFormattedNumbersOnly
+    // The login screen and a locked screen: nothing of the person's is offered or learned.
+    property bool locked: PanelState.locked
+    readonly property bool restricted: greeter || locked
+    readonly property bool emojiAllowed: !restricted && !sensitive && (hints & (Qt.ImhDigitsOnly | Qt.ImhFormattedNumbersOnly
                                           | Qt.ImhDialableCharactersOnly | Qt.ImhEmailCharactersOnly
                                           | Qt.ImhUrlCharactersOnly)) === 0
     readonly property bool candidateMode: !sensitive && candidates !== null && candidates.count > 0
@@ -106,13 +109,13 @@ Item {
     readonly property bool composing: candidateMode || suggestions.length > 0
     readonly property var wordEmoji: emojiAllowed && word.length > 1 ? Logic.emojiFor(word, composing ? 4 : 10) : []
     readonly property string language: Qt.locale().name.indexOf("ar") === 0 ? "ar" : "en"
-    readonly property var context: greeter || sensitive ? Logic.contextFor(0, "", language)
+    readonly property var context: restricted || sensitive ? Logic.contextFor(0, "", language)
                                                        : Logic.contextFor(hints, activeApp, language)
     readonly property bool contextMode: !composing && context.actions.length > 0
-    readonly property string selection: inputContext && !sensitive && !greeter && inputContext.selectedText
+    readonly property string selection: inputContext && !sensitive && !restricted && inputContext.selectedText
         ? String(inputContext.selectedText) : ""
     // A narrow bar keeps its controls where they are: the clipboard waits for room.
-    readonly property bool clipboardTools: !sensitive && !greeter && clipboard !== null && clipboard.available === true
+    readonly property bool clipboardTools: !sensitive && !restricted && clipboard !== null && clipboard.available === true
                                            && (capsule || width >= 13 * barHeight)
     readonly property bool motion: Kirigami.Units.longDuration > 0
 
@@ -138,7 +141,7 @@ Item {
     }
     // A helper: text (a pair puts the cursor between its marks) or one plain key.
     function runAction(action) {
-        if (!inputContext || sensitive || greeter || !action)
+        if (!inputContext || sensitive || restricted || !action)
             return
         poke()
         if (action.key !== undefined) {
@@ -237,7 +240,7 @@ Item {
         store.recentEmoji = "[]"
     }
     function openSettings() {
-        if (greeter || sensitive)
+        if (restricted || sensitive)
             return
         root.feedback()
         root.sheetOpen = false
@@ -876,7 +879,7 @@ Item {
                 spacing: Math.round(root.barHeight * 0.06)
                 Repeater {
                     model: !root.desktopBar && !root.toolsOpen && !root.showSystemTools
-                           && !root.sensitive && !root.greeter && bar.width >= 18 * root.barHeight
+                           && !root.sensitive && !root.restricted && bar.width >= 18 * root.barHeight
                            ? [Qt.Key_Home, Qt.Key_End] : []
                     TouchBarButton {
                         required property int modelData
@@ -923,7 +926,7 @@ Item {
             }
             TouchBarButton {
                 objectName: "moosTouchBarSystem"
-                visible: !root.greeter && !root.sensitive && !root.capsule
+                visible: !root.restricted && !root.sensitive && !root.capsule
                 Layout.preferredWidth: root.barHeight
                 Layout.fillHeight: true
                 theme: root.theme
@@ -965,7 +968,7 @@ Item {
             TouchBarButton {
                 objectName: "moosTouchBarSettings"
                 // Nothing opens over a password field, a lock screen or the login screen.
-                visible: !root.greeter && !root.sensitive
+                visible: !root.restricted && !root.sensitive
                 Layout.preferredWidth: root.barHeight
                 Layout.fillHeight: true
                 theme: root.theme

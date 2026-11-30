@@ -68,7 +68,14 @@ KeyboardStyle {
     readonly property bool followTextFocus: sessionInputPanel && MoOSKeyboard.PanelState.postureKnown
         && !MoOSKeyboard.PanelState.greeter
         && (InputContext.inputMethodHints & (Qt.ImhHiddenText | Qt.ImhSensitiveData)) === 0
-    readonly property bool desktopBar: followTextFocus && MoOSKeyboard.PanelState.desktopPosture
+    // MoOS: with a real keyboard a protected field (a password, the lock screen) needs
+    // nothing from the panel: it is hidden at once with the keys' own hide function, and
+    // for that instant it is the small bar, never the keys.
+    readonly property bool keyboardProtected: sessionInputPanel && MoOSKeyboard.PanelState.physicalKeyboard
+        && MoOSKeyboard.PanelState.desktopBar
+        && (InputContext.inputMethodHints & (Qt.ImhHiddenText | Qt.ImhSensitiveData)) !== 0
+    onKeyboardProtectedChanged: if (keyboardProtected) Qt.callLater(() => InputContext.priv.hideInputPanel())
+    readonly property bool desktopBar: (followTextFocus && MoOSKeyboard.PanelState.desktopPosture) || keyboardProtected
     readonly property bool barOnly: desktopBar && !keysRequested && !browserOpen
     onDesktopBarChanged: keysRequested = false
 
@@ -168,6 +175,13 @@ KeyboardStyle {
             target: currentStyle
             property: "sessionInputPanel"
             value: !!panelFace.Window.window && typeof panelFace.Window.window.showSettings === "function"
+        }
+        Connections {
+            target: panelFace.Window.window
+            function onVisibleChanged() {
+                if (panelFace.Window.window.visible && currentStyle.keyboardProtected)
+                    Qt.callLater(() => InputContext.priv.hideInputPanel())
+            }
         }
         // MoOS: the desktop capsule draws its own glass; the native window's sheet (painted
         // in BreezeConstants.keyboardBackgroundColor) stays clear around it.

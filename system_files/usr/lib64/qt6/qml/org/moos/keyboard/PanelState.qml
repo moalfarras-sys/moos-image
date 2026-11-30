@@ -71,6 +71,36 @@ QtObject {
     // the policy service): it only chooses which typing helpers the bar offers.
     readonly property string activeApp: keyboardPolicy.registered && typeof presence.properties.ActiveApp === "string"
         ? presence.properties.ActiveApp : ""
+    // The screen locker is up. A locked screen is treated like the login screen: the bar
+    // offers nobody's words, emoji, clipboard or helpers there, and learns nothing.
+    property bool locked: false
+    readonly property DBus.DBusServiceWatcher screenSaver: DBus.DBusServiceWatcher {
+        busType: DBus.BusType.Session
+        watchedService: "org.freedesktop.ScreenSaver"
+        onRegisteredChanged: state.readLock()
+    }
+    readonly property DBus.SignalWatcher lockEvents: DBus.SignalWatcher {
+        busType: DBus.BusType.Session
+        service: "org.freedesktop.ScreenSaver"
+        path: "/ScreenSaver"
+        iface: "org.freedesktop.ScreenSaver"
+        enabled: state.screenSaver.registered
+        function dbusActiveChanged(active) { state.locked = active === true }
+    }
+    function readLock() {
+        if (!screenSaver.registered) {
+            locked = false
+            return
+        }
+        DBus.SessionBus.asyncCall({
+            service: "org.freedesktop.ScreenSaver", path: "/ScreenSaver",
+            iface: "org.freedesktop.ScreenSaver", member: "GetActive"
+        }, reply => {
+            const raw = reply && reply.value !== undefined ? reply.value : reply
+            state.locked = (raw && raw.value !== undefined ? raw.value : raw) === true
+        }, _error => {})
+    }
+    Component.onCompleted: readLock()
     // The session panel sets this while it draws its own floating surface (the desktop
     // Touch Bar): BreezeConstants then leaves the native window's sheet transparent.
     property bool ownsSurface: false

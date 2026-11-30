@@ -172,7 +172,9 @@ def main() -> int:
         # The live launcher is a bwrap itself (a nested one cannot map its user inside the
         # review's read-only one). KWin's environment is already this review's private
         # bus, runtime and XDG directories.
-        wrapper.write_text(f"#!/bin/sh\nexec {command} \"$@\" >>'{base}/keyboard.log' 2>&1\n", encoding="utf-8")
+        # The posture journey reads the input region from the client's own Wayland log.
+        debug = "env WAYLAND_DEBUG=client " if args.exercise_posture else ""
+        wrapper.write_text(f"#!/bin/sh\nexec {debug}{command} \"$@\" >>'{base}/keyboard.log' 2>&1\n", encoding="utf-8")
     else:
         wrapper.write_text("#!/bin/sh\nexec env " + tree_env + "bwrap --die-with-parent --unshare-net " +
                            " ".join(f"'{b}'" for b in binds) + f" {command} \"$@\" "

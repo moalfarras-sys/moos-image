@@ -143,13 +143,16 @@ XML = """<node>
 <interface name="org.kde.KWin.TabletModeManager"><property name="tabletMode" type="b" access="read"/>
  <signal name="tabletModeChanged"><arg type="b"/></signal></interface>
 <interface name="org.kde.KWin"><method name="reconfigure"/></interface>
+<interface name="org.freedesktop.ScreenSaver"><method name="GetActive"><arg type="b" direction="out"/></method>
+ <signal name="ActiveChanged"><arg type="b"/></signal></interface>
 <interface name="org.moos.Test"><method name="Add"><arg type="s" direction="in"/><arg type="b" direction="in"/></method>
  <method name="Remove"><arg type="s" direction="in"/></method><method name="Tablet"><arg type="b" direction="in"/></method>
- <method name="SetMode"><arg type="i" direction="in"/></method><method name="Mode"><arg type="i" direction="out"/></method></interface>
+ <method name="SetMode"><arg type="i" direction="in"/></method><method name="Mode"><arg type="i" direction="out"/></method>
+ <method name="Lock"><arg type="b" direction="in"/></method></interface>
 </node>"""
 node = Gio.DBusNodeInfo.new_for_xml(XML)
 iface = {i.name: i for i in node.interfaces}
-state = {"mode": int(sys.argv[1]), "tablet": sys.argv[2] == "1", "devices": {}}
+state = {"mode": int(sys.argv[1]), "tablet": sys.argv[2] == "1", "devices": {}, "locked": False}
 open(sys.argv[3], "a").close()
 bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 registrations = {}
@@ -173,7 +176,13 @@ def register(path, name):
 
 def method_call(conn, sender, path, interface, method, params, invocation):
     args = params.unpack()
-    if method == "reconfigure":
+    if method == "GetActive":
+        invocation.return_value(GLib.Variant("(b)", (state["locked"],))); return
+    if method == "Lock":
+        state["locked"] = args[0]
+        bus.emit_signal(None, "/ScreenSaver", "org.freedesktop.ScreenSaver", "ActiveChanged",
+                        GLib.Variant("(b)", (args[0],)))
+    elif method == "reconfigure":
         print("RECONFIGURE", flush=True)
         with open(sys.argv[3], "a") as log:
             log.write("reconfigure\n")
@@ -202,6 +211,8 @@ register("/org/kde/KWin/InputDevice", "org.kde.KWin.InputDeviceManager")
 register("/org/kde/KWin", "org.kde.KWin.TabletModeManager")
 register("/test", "org.moos.Test")
 register("/KWin", "org.kde.KWin")
+register("/ScreenSaver", "org.freedesktop.ScreenSaver")
+Gio.bus_own_name_on_connection(bus, "org.freedesktop.ScreenSaver", Gio.BusNameOwnerFlags.NONE, None, None)
 Gio.bus_own_name_on_connection(bus, "org.kde.KWin", Gio.BusNameOwnerFlags.NONE, None, None)
 print("FAKE_KWIN_READY", flush=True)
 GLib.MainLoop().run()
@@ -283,7 +294,7 @@ class NativeJourney(unittest.TestCase):
         self.fail("fake KWin did not start: " + "".join(seen))
 
     def call(self, method, *args):
-        signature = {"Add": "sb", "Remove": "s", "Tablet": "b", "SetMode": "i", "Mode": ""}[method]
+        signature = {"Add": "sb", "Remove": "s", "Tablet": "b", "SetMode": "i", "Mode": "", "Lock": "b"}[method]
         argv = ["gdbus", "call", "--session", "--dest", "org.kde.KWin", "--object-path", "/test",
                 "--method", f"org.moos.Test.{method}", *[("true" if a else "false") if isinstance(a, bool) else str(a) for a in args]]
         out = subprocess.run(argv, env=self.env, capture_output=True, text=True, timeout=10)
@@ -419,6 +430,13 @@ class NativeJourney(unittest.TestCase):
         app("org.moos.KeyboardPolicy.SetActiveApp", "Inbox — 3 unread")
         self.assertEqual(app("org.freedesktop.DBus.Properties.Get", "org.moos.KeyboardPolicy", "ActiveApp"), "(<''>,)",
                          "a window title is never carried")
+        # A locked screen shows nothing on a computer with a keyboard; unlocking brings the
+        # bar back, and KWin's overlay option stays through the lock.
+        self.call("Lock", True)
+        self.wait_mode(0)
+        self.assertEqual((self.tmp / "overlay").read_text().strip(), "true")
+        self.call("Lock", False)
+        self.wait_mode(2)
         # Turning the desktop bar off keeps the panel away again, as before the Touch Bar.
         (self.tmp / "config/moos-keyboardrc").write_text("[TouchBar]\ndesktopBar=false\n")
         self.wait_mode(0)

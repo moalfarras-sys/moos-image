@@ -16,7 +16,9 @@ KWin's org.kde.kwin.VirtualKeyboard interface:
     the keyboard style then shows the bar alone, never the keys, and KWin's own
     [Wayland] OverlayVirtualKeyboardOnWindows lets it float over the focused window
     instead of shrinking that window each time it appears;
-  - a usable physical keyboard with the Touch Bar off -> 0 (never);
+  - a usable physical keyboard with the Touch Bar off, or while the screen is locked
+    (org.freedesktop.ScreenSaver): -> 0 (never), as before the Touch Bar: nothing
+    appears over the lock screen of a computer with a keyboard;
   - none -> the mode it replaced (normally 1), and the overlay option as it was.
 
 A usable physical keyboard is an enabled, alphanumeric, non-virtual input device; an
@@ -48,6 +50,7 @@ VK_PATH, VK_IFACE = "/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard"
 DEVICES_PATH, DEVICES_IFACE = "/org/kde/KWin/InputDevice", "org.kde.KWin.InputDeviceManager"
 DEVICE_IFACE = "org.kde.KWin.InputDevice"
 TABLET_PATH, TABLET_IFACE = "/org/kde/KWin", "org.kde.KWin.TabletModeManager"
+SCREENSAVER = "org.freedesktop.ScreenSaver"
 PRESENCE = "org.moos.KeyboardPolicy"
 PRESENCE_PATH = "/KeyboardPolicy"
 NEVER, TOUCH, ANY = 0, 1, 2
@@ -203,6 +206,8 @@ class Policy:
                                     (TABLET_PATH, TABLET_IFACE, "tabletModeChanged")):
             self.bus.signal_subscribe(KWIN, iface, member, path, None, Gio.DBusSignalFlags.NONE,
                                       lambda *args: self.schedule(), None)
+        self.bus.signal_subscribe(SCREENSAVER, SCREENSAVER, "ActiveChanged", "/ScreenSaver", None,
+                                  Gio.DBusSignalFlags.NONE, lambda *args: self.schedule(), None)
         self.bus.signal_subscribe("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged",
                                   "/org/freedesktop/DBus", KWIN, Gio.DBusSignalFlags.NONE,
                                   lambda *args: self.schedule(), None)
@@ -258,6 +263,15 @@ class Policy:
                                    self.Gio.DBusCallFlags.NONE, 3000, None)
         return reply.unpack()[0]
 
+    def locked(self) -> bool:
+        """The screen locker is up (unknown counts as unlocked: the style's own guards stay)."""
+        try:
+            reply = self.bus.call_sync(SCREENSAVER, "/ScreenSaver", SCREENSAVER, "GetActive", None, None,
+                                       self.Gio.DBusCallFlags.NONE, 2000, None)
+            return bool(reply.unpack()[0])
+        except Exception:
+            return False
+
     def read_state(self) -> dict:
         try:
             state = json.loads(self.state_path.read_text())
@@ -287,6 +301,7 @@ class Policy:
             overlay_held = bool(state.pop("overlay", False))
             keyboard = False
             bar = False
+            locked = False
             effective = NEVER
             if not enabled_by_owner(self.config):
                 mode, state = decide(self.get(VK_PATH, VK_IFACE, "mode"), False, state)
@@ -299,8 +314,9 @@ class Policy:
                 tablet = bool(self.get(TABLET_PATH, TABLET_IFACE, "tabletMode"))
                 keyboard = physical_keyboard(devices, tablet) or remote_keyboard(self.remote_dir)
                 bar = desktop_bar_by_owner(self.config)
+                locked = keyboard and bar and self.locked()
                 current = int(self.get(VK_PATH, VK_IFACE, "mode"))
-                mode, state = decide(current, keyboard, state, bar)
+                mode, state = decide(current, keyboard, state, bar and not locked)
                 effective = current if mode is None else mode
             self.publish_presence(keyboard)
             if mode is not None:
@@ -310,7 +326,8 @@ class Policy:
                 print(f"moos-keyboard-policy: on-screen keyboard mode {mode}", flush=True)
             if overlay_held:
                 state = {**state, "overlay": True}
-            state = self.overlay(bar and keyboard and effective == ANY, state)
+            # The overlay option outlives a lock: unlocking brings the bar straight back.
+            state = self.overlay(bar and keyboard and (effective == ANY or locked), state)
             self.write_state(state)
         except Exception as error:  # KWin away or restarting: its NameOwnerChanged re-arms us
             self.publish_presence(False)

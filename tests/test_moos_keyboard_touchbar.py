@@ -532,6 +532,24 @@ def probe() -> int:
     check(value("suggestions") == ["مدرسة"], "a word finished on a real keyboard is learned")
     call("clearText")
 
+    # A locked screen is like the login screen: nothing of the person's, nothing learned.
+    bar.setProperty("activeApp", "org.kde.konsole")
+    bar.setProperty("locked", True)
+    call("type", "مد")
+    QTest.qWait(250)
+    check(value("suggestions") == [] and not scrubber.isVisible(), "a locked screen shows no words and no emoji")
+    check(named_point("moosTouchBarPaste") is None and named_point("moosTouchBarAction-tab") is None
+          and named_point("moosTouchBarSettings") is None, "a locked screen offers no clipboard, helpers or settings")
+    call("clearText")
+    call("type", "سرية")
+    call("type", " ")
+    bar.setProperty("locked", False)
+    bar.setProperty("activeApp", "")
+    call("clearText")
+    call("type", "سر")
+    check("سرية" not in (value("suggestions") or []), "a word typed on a locked screen was not learned")
+    call("clearText")
+
     # The desktop capsule: ⌄ hides it, idle rests it as a pill, a tap opens it again.
     bar.setProperty("capsule", True)
     bar.setProperty("capsuleLift", 12)
@@ -637,6 +655,11 @@ class SourceContract(unittest.TestCase):
         self.assertIn("return (capsuleWidth + 2 * capsuleLift) / targetKeyboardHeight;", style)
         self.assertIn("readonly property real touchBarBand: barOnly ? capsuleLift + capsuleHeight + capsuleGap", style)
         self.assertIn('value: currentStyle.sessionInputPanel && currentStyle.barOnly', style)
+        # With a real keyboard a protected field hides the panel (never the keys).
+        self.assertIn("onKeyboardProtectedChanged: if (keyboardProtected) Qt.callLater(() => InputContext.priv.hideInputPanel())",
+                      style)
+        self.assertIn("readonly property bool desktopBar: (followTextFocus && MoOSKeyboard.PanelState.desktopPosture) || keyboardProtected",
+                      style)
         constants = (STYLE.parents[4] / "org/kde/plasma/keyboard/lib/BreezeConstants.qml").read_text(encoding="utf-8")
         self.assertIn('property color keyboardBackgroundColor: MoOSKeyboard.PanelState.ownsSurface ? "transparent" : glassSheetColor',
                       constants)
