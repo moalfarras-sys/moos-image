@@ -136,7 +136,7 @@ import warnings
 warnings.simplefilter("ignore", DeprecationWarning)
 from gi.repository import Gio, GLib
 XML = """<node>
-<interface name="org.kde.kwin.VirtualKeyboard"><property name="mode" type="i" access="readwrite"/></interface>
+<interface name="org.kde.kwin.VirtualKeyboard"><property name="mode" type="i" access="readwrite"/><property name="visible" type="b" access="read"/><property name="active" type="b" access="readwrite"/></interface>
 <interface name="org.kde.KWin.InputDeviceManager"><property name="devicesSysNames" type="as" access="read"/>
  <signal name="deviceAdded"><arg type="s"/></signal><signal name="deviceRemoved"><arg type="s"/></signal></interface>
 <interface name="org.kde.KWin.InputDevice"><property name="sysName" type="s" access="read"/>
@@ -161,7 +161,7 @@ bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 registrations = {}
 
 def get_property(conn, sender, path, interface, name):
-    if interface == "org.kde.kwin.VirtualKeyboard": return GLib.Variant("i", state["mode"])
+    if interface == "org.kde.kwin.VirtualKeyboard": return GLib.Variant("i", state["mode"]) if name == "mode" else GLib.Variant("b", state.get("active", True))
     if interface == "org.kde.KWin.InputDeviceManager": return GLib.Variant("as", list(state["devices"]))
     if interface == "org.kde.KWin.TabletModeManager": return GLib.Variant("b", state["tablet"])
     sys_name = path.rsplit("/", 1)[1]
@@ -170,7 +170,7 @@ def get_property(conn, sender, path, interface, name):
             "enabled": GLib.Variant("b", True)}[name]
 
 def set_property(conn, sender, path, interface, name, value):
-    state["mode"] = value.unpack()
+    state[name] = value.unpack()
     print("MODE", state["mode"], flush=True)
     return True
 
@@ -353,7 +353,6 @@ class NativeJourney(unittest.TestCase):
     def test_a_connected_keyboard_hides_the_panel_and_its_removal_restores_it(self):
         if not shutil.which("gdbus"):
             self.skipTest("gdbus is not installed")
-        self.no_desktop_bar()
         self.fake(mode=2, tablet=True)
         self.call("Add", "event22", True)       # ydotoold: virtual, never counts
         self.policy()
@@ -367,6 +366,10 @@ class NativeJourney(unittest.TestCase):
                 "--method", "org.freedesktop.DBus.Properties.Get", "org.moos.KeyboardPolicy", "PhysicalKeyboard"
             ], env=self.env, text=True).strip()
         self.assertEqual(presence(), "(<true>,)")
+        visible = subprocess.check_output(["gdbus", "call", "--session", "--dest", "org.kde.KWin",
+            "--object-path", "/VirtualKeyboard", "--method", "org.freedesktop.DBus.Properties.Get",
+            "org.kde.kwin.VirtualKeyboard", "visible"], env=self.env, text=True)
+        self.assertEqual(visible.strip(), "(<false>,)", "the already open panel closes too")
         state = json.loads((self.tmp / "state/moos/keyboard-policy.json").read_text())
         self.assertEqual(state, {"managed": True, "restore": 2})
         self.call("Remove", "event8")
@@ -418,6 +421,7 @@ class NativeJourney(unittest.TestCase):
     def test_a_keyboard_brings_the_desktop_touch_bar_and_its_removal_restores_everything(self):
         if not shutil.which("gdbus"):
             self.skipTest("gdbus is not installed")
+        (self.tmp / "config/moos-keyboardrc").write_text("[TouchBar]\ndesktopBar=true\n")
         self.fake(mode=1, tablet=True)
         self.policy()
         time.sleep(0.6)
@@ -476,6 +480,7 @@ class NativeJourney(unittest.TestCase):
         if not shutil.which("gdbus"):
             self.skipTest("gdbus is not installed")
         (self.tmp / "kwrite-fails").touch()
+        (self.tmp / "config/moos-keyboardrc").write_text("[TouchBar]\ndesktopBar=true\n")
         self.fake(mode=1, tablet=True)
         self.policy()
         time.sleep(0.6)

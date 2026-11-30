@@ -119,7 +119,7 @@ QtObject {
     readonly property Settings touchBarChoices: Settings {
         location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation) + "/moos-keyboardrc"
         category: "TouchBar"
-        property bool desktopBar: true
+        property bool desktopBar: false
         property bool shrinkWhenIdle: true
     }
     readonly property bool desktopBar: touchBarChoices.desktopBar

@@ -610,11 +610,11 @@ def probe() -> int:
     tap(named_point("moosKeyboardDesktopBar"))
     QTest.qWait(1200)
     settings.sync()
-    check(str(settings.value("TouchBar/desktopBar")).lower() == "false", "the desktop bar choice persists")
+    check(str(settings.value("TouchBar/desktopBar")).lower() == "true", "the opt-in desktop bar choice persists")
     tap(named_point("moosKeyboardDesktopBar"))
     QTest.qWait(1200)
     settings.sync()
-    check(str(settings.value("TouchBar/desktopBar")).lower() == "true", "and comes back")
+    check(str(settings.value("TouchBar/desktopBar")).lower() == "false", "and returns to the Island")
 
     errors = [m for m in messages if re.search(r"(Error|TypeError|ReferenceError|Cannot|Unable|not defined)", m)]
     check(not errors, "no QML errors: " + json.dumps(errors[:3], ensure_ascii=False))

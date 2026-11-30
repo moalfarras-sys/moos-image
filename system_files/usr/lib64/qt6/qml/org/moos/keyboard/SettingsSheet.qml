@@ -21,7 +21,7 @@ Rectangle {
     property int learnedCount: 0
     property int recentCount: 0
     property real rowHeight: 48
-    property bool desktopBar: true
+    property bool desktopBar: false
     property bool shrinkWhenIdle: true
 
     signal learningToggled(bool on)
@@ -248,9 +248,9 @@ Rectangle {
                 objectName: "moosKeyboardDesktopBar"
                 toggle: true
                 checked: sheet.desktopBar
-                label: sheet.say("الشريط أثناء الكتابة بلوحة مفاتيح", "Touch Bar while typing on a keyboard")
-                detail: sheet.say("يطفو فوق البار بلا مفاتيح، وتخفيه بالسحب للأسفل.",
-                                  "Floats above the dock without keys; swipe down to hide it.")
+                label: sheet.say("شريط كتابة إضافي فوق الدوك", "Extra typing bar above the dock")
+                detail: sheet.say("أدوات الجهاز في الجزيرة. فعّل هذا الخيار لإظهار أدوات الكتابة فوق الدوك أيضاً.",
+                                  "Device tools are in the Island. Turn this on for typing controls above the dock too.")
                 onActivated: sheet.desktopBarToggled(!sheet.desktopBar)
             }
             SettingRow {

@@ -7,12 +7,12 @@
    "merged": "2026-12-01T06:00:00Z",
    "glyph": "keyboard",
    "title": {
-    "ar": "شريط لمس زجاجي فوق البار",
-    "en": "A glass Touch Bar above the dock"
+    "ar": "أدوات التاتش بار في الجزيرة",
+    "en": "Touch Bar tools in the Island"
    },
    "body": {
-    "ar": "حين تكتب بلوحة مفاتيح يطفو شريط زجاجي فوق البار: كلماتك والإيموجي، وأدوات البرنامج الذي تكتب فيه (الطرفية، البرمجة، البريد، الروابط)، ولصق ونسخ. يصغر حين تتوقف، وتخفيه بالسحب للأسفل. أيقونة موج غادرت البار وبقي البرنامج في القائمة.",
-    "en": "Typing on a keyboard floats a glass bar above the dock: your words and emoji, helpers for the program you type in (terminal, code, mail, links), paste and copy. It rests small when you stop; swipe it down to hide it. Mawj left the dock and stays in the menu."
+    "ar": "مع لوحة مفاتيح متصلة، تظهر أدوات الجهاز داخل الجزيرة أثناء الكتابة عندما تكون الجزيرة متاحة. على التابليت تجد الشريط فوق المفاتيح. ويمكنك تفعيل شريط الكتابة الإضافي فوق الدوك من إعدادات لوحة المفاتيح.",
+    "en": "With a connected keyboard, device tools appear in the Island while typing when the Island is free. On a tablet the bar sits above the keys. Enable the extra typing bar above the dock in keyboard settings."
    },
    "route": "moos://settings/virtual-keyboard"
   },

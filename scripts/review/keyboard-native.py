@@ -109,6 +109,9 @@ def main() -> int:
         f"[KDE]\nLookAndFeelPackage={args.look}\n[Icons]\nTheme={icons}\n", encoding="utf-8")
     # Exercise the same published KWin state as the detachable cover, inside
     # this private compositor only. Pointer focus can open the compact panel.
+    if args.exercise_posture:
+        # This journey explicitly exercises the optional floating bar.
+        (cfg / "moos-keyboardrc").write_text("[TouchBar]\ndesktopBar=true\n")
     posture = "off" if args.exercise_posture and not args.initial_tablet else "on"
     visibility_mode = {"never": 0, "touch": 1, "any": 2}[args.pointer_mode]
     (cfg / "kwinrc").write_text(f"[Input]\nTabletMode={posture}\n[Wayland]\nVirtualKeyboardMode={visibility_mode}\n")

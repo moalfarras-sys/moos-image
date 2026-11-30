@@ -136,15 +136,16 @@ def decide(current: int, keyboard: bool, state: dict, bar: bool = False) -> tupl
     return None, {"managed": False} if managed else state
 
 
-def owner_setting(config_home: Path, group: str, key: str) -> bool:
-    """A true/false choice in ~/.config/moos-keyboardrc; anything but "false" is true."""
+def owner_setting(config_home: Path, group: str, key: str, default: bool = True) -> bool:
+    """Read a keyboard preference, using its own default for missing or invalid values."""
     parser = configparser.ConfigParser(interpolation=None)
     parser.optionxform = str
     try:
         parser.read(config_home / "moos-keyboardrc", encoding="utf-8")
     except (OSError, configparser.Error):
-        return True
-    return parser.get(group, key, fallback="true").strip().lower() != "false"
+        return default
+    value = parser.get(group, key, fallback="").strip().lower()
+    return {"true": True, "false": False}.get(value, default)
 
 
 def enabled_by_owner(config_home: Path) -> bool:
@@ -152,7 +153,7 @@ def enabled_by_owner(config_home: Path) -> bool:
 
 
 def desktop_bar_by_owner(config_home: Path) -> bool:
-    return owner_setting(config_home, "TouchBar", "desktopBar")
+    return owner_setting(config_home, "TouchBar", "desktopBar", default=False)
 
 
 def overlay_plan(wanted: bool, current: str, state: dict) -> tuple[str | None, dict]:
@@ -340,6 +341,7 @@ class Policy:
                 current = int(self.get(VK_PATH, VK_IFACE, "mode"))
                 mode, state = decide(current, keyboard, state, bar and not locked)
                 effective = current if mode is None else mode
+            attached = keyboard and self.keyboard_present is not True
             self.publish_presence(keyboard)
             if mode is not None:
                 self.bus.call_sync(KWIN, VK_PATH, "org.freedesktop.DBus.Properties", "Set",
@@ -351,6 +353,12 @@ class Policy:
             # The mode record first: a later overlay failure must never lose which mode this
             # policy wrote (the restore on unplug depends on it).
             self.write_state(state)
+            if keyboard and not bar and effective == NEVER and (mode == NEVER or attached):
+                # KWin can keep an already visible input panel active after mode becomes Never.
+                if self.get(VK_PATH, VK_IFACE, "visible") is True:
+                    self.bus.call_sync(KWIN, VK_PATH, "org.freedesktop.DBus.Properties", "Set",
+                                       self.GLib.Variant("(ssv)", (VK_IFACE, "active", self.GLib.Variant("b", False))),
+                                       None, self.Gio.DBusCallFlags.NONE, 3000, None)
             try:
                 # The overlay option outlives a lock: unlocking brings the bar straight back.
                 state = self.overlay(bar and keyboard and (effective == ANY or locked), state)
