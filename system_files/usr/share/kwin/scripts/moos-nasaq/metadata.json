@@ -1,0 +1,23 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "MoOS"
+            }
+        ],
+        "Category": "Window Management",
+        "Description": "Snap layouts with memory: choose two, three or four sections, choose which program fills each one, and get your own arrangements back",
+        "Description[ar]": "تنسيق النوافذ بذاكرة: اختر قسمين أو ثلاثة أو أربعة، واختر البرنامج الذي يملأ كل قسم، واستعد ترتيباتك أنت",
+        "EnabledByDefault": true,
+        "Icon": "moos-nasaq",
+        "Id": "moos-nasaq",
+        "License": "GPL-2.0-or-later",
+        "Name": "Nasaq — window layouts",
+        "Name[ar]": "نَسَق — تنسيق النوافذ",
+        "Version": "1.0"
+    },
+    "X-KDE-ConfigModule": "kwin/effects/configs/kcm_kwin4_genericscripted",
+    "X-Plasma-API": "declarativescript",
+    "X-Plasma-MainScript": "ui/main.qml"
+}

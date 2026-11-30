@@ -23,15 +23,37 @@ def application_dirs() -> list[Path]:
     return list(dict.fromkeys(p / 'applications' for p in roots))
 
 @lru_cache(maxsize=256)
-def theme_icon(name: str, roots: tuple[Path, ...]) -> str:
-    for root in roots:
-        for theme in ('hicolor', 'breeze', 'breeze-dark'):
-            for size in ('128x128', '256x256', '64x64', '48x48', 'scalable', '48'):
-                for suffix in ('.png', '.svg'):
-                    candidate = root.parent / 'icons' / theme / size / 'apps' / (name + suffix)
-                    if candidate.is_file(): return candidate.as_uri()
-                    candidate = root.parent / 'icons' / theme / 'apps' / size / (name + suffix)
-                    if candidate.is_file(): return candidate.as_uri()
+def theme_icon(name: str, roots: tuple[Path, ...], contexts: tuple[str, ...] = ('apps',)) -> str:
+    for context in contexts:
+        for root in roots:
+            for theme in ('hicolor', 'breeze', 'breeze-dark'):
+                for size in ('128x128', '256x256', '64x64', '48x48', 'scalable', '48'):
+                    for suffix in ('.png', '.svg'):
+                        candidate = root.parent / 'icons' / theme / size / context / (name + suffix)
+                        if candidate.is_file(): return candidate.as_uri()
+                        candidate = root.parent / 'icons' / theme / context / size / (name + suffix)
+                        if candidate.is_file(): return candidate.as_uri()
+    return ''
+
+def launcher_icon(icon: str, desktop_id: str, roots: tuple[Path, ...]) -> str:
+    """The picture a Store row shows for a launcher.
+
+    MoOS gives some of its own launchers interface symbols (Files: moos-folder-symbolic),
+    which live among actions, not apps (measured in My apps on the V3, 2026-11-29: Files,
+    Disks and Phone drew letter tiles). The launcher's own application icon comes first,
+    then that symbol where the theme keeps it.
+    """
+    found = theme_icon(icon, roots)
+    if found:
+        return found
+    if icon.endswith('-symbolic'):
+        parts = desktop_id.split('.')
+        names = [desktop_id, *[part for part in reversed(parts[2:]) if part not in ('app', 'desktop')]]
+        for name in dict.fromkeys(names):
+            found = theme_icon(name, roots)
+            if found:
+                return found
+        return theme_icon(icon, roots, ('actions', 'places', 'devices', 'status'))
     return ''
 
 def inventory(roots: list[Path] | None = None, language: str | None = None) -> list[dict]:
@@ -74,7 +96,7 @@ def inventory(roots: list[Path] | None = None, language: str | None = None) -> l
                 user = root == roots[0] and root == application_dirs()[0]
                 icon = entry.get('Icon', '')
                 if Path(icon).is_absolute(): icon = Path(icon).as_uri() if Path(icon).is_file() else ''
-                elif re.fullmatch(r'[A-Za-z0-9._+-]+', icon): icon = theme_icon(icon, tuple(roots))
+                elif re.fullmatch(r'[A-Za-z0-9._+-]+', icon): icon = launcher_icon(icon, filename[:-8], tuple(roots))
                 else: icon = ''
                 result.append({'id': PREFIX + filename[:-8], 'desktop_id': filename,
                     'kind': 'native', 'source': 'native', 'provided_id': provided, 'name': name,

@@ -216,8 +216,23 @@ ApplicationWindow {
     property var installedApps: []
     property var installedVariants: []
     property var libraryApps: []
+    // Files an ordinary remove kept (index "retained"): shown in My apps, deleted only on request.
+    property var retainedData: []
+    property string retainedConfirm: ""
     property string query: ""
-    property var searchResults: []
+    property string searchKind: "all"
+    property var searchMatches: []
+    // Every match stays in searchMatches, so a platform chip still finds an edition that ranks
+    // far down. The list shows the best 1,000 of the chosen platform: on the V3's 3,530-program
+    // index a one-letter query matched 3,431, and folding all of them into products cost
+    // 75–96 ms a search and up to 77 ms a chip; bounded, about 47 ms and 38 ms (2026-11-30).
+    readonly property int searchShown: 1000
+    readonly property var searchFamilyMatches: win.searchKind === "all" ? win.searchMatches
+        : win.searchMatches.filter(app => app.family === win.searchKind)
+    readonly property var searchResults: {
+        if (win.searchFamilyMatches.length === 0) return []
+        return win.uniqueProducts(win.searchFamilyMatches.slice(0, win.searchShown), win.searchKind)
+    }
     property var selectedApp: null
     property var selectedDetails: null
     property string detailsState: "none"
@@ -1338,6 +1353,7 @@ ApplicationWindow {
         win.storeCategories = win.resolveCategories(document.categories || [])
         win.collections = win.resolveCollections(document.collections || [])
         win.featured = win.resolveFeatured(document.featured || [])
+        win.retainedData = Array.isArray(document.retained) ? document.retained : []
         win.recompute()
         win.recomputeLibrary()
         if (win.query !== "") win.runSearch()
@@ -1605,6 +1621,7 @@ ApplicationWindow {
             if (win.jobIsTerminal()) {
                 jobPoll.stop()
                 win.applyJobInstalledState(document)
+                win.forgetDeletedKept(document)
                 if (document.action === "refresh-index"
                         && document.state === "success")
                     win.loadIndex()
@@ -1994,8 +2011,13 @@ ApplicationWindow {
 
     function runSearch() {
         var q = win.foldSearch(win.query)
-        if (q === "") { win.searchResults = []; return }
+        if (q === "") { win.searchMatches = []; return }
         var tokens = q.split(" ")
+        // Keep names literal in the first tiers. At the last tier an Arabic noun
+        // with the definite article can also match the start of an unprefixed word.
+        var bare = tokens.map(t => /^ال[ء-ي]{3,}$/.test(t) ? t.substring(2) : "")
+        var hasArticle = bare.some(t => t !== "")
+        var wantsAI = tokens.indexOf("ai") >= 0
         var scored = []
         for (var i = 0; i < win.allApps.length; ++i) {
             var app = win.allApps[i]
@@ -2004,26 +2026,33 @@ ApplicationWindow {
                 app._fn = win.foldSearch(win.localName(app))
                 app._fe = win.foldSearch(app.name_en || "")
             }
-            var tier = -1
+            if (app._searchText === undefined) {
+                var curated = win.curatedMap[app.id] || app
+                var translation = win.rtl ? curated.desc_en : curated.desc_ar
+                var topic = app.cat === "ai" ? " ai ذكاء اصطناعي" : ""
+                app._searchText = " " + (app.search || "") + " " + app._fn + " " + app._fe
+                    + " " + win.foldSearch(win.localSummary(app) + " " + (translation || "")) + topic
+            }
+            if (wantsAI && !/\bai\b/.test(app._searchText)) continue
+            var tier
             if (app._fn === q || app._fe === q) tier = 0
             else if (app._fn.indexOf(q) === 0 || app._fe.indexOf(q) === 0) tier = 1
             else if (win.wordsStart(app._fn + " " + app._fe, tokens)) tier = 2
             else if (win.allIn(app.search || "", tokens)) tier = 3
-            else {
-                if (app._fs === undefined) app._fs = win.foldSearch(win.localSummary(app))
-                if (win.allIn(app._fs, tokens)) tier = 4
-            }
-            if (tier >= 0) scored.push({ app: app, tier: tier, rank: app._rank === undefined ? 1e9 : app._rank })
+            else if (win.allIn(app._searchText, tokens)) tier = 4
+            else if (hasArticle && tokens.every((t, j) => app._searchText.indexOf(t) >= 0
+                     || (bare[j] !== "" && app._searchText.indexOf(" " + bare[j]) >= 0))) tier = 5
+            else continue
+            scored.push({ app: app, tier: tier, rank: app._rank === undefined ? 1e9 : app._rank })
         }
         scored.sort(function(a, b) { return a.tier - b.tier || a.rank - b.rank })
-        var out = []
-        for (var k = 0; k < scored.length && k < 400; ++k) out.push(scored[k].app)
-        win.searchResults = win.uniqueProducts(out)
+        win.searchMatches = scored.map(hit => hit.app)
     }
 
     // The header's field types here. A first character takes the window to the search page; the
     // results follow ~120 ms after the last key, so typing never waits on 3,000 apps.
     function setQuery(text) {
+        if (text.trim() === "") win.searchKind = "all"
         win.query = text
         if (text.trim() !== "" && win.page !== "search") {
             win.pushHistory()
@@ -2053,7 +2082,8 @@ ApplicationWindow {
 
     function pushHistory() {
         var entry = { page: win.page, appId: win.page === "app" && win.selectedApp ? win.selectedApp.id : "",
-                      category: win.activeCategory, kind: win.activeKind, collection: win.activeCollection }
+                      category: win.activeCategory, kind: win.activeKind, collection: win.activeCollection,
+                      query: win.query, searchKind: win.searchKind }
         win.history = win.history.concat([entry])
     }
 
@@ -2076,6 +2106,10 @@ ApplicationWindow {
             if (app) { win.showApp(app); return }
         }
         win.page = last.page
+        if (last.page === "search") {
+            if (win.query !== last.query) storeHeader.setSearchText(last.query)
+            win.searchKind = last.searchKind
+        }
         win.recompute()
     }
 
@@ -2302,6 +2336,43 @@ ApplicationWindow {
         removeSheet.close()
         jobPoll.restart()
     }
+
+    // Kept files a finished remove deleted leave My apps now, not at the next index.
+    function forgetDeletedKept(document) {
+        if (!document || document.action !== "remove" || win.retainedData.length === 0) return
+        var deleted = (document.items || []).filter(function(item) {
+            return item.state === "done" && item.message_key === "removed_with_data"
+        }).map(function(item) { return item.id })
+        if (deleted.length > 0)
+            win.retainedData = win.retainedData.filter(function(kept) { return deleted.indexOf(kept.id) < 0 })
+    }
+
+    // Deleting kept files is two deliberate taps: the first arms the row, the second deletes.
+    function deleteRetained(item) {
+        if (!item || !item.id) return
+        if (win.jobIsActive()) {
+            win.flash(win.rtl ? "انتظر اكتمال العملية الحالية" : "Wait for the current operation")
+            return
+        }
+        if (win.retainedConfirm !== item.id) {
+            win.retainedConfirm = item.id
+            retainedConfirmTimer.restart()
+            return
+        }
+        win.retainedConfirm = ""
+        if (typeof MoosStore === "undefined" || typeof MoosStore.removeAppData !== "function") {
+            win.flash(win.needsUpdateText)
+            return
+        }
+        win.expectJob("remove", [item.id])
+        if (!MoosStore.removeAppData(item.id)) {
+            win.waitingForJob = false
+            win.flash(win.rtl ? "تعذّر بدء الحذف" : "Could not start deleting")
+            return
+        }
+        jobPoll.restart()
+    }
+    Timer { id: retainedConfirmTimer; interval: 5000; onTriggered: win.retainedConfirm = "" }
 
     function updateAll() {
         if (win.jobIsActive()) return

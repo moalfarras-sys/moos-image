@@ -75,6 +75,7 @@ COVERED: tuple[tuple[str, int], ...] = (
     # Uncovered until THEME_REV 86: a switcher edit without a bump would have been served stale.
     ("system_files/usr/share/kwin/tabbox", 1),
     ("system_files/usr/share/kwin/scripts", 1),
+    ("system_files/usr/share/kwin/outline", 1),
 )
 SUFFIXES = {".qml", ".js", ".mjs", ".svg", ".svgz"}
 

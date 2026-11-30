@@ -1,0 +1,20 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [
+            {"Name": "MoOS contributors"}
+        ],
+        "Category": "Window Management",
+        "Description": "Windows glide and settle into place when they are arranged or tiled, following the desktop motion setting",
+        "Description[ar]": "تنساب النوافذ وتستقر في أماكنها عند ترتيبها أو تقسيم الشاشة، وفق إعداد حركة سطح المكتب",
+        "EnabledByDefault": true,
+        "Icon": "preferences-system-windows-effect-maximize",
+        "Id": "moos-glide",
+        "License": "GPL-2.0-or-later",
+        "Name": "MoOS · Glide",
+        "Name[ar]": "MoOS · انسياب الترتيب",
+        "Version": "1.0"
+    },
+    "X-KDE-Ordering": 61,
+    "X-Plasma-API": "javascript"
+}

@@ -607,6 +607,55 @@ def lifecycle_contract_walk() -> list[dict]:
 
 @unittest.skipUnless(RUNTIME, "requires the native MoOS Qt runtime (moos-qml-shell)")
 class StoreLifecycleContract(unittest.TestCase):
+    def test_search_by_task_and_platform(self):
+        # The production window, query field, platform controls and details/back navigation.
+        rows = [
+            {"id": "io.gpt4all.gpt4all", "name": "GPT4All", "kind": "flatpak",
+             "cat": "ai", "keywords_ar": ["ذكاء اصطناعي"], "keywords_en": ["AI"],
+             "desc_ar": "حاور مستنداتك", "desc_en": "Chat with documents"},
+            {"id": "example-airshipper", "name": "Airshipper", "kind": "flatpak"},
+            {"id": "com.github.ahrm.sioyek", "name": "Sioyek", "kind": "flatpak"},
+            {"id": "sioyek-windows", "name": "Sioyek", "kind": "windows"},
+        ]
+        # A platform edition beyond the first 1,000 matches must still be reachable, and a
+        # bounded list says how many matched (code review, 2026-11-30: a one-letter query on
+        # the V3's 3,530 programs folded every match on each keystroke and chip).
+        fillers = [{"id": f"reader-{i}", "name": f"Books {i}", "kind": "flatpak"}
+                   for i in range(1010)]
+        late = {"id": "android-books", "name": "Books on Android", "kind": "android"}
+        cases = [
+            ("catalogue", "app.adoptCatalogue(" + json.dumps(rows + fillers + [late]) + ", {})", None),
+            ("definite article", "app.searchFor('الذكاء الاصطناعي')",
+             "app.searchResults.length === 1 && app.searchResults[0].id === 'io.gpt4all.gpt4all'"),
+            ("Latin acronym", "app.searchFor('AI')", "app.searchResults.length === 1 && app.searchResults[0].name === 'GPT4All'"),
+            ("name plus description", "app.searchFor(app.local('GPT4All مستنداتك','GPT4All documents'))",
+             "app.searchResults.length === 1 && app.searchResults[0].name === 'GPT4All'"),
+            ("other language summary", "app.searchFor(app.local('GPT4All documents','GPT4All مستنداتك'))",
+             "app.searchResults.length === 1 && app.searchResults[0].name === 'GPT4All'"),
+            ("missing word", "app.searchFor('GPT4All zzqx')", "app.searchResults.length === 0"),
+            ("all editions", "app.searchFor('Sioyek')",
+             "app.searchResults.length === 1 && app.searchResults[0].kind === 'flatpak'"),
+            ("choose Windows", "harness.byName('searchKind-windows').activated()",
+             "app.searchResults.length === 1 && app.searchResults[0].id === 'sioyek-windows'"),
+            ("open Windows", "app.openDetails(app.searchResults[0])", "app.selectedApp.id === 'sioyek-windows'"),
+            ("back to same search", "app.goBack()", "app.page === 'search' && app.searchKind === 'windows' && app.query === 'Sioyek'"),
+            ("empty platform", "app.searchFor('Books')", "harness.shown('searchAllPlatforms')"),
+            ("show all", "harness.byName('searchAllPlatforms').clicked()",
+             "app.searchResults.length === 1000 && app.searchMatches.length === 1011"
+             " && harness.byName('searchCount').text.indexOf('1,011') >= 0"),
+            ("Android edition", "harness.byName('searchKind-android').activated()",
+             "app.searchResults.length === 1 && app.searchResults[0].id === 'android-books'"),
+            ("clear field", "app.searchFor('')", "app.searchKind === 'all' && app.searchResults.length === 0"),
+        ]
+        steps = [{"label": "initial index", "until": "app.indexReady", "settle": 160, "timeout": 10000}]
+        for label, action, predicate in cases:
+            steps.append({"label": label, "do": action, "until": predicate, "settle": 300, "timeout": 3500})
+        for variant in VARIANTS[:2]:
+            with self.subTest(language=variant["language"]), tempfile.TemporaryDirectory() as directory:
+                r = run_walk(variant, STORE, Path(directory) / "store", steps=steps)
+                self.assertEqual(r.returncode, 0, r.stderr[-4500:])
+                self.assertEqual(problems(r.stderr), [], r.stderr[-4500:])
+
     def test_observed_workload_follows_archive_in_both_languages(self):
         fixture = json.loads((ROOT / "system_files/usr/share/moos/store/catalog.json").read_text())
         item = next(app for app in fixture["apps"] if app["id"] == "peazip-windows")
@@ -636,6 +685,46 @@ class StoreLifecycleContract(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr[-6000:])
                 self.assertIn(f"STORE WALK DONE {len(steps)}", result.stderr)
                 self.assertEqual(problems(result.stderr), [], result.stderr[-6000:])
+
+    def test_kept_files_from_removed_programs_show_and_need_two_taps(self):
+        # V3, 2026-11-29: 2 GB kept by two removed Windows programs had no Store surface.
+        kept = [{"id": "giada-windows", "kind": "windows", "name_en": "Giada · Windows",
+                 "name_ar": "Giada · ويندوز", "listed": False, "icon": None, "bytes": 1000464384}]
+        steps = [
+            {"label": "My apps with kept files", "do": "app.navigate('library'); app.libraryKind = 'all'; "
+                                                       "app.retainedData = " + json.dumps(kept, ensure_ascii=False),
+             "until": "app.page === 'library' && harness.shown('libraryKeptData')", "settle": 300,
+             "timeout": 5000},
+            # Code review, 2026-11-30: with nothing installed the centred "nothing installed"
+            # message was drawn over the kept files. It now leads them, ending above them.
+            {"label": "nothing installed leads the kept files", "do": "app.libraryApps = []",
+             "until": "harness.shown('libraryEmpty') && harness.shown('libraryKeptData')"
+                      " && harness.byName('libraryEmpty').mapToItem(null, 0, harness.byName('libraryEmpty').height).y"
+                      " <= harness.byName('libraryKeptData').mapToItem(null, 0, 0).y",
+             "settle": 300, "timeout": 4000},
+            {"label": "the installed list returns", "do": "app.libraryApps = app.installedApps",
+             "until": "!harness.shown('libraryEmpty')", "settle": 200, "timeout": 3000},
+            {"label": "first tap only arms", "do": "app.deleteRetained(app.retainedData[0])",
+             "until": "app.retainedConfirm === 'giada-windows' && !app.jobIsActive()", "settle": 150,
+             "timeout": 3000},
+            {"label": "a refused delete keeps the row",
+             "do": "app.forgetDeletedKept({'action': 'remove', 'items': [{'id': 'giada-windows', 'state': 'failed', "
+                   "'message_key': 'not_installed'}]})",
+             "until": "app.retainedData.length === 1 && harness.shown('libraryKeptData')", "settle": 100,
+             "timeout": 2000},
+            {"label": "a finished delete takes the row away",
+             "do": "app.forgetDeletedKept({'action': 'remove', 'items': [{'id': 'giada-windows', 'state': 'done', "
+                   "'message_key': 'removed_with_data'}]})",
+             "until": "app.retainedData.length === 0 && !harness.shown('libraryKeptData')", "settle": 150,
+             "timeout": 3000},
+            {"label": "another kind hides the section", "do": "app.libraryKind = 'linux'",
+             "until": "app.libraryKind === 'linux' && !harness.shown('libraryKeptData')", "settle": 150,
+             "timeout": 3000},
+        ]
+        for locale in ("ar", "en"):
+            with self.subTest(locale=locale), tempfile.TemporaryDirectory() as directory:
+                result = run_walk(dict(VARIANTS[0], language=locale), STORE, Path(directory) / "store", steps=steps)
+                self.assertEqual(result.returncode, 0, result.stdout[-3000:] + result.stderr[-3000:])
 
     def test_library_explains_how_each_installation_is_managed(self):
         steps = []

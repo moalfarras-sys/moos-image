@@ -72,6 +72,10 @@ NO_ARM_BUILD = {
     # Stable Flathub refs checked on both architectures in the native AI batch.
     "io.github.chidiwilliams.Buzz", "io.gitlab.theevilskeleton.Upscaler", "org.kde.subtitlecomposer",
     "org.openscad.OpenSCAD",
+    # Flathub summary arches read on 2026-11-29 for the curated media/make/games batch.
+    "rest.insomnia.Insomnia", "com.sweethome3d.Sweethome3d", "com.ultimaker.cura",
+    "net.meshlab.MeshLab", "com.wps.Office", "com.super_productivity.SuperProductivity",
+    "net.pcsx2.PCSX2", "org.flightgear.FlightGear",
 }
 
 # Pinned downloads that exist for x86_64 only: every Windows program (64-bit PE32+ builds;
@@ -96,6 +100,7 @@ X86_ONLY_DOWNLOADS = {
     "krokiet-windows", "me.trion.whispertype", "naps2-windows",
     "openutau-windows", "org.documentfoundation.libreoffice", "org.venkado.relagent",
     "screentogif-windows", "shotcut-windows", "subtitleedit-windows",
+    "sioyek-windows", "pdf4qt-windows",
     "upscayl-windows", "whisperdesktop-windows",
 }
 X86_ONLY = NO_ARM_BUILD | X86_ONLY_DOWNLOADS

@@ -241,6 +241,53 @@ class WindowsPortable(WindowsFixture):
         self.assertFalse((self.windows / f"{APP}.json").exists())
         self.assertTrue((self.windows / APP / "prefix/system.reg").is_file())
 
+    def test_kept_files_of_a_retired_program_are_listed_and_deleted_only_on_request(self):
+        # Measured on the V3 (2026-11-29): two removed programs kept 2 GB that no Store page
+        # showed and no Store action could reach once their catalogue entries were gone.
+        recipe = self.recipe(zipped({"TinyTerm/tinyterm.exe": pe(), "TinyTerm/notes.txt": b"mine"}))
+        controller = self.controller(recipe)
+        self.assertEqual(controller.install([APP])[0], 0)
+        self.assertEqual(controller.remove(APP)[0], 0)
+        base = self.windows / APP
+        self.assertTrue((base / "retained-app/TinyTerm/notes.txt").is_file())
+        controller.catalog_path.write_text('{"apps": []}')
+        portable = controller._library("moos_windows_portable")
+        self.assertTrue(portable.retained_record(MODULE.data_home(), APP))
+        self.assertGreater(portable.retained_bytes(MODULE.data_home(), APP), 0)
+        # An ordinary remove never reaches kept files.
+        with self.assertRaises(MODULE.StoreError):
+            controller.remove(APP)
+        self.assertTrue((base / "retained-app/TinyTerm/notes.txt").is_file())
+        code, result = controller.remove(APP, delete_data=True)
+        self.assertEqual((code, result["state"]), (0, "success"), result)
+        self.assertFalse(base.exists())
+        # Code review, 2026-11-30: a program whose folder was already gone keeps its prefix
+        # with a receipt but no retained-app. Those files are kept files too: listed, and
+        # deleted on request once the catalogue no longer offers the program.
+        controller.catalog_path.write_text(json.dumps({"apps": [recipe]}))
+        self.assertEqual(controller.install([APP])[0], 0)
+        shutil.rmtree(base / "app")
+        self.assertEqual(controller.remove(APP)[0], 0)
+        self.assertTrue((base / ".retained.json").is_file())
+        self.assertFalse((base / "retained-app").exists())
+        self.assertTrue((base / "prefix/system.reg").is_file())
+        self.assertTrue(portable.retained_record(MODULE.data_home(), APP))
+        controller.catalog_path.write_text('{"apps": []}')
+        code, result = controller.remove(APP, delete_data=True)
+        self.assertEqual((code, result["state"]), (0, "success"), result)
+        self.assertFalse(base.exists())
+        # A linked kept folder is still unknown data.
+        linked = self.windows / "linked"
+        linked.mkdir()
+        (linked / "retained-app").symlink_to(self.windows)
+        (linked / ".retained.json").write_text('{"schema": 1, "id": "linked"}')
+        self.assertFalse(portable.retained_record(MODULE.data_home(), "linked"))
+        # Unknown data is never adopted as MoOS's own: a foreign receipt stays.
+        stranger = self.windows / "stranger"
+        (stranger / "retained-app").mkdir(parents=True)
+        (stranger / ".retained.json").write_text('{"schema": 1, "id": "someone-else"}')
+        self.assertFalse(portable.retained_record(MODULE.data_home(), "stranger"))
+
     def test_a_64bit_program_gets_its_own_prefix_launcher_and_record(self):
         recipe = self.recipe(zipped({"TinyTerm/tinyterm.exe": pe(), "TinyTerm/readme.txt": b"hi"}))
         code, result = self.controller(recipe).install([APP])

@@ -3522,9 +3522,73 @@ def lifecycle_snapshot(catalog: dict, apk_digests: ApkDigests | None = None) -> 
     unlisted_android = lifecycle_library("moos_android_inventory").unlisted(data_home(), android)
     for record in unlisted_android:
         record["icon"] = android_runtime_icon(record["package"])
+    # Files an ordinary remove kept (Windows programs keep their portable data by default).
+    # Listed so a person can see them and delete them on purpose; never removed by itself.
+    retained = []
+    portable = lifecycle_library("moos_windows_portable")
+    try:
+        folders = sorted(path for path in directory.iterdir()
+                         if path.is_dir() and not path.is_symlink() and not path.name.startswith("."))
+    except OSError:
+        folders = []
+    titles = {entry.get("id"): entry for entry in catalog.get("apps", []) if isinstance(entry, dict)}
+    for folder in folders:
+        if not portable.retained_record(data_home(), folder.name):
+            continue
+        entry = titles.get(folder.name) or {}
+        plain = " ".join(word[:1].upper() + word[1:]
+                         for word in folder.name.removesuffix("-windows").split("-") if word)
+        retained.append({"id": folder.name, "kind": "windows",
+                         "name_en": clean_text(entry.get("en", ""), 80) or f"{plain} · Windows",
+                         "name_ar": clean_text(entry.get("ar", ""), 80) or f"{plain} · ويندوز",
+                         "listed": folder.name in titles,
+                         "icon": home_file_icon(str(folder / "icon.png"))})
     return {"catalog": states, "dropped": dropped_records(claimed),
             "vendor": vendor_orphans(vendors), "windows": windows,
-            "android": unlisted_android}
+            "android": unlisted_android, "retained": retained}
+
+
+def retained_entries(snapshot: dict) -> list[dict]:
+    """The snapshot's kept data with its size on disk (None when the folder is too large to count)."""
+    portable = lifecycle_library("moos_windows_portable")
+    result = []
+    for item in snapshot.get("retained", []):
+        entry = dict(item)
+        entry["bytes"] = portable.retained_bytes(data_home(), item["id"])
+        result.append(entry)
+    return result
+
+
+# A file-installed APK has no catalogue name, and its file name is a release artefact:
+# "krita-x86_64-5.3.5-release-signed.apk" must read as "Krita" in My apps (measured on the
+# V3, 2026-11-29). Architecture, version and build words are dropped; what remains is
+# title-cased. A file that names nothing usable falls back to the package's last part.
+APK_NOISE = frozenset({
+    "apk", "release", "signed", "unsigned", "debug", "latest", "final", "stable", "beta", "alpha",
+    "fdroid", "foss", "github", "gplay", "play", "store", "prod", "production", "universal",
+    "arm", "arm64", "armeabi", "armv7", "armv8", "aarch64", "x86", "x64", "x8664", "v7a", "v8a",
+    "all", "full", "free", "app", "android", "mobile",
+})
+APK_ARCH = re.compile(r"(?i)(x86[_-]64|arm64[_-]v8a|armeabi[_-]v7a|aarch64|universal)")
+
+
+def android_display_name(file_name: str, package: str) -> str:
+    stem = clean_text(file_name, 160)
+    if stem.lower().endswith(".apk"):
+        stem = stem[:-4]
+    stem = APK_ARCH.sub(" ", stem)
+    words = []
+    for token in re.split(r"[\s_.+~()\[\]-]+", stem):
+        lowered = token.casefold()
+        if (not token or lowered in APK_NOISE or re.fullmatch(r"v?\d+[a-z]?", lowered)
+                or re.fullmatch(r"r?\d+", lowered) or re.fullmatch(r"[0-9a-f]{7,40}", lowered)):
+            continue
+        words.append(token if any(ch.isupper() for ch in token[1:]) else token[:1].upper() + token[1:])
+    name = " ".join(words)[:80].strip()
+    if not name:
+        tail = package.rsplit(".", 1)[-1]
+        name = tail[:1].upper() + tail[1:]
+    return name
 
 
 # ── flatpak's deploy data ────────────────────────────────────────────────────
@@ -3918,10 +3982,7 @@ def apply_lifecycle(apps: list[dict], *, installed: dict[str, list[dict]],
         app_id = lifecycle_library("moos_android_inventory").record_id(package)
         if app_id in taken:
             continue
-        name = clean_text(record.get("file", ""), 160)
-        if name.lower().endswith(".apk"):
-            name = name[:-4]
-        name = name or package.rsplit(".", 1)[-1]
+        name = android_display_name(record.get("file", ""), package)
         entry = {
             "id": app_id, "package": package, "source": "local", "kind": "android",
             "origin": "local", "scope": "user", "engine": "android", "arch": None,
@@ -4490,6 +4551,7 @@ def refresh_installed_flags(
         preferences=preferences, machine=machine, facts=facts,
     )
     payload["stats"].update(lifecycle_stats(payload["apps"]))
+    payload["retained"] = retained_entries(snapshot)
     payload["generation"]["free_range"] = free_space_range(payload["apps"], machine)
     return True
 
@@ -4944,6 +5006,7 @@ def build_index(
         "bundles": catalog["bundles"],
         "collections": discover_rows,
         "featured": hero_cards,
+        "retained": retained_entries(lifecycle),
         "apps": apps,
     }
     payload["generation"]["id"] = content_generation_id(payload)

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later
+     Scripted effects read only the entries declared here (KWin's KConfigLoader), from the
+     [Effect-moos-glide] group of kwinrc. ReviewMarkers is for scripts/review/glide-native.py:
+     it logs each decision and stays off on every installed system. -->
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+                          http://www.kde.org/standards/kcfg/1.0/kcfg.xsd" >
+    <kcfgfile name=""/>
+    <group name="">
+        <entry name="ReviewMarkers" type="Bool">
+            <default>false</default>
+        </entry>
+    </group>
+</kcfg>

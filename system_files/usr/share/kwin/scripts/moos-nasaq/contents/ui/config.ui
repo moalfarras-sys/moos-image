@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>NasaqConfig</class>
+ <widget class="QWidget" name="NasaqConfig">
+  <layout class="QVBoxLayout" name="layout">
+   <item>
+    <widget class="QLabel" name="intro">
+     <property name="text">
+      <string>Meta+Z chooses a layout for the active window: two, three or four sections. Drag a window towards the top of the screen for the same layouts. Meta+Ctrl+Z arranges the active program as before; Meta+Ctrl+1…9 open pinned groups. Change the keys in Shortcuts → KWin.
+اختصار Meta+Z يختار تنسيقاً للنافذة النشطة: قسمان أو ثلاثة أو أربعة. اسحب نافذة نحو أعلى الشاشة لترى التنسيقات نفسها. Meta+Ctrl+Z يرتّب البرنامج كما رتّبته سابقاً، وMeta+Ctrl+1…9 تفتح المجموعات المثبّتة.</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="kcfg_SnapAssist">
+     <property name="text">
+      <string>Offer the other open windows for the remaining sections · اعرض النوافذ المفتوحة لملء بقية الأقسام</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="kcfg_ShowOnDrag">
+     <property name="text">
+      <string>Show layouts while dragging a window to the top · اعرض التنسيقات عند سحب نافذة نحو الأعلى</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="kcfg_RememberGroups">
+     <property name="text">
+      <string>Remember the programs I arrange together · تذكّر البرامج التي أرتّبها معاً</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="kcfg_SmartSuggestions">
+     <property name="text">
+      <string>Offer my arrangement when its programs are open · اقترح ترتيبي عندما تكون برامجه مفتوحة</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="kcfg_RestoreAutomatically">
+     <property name="text">
+      <string>Arrange a remembered group by itself when all its programs are open · رتّب المجموعة المحفوظة تلقائياً عند فتح كل برامجها</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="gapRow">
+     <item>
+      <widget class="QLabel" name="gapLabel">
+       <property name="text">
+        <string>Space between windows · المسافة بين النوافذ</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QSpinBox" name="kcfg_Gap">
+       <property name="suffix">
+        <string> px</string>
+       </property>
+       <property name="minimum">
+        <number>0</number>
+       </property>
+       <property name="maximum">
+        <number>32</number>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <spacer name="verticalSpacer">
+     <property name="orientation">
+      <enum>Qt::Vertical</enum>
+     </property>
+    </spacer>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

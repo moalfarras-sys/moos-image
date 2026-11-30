@@ -519,6 +519,40 @@
         "org.kde.kiten",
         "com.ichi2.anki"
       ]
+    },
+    {
+      "id": "retro-gaming",
+      "en": "Classic consoles",
+      "ar": "ألعاب الأجهزة الكلاسيكية",
+      "glyph": "joystick",
+      "desc_en": "Play the console games you own, from Game Boy to PlayStation 2.",
+      "desc_ar": "العب ألعاب الأجهزة التي تملكها، من غيم بوي إلى بلايستيشن 2.",
+      "apps": [
+        "org.libretro.RetroArch",
+        "org.ppsspp.PPSSPP",
+        "org.duckstation.DuckStation",
+        "net.pcsx2.PCSX2",
+        "io.mgba.mGBA"
+      ]
+    },
+    {
+      "id": "make-and-print",
+      "en": "Design, build and 3D print",
+      "ar": "صمّم وابنِ واطبع ثلاثي الأبعاد",
+      "glyph": "cube",
+      "desc_en": "Plans, parts and 3D printing, from the first sketch to the printer.",
+      "desc_ar": "مخططات وقطع وطباعة ثلاثية الأبعاد، من الرسم الأول حتى الطابعة.",
+      "apps": [
+        "org.freecad.FreeCAD",
+        "org.librecad.librecad",
+        "com.sweethome3d.Sweethome3d",
+        "com.prusa3d.PrusaSlicer",
+        "com.ultimaker.cura",
+        "net.meshlab.MeshLab",
+        "org.openscad.OpenSCAD",
+        "org.kicad.KiCad",
+        "org.blender.Blender"
+      ]
     }
   ],
   "featured": [
@@ -1183,7 +1217,7 @@
       "en": "Slack",
       "ar": "سلاك",
       "desc_en": "Team chat and channels for work.",
-      "desc_ar": "دردشة وقنوات لفرق العمل.",
+      "desc_ar": "دردشة وقنوات ومكالمات لفرق العمل، مع مشاركة الملفات.",
       "developer": "Slack Technologies",
       "arch": ["x86_64"],
       "keywords_en": ["work chat", "team"],
@@ -1507,7 +1541,7 @@
       "cat": "work",
       "glyph": "pen",
       "en": "Joplin",
-      "ar": "جوبلن",
+      "ar": "جوبلين",
       "desc_en": "Open-source notes and to-dos with encrypted sync between your devices.",
       "desc_ar": "ملاحظات ومهام مفتوحة المصدر مع مزامنة مشفّرة بين أجهزتك.",
       "developer": "Laurent Cozic",
@@ -2817,7 +2851,7 @@
       "en": "Tux Paint",
       "ar": "رسم توكس",
       "desc_en": "A cheerful drawing program for children.",
-      "desc_ar": "برنامج رسم مرح للأطفال.",
+      "desc_ar": "برنامج رسم مرح للأطفال بأدوات وأختام وأصوات ممتعة.",
       "developer": "Tux Paint contributors",
       "keywords_en": ["kids", "drawing", "paint"],
       "keywords_ar": ["أطفال", "رسم", "تلوين"]
@@ -5009,8 +5043,8 @@
       "source": "moos",
       "cat": "droid",
       "glyph": "document",
-      "en": "AnkiDroid: Flashcards",
-      "ar": "أنكي درويد",
+      "en": "AnkiDroid",
+      "ar": "أنكي درويد للبطاقات",
       "desc_en": "Study flashcards with spaced repetition and optional AnkiWeb sync.",
       "desc_ar": "راجع بطاقات الدراسة بالتكرار المتباعد ومزامنة AnkiWeb الاختيارية.",
       "developer": "AnkiDroid Open Source Team",
@@ -5498,8 +5532,8 @@
       "source": "moos",
       "cat": "droid",
       "glyph": "compass",
-      "en": "OsmAnd~",
-      "ar": "أوسم أند",
+      "en": "OsmAnd",
+      "ar": "أوسم أند للخرائط",
       "desc_en": "Explore offline OpenStreetMap maps; desktop location may need manual selection.",
       "desc_ar": "استكشف خرائط OpenStreetMap دون اتصال؛ قد تحتاج إلى تحديد الموقع يدويًا على الكمبيوتر.",
       "developer": "OsmAnd~",
@@ -5680,7 +5714,7 @@
       "cat": "droid",
       "glyph": "video",
       "en": "Jellyfin · Android",
-      "ar": "جيلي فن · أندرويد",
+      "ar": "جيلي فين · أندرويد",
       "desc_en": "Browse and play media from your own Jellyfin server.",
       "desc_ar": "تصفّح وشغّل الوسائط من خادم Jellyfin الخاص بك.",
       "developer": "Jellyfin",
@@ -5716,7 +5750,7 @@
       "cat": "droid",
       "glyph": "globe",
       "en": "Fennec F-Droid",
-      "ar": "فينك",
+      "ar": "فينك للتصفّح",
       "desc_en": "Browse the web in a Firefox-based Android browser with extension support.",
       "desc_ar": "تصفّح الويب بمتصفح أندرويد مبني على فايرفوكس ويدعم الإضافات.",
       "developer": "Fennec F-Droid",
@@ -5751,8 +5785,8 @@
       "source": "moos",
       "cat": "droid",
       "glyph": "lock",
-      "en": "OpenKeychain: Easy PGP",
-      "ar": "أوبن كي تشين",
+      "en": "OpenKeychain",
+      "ar": "أوبن كي تشين للتشفير",
       "desc_en": "Manage OpenPGP keys and encrypt or decrypt supported messages and files.",
       "desc_ar": "أدر مفاتيح OpenPGP وشفّر وفك تشفير الرسائل والملفات المدعومة.",
       "developer": "Dominik Schürmann",
@@ -5787,8 +5821,8 @@
       "source": "moos",
       "cat": "droid",
       "glyph": "briefcase",
-      "en": "Tasks.org: Open-source To-Do Lists & Reminders",
-      "ar": "تاسكس",
+      "en": "Tasks.org",
+      "ar": "تاسكس للمهام والتذكيرات",
       "desc_en": "Organise tasks and reminders, with optional CalDAV synchronisation.",
       "desc_ar": "نظّم المهام والتذكيرات مع مزامنة CalDAV اختيارية.",
       "developer": "Alex Baker",
@@ -5823,7 +5857,7 @@
       "source": "moos",
       "cat": "droid",
       "glyph": "calendar",
-      "en": "Etar - OpenSource Calendar",
+      "en": "Etar Calendar",
       "ar": "إيتار للتقويم",
       "desc_en": "View and organise Android calendars, events and reminders.",
       "desc_ar": "اعرض ونظّم تقاويم أندرويد والمواعيد والتذكيرات.",
@@ -6234,7 +6268,7 @@
       "cat": "win",
       "glyph": "boxes",
       "en": "PeaZip · Windows",
-      "ar": "بيا زيب · ويندوز",
+      "ar": "بي زيب · ويندوز",
       "desc_en": "Create, browse and extract supported archive formats.",
       "desc_ar": "أنشئ وتصفّح وفك ضغط صيغ الأرشيف المدعومة.",
       "developer": "peazip",
@@ -6362,7 +6396,7 @@
       "cat": "win",
       "glyph": "pen",
       "en": "Xournal++ · Windows",
-      "ar": "جورنال بلس بلس · ويندوز",
+      "ar": "زورنال++ · ويندوز",
       "desc_en": "Write handwritten notes and annotate PDF documents.",
       "desc_ar": "اكتب ملاحظات بخط اليد وأضف تعليقات إلى مستندات PDF.",
       "developer": "xournalpp",
@@ -7008,7 +7042,7 @@
       "cat": "droid",
       "glyph": "cpu",
       "en": "phyphox",
-      "ar": "في فوكس",
+      "ar": "فيفوكس للتجارب الفيزيائية",
       "desc_en": "Record physics experiments using the sensors exposed to Android.",
       "desc_ar": "سجّل تجارب فيزيائية بالحساسات المتاحة لأندرويد.",
       "developer": "RWTH Aachen University",
@@ -9215,7 +9249,7 @@
       "cat": "win",
       "glyph": "image",
       "en": "Upscayl · Windows",
-      "ar": "أبسكيل لتكبير الصور · ويندوز",
+      "ar": "أبسكايل لتكبير الصور · ويندوز",
       "desc_en": "Enlarge images with local AI models on a compatible Vulkan graphics processor.",
       "desc_ar": "كبّر تفاصيل الصور بنماذج محلية باستخدام معالج رسومي يدعم فولكان.",
       "engine": "windows",
@@ -9505,6 +9539,1624 @@
       ],
       "keywords_ar": [
         "أدوات"
+      ]
+    },
+    {
+      "id": "org.gnome.OCRFeeder",
+      "source": "flathub",
+      "cat": "ai",
+      "glyph": "search",
+      "en": "OCRFeeder",
+      "ar": "قارئ الصفحات الممسوحة",
+      "desc_en": "Recognize the layout and text of scanned pages and export an editable document.",
+      "desc_ar": "تعرّف على تخطيط الصفحات الممسوحة ونصّها وصدّرها في مستند قابل للتحرير.",
+      "developer": "Joaquim Rocha",
+      "keywords_en": [
+        "OCR",
+        "scanned documents",
+        "AI"
+      ],
+      "keywords_ar": [
+        "تعرّف ضوئي",
+        "مسح المستندات",
+        "ذكاء اصطناعي"
+      ]
+    },
+    {
+      "id": "com.github.ahrm.sioyek",
+      "source": "flathub",
+      "cat": "work",
+      "glyph": "document",
+      "en": "Sioyek",
+      "ar": "سيويك للأوراق البحثية",
+      "desc_en": "Read research papers and jump between references, figures and highlights.",
+      "desc_ar": "اقرأ الأوراق البحثية وانتقل بين المراجع والأشكال والمواضع التي ظلّلتها.",
+      "developer": "Ali Mostafavi",
+      "keywords_en": [
+        "PDF",
+        "research papers"
+      ],
+      "keywords_ar": [
+        "مستندات",
+        "أبحاث"
+      ]
+    },
+    {
+      "id": "app.drey.Dialect",
+      "source": "flathub",
+      "cat": "work",
+      "glyph": "globe",
+      "en": "Dialect",
+      "ar": "ديالكت للترجمة",
+      "desc_en": "Translate text between languages with your chosen translation service.",
+      "desc_ar": "ترجم النصوص بين اللغات عبر خدمة الترجمة التي تختارها.",
+      "developer": "The Dialect Authors",
+      "keywords_en": [
+        "translation",
+        "languages"
+      ],
+      "keywords_ar": [
+        "ترجمة",
+        "لغات"
+      ]
+    },
+    {
+      "id": "io.github.diegoivan.pdf_metadata_editor",
+      "source": "flathub",
+      "cat": "work",
+      "glyph": "document",
+      "en": "Paper Clip",
+      "ar": "بيبر كليب لبيانات المستندات",
+      "desc_en": "Edit the title, author and other metadata stored in a PDF document.",
+      "desc_ar": "حرّر العنوان واسم المؤلف والبيانات المحفوظة داخل مستند PDF.",
+      "developer": "Diego Iván",
+      "keywords_en": [
+        "PDF",
+        "research papers"
+      ],
+      "keywords_ar": [
+        "مستندات",
+        "أبحاث"
+      ]
+    },
+    {
+      "id": "io.github.JakubMelka.Pdf4qt",
+      "source": "flathub",
+      "cat": "work",
+      "glyph": "document",
+      "en": "PDF4QT",
+      "ar": "محرّر بي دي إف فور كيو تي",
+      "desc_en": "Read and edit PDF documents and annotate their pages.",
+      "desc_ar": "اقرأ ملفات PDF وحرّرها وأضف تعليقات إلى صفحاتها.",
+      "developer": "Jakub Melka",
+      "keywords_en": [
+        "PDF",
+        "research papers"
+      ],
+      "keywords_ar": [
+        "مستندات",
+        "أبحاث"
+      ]
+    },
+    {
+      "id": "org.kde.CrowTranslate",
+      "source": "flathub",
+      "cat": "work",
+      "glyph": "globe",
+      "en": "Crow Translate",
+      "ar": "كرو للترجمة",
+      "desc_en": "Translate selected text and listen to its pronunciation using a translation service.",
+      "desc_ar": "ترجم النص المحدّد واستمع إلى نطقه عبر خدمة الترجمة.",
+      "developer": "Crow Translate contributors",
+      "keywords_en": [
+        "translation",
+        "languages"
+      ],
+      "keywords_ar": [
+        "ترجمة",
+        "لغات"
+      ]
+    },
+    {
+      "id": "sioyek-windows",
+      "source": "moos",
+      "accent": "#435972",
+      "cat": "win",
+      "glyph": "document",
+      "en": "Sioyek · Windows",
+      "ar": "سيويك للأوراق البحثية · ويندوز",
+      "desc_en": "Navigate research papers and follow figures and references with the keyboard.",
+      "desc_ar": "تنقّل بين فقرات الأبحاث والمراجع والأشكال بلوحة المفاتيح.",
+      "developer": "Ali Mostafavi",
+      "engine": "windows",
+      "arch": [
+        "x86_64"
+      ],
+      "v3_test": {
+        "sha256": "1f4fedbb38c0dc46bbba4bb95d0d6fab39fcf3525092ac26d92c891684d2bf8d",
+        "ar": "فُتح مستند PDF من صفحتين، وانتقل القارئ بينهما بلوحة المفاتيح وعاد إلى الأولى.",
+        "en": "Opened a two-page PDF and used the keyboard to move to the second page and back."
+      },
+      "install": {
+        "kind": "windows-portable",
+        "version": "2.0.0",
+        "downloads": {
+          "x86_64": {
+            "url": "https://github.com/ahrm/sioyek/releases/download/v2.0.0/sioyek-release-windows-portable.zip",
+            "sha256": "1f4fedbb38c0dc46bbba4bb95d0d6fab39fcf3525092ac26d92c891684d2bf8d",
+            "size": 77225291
+          }
+        },
+        "exe": "sioyek-release-windows/sioyek.exe",
+        "risk": "downloaded-executable",
+        "requires_review": true,
+        "external": true
+      },
+      "keywords_en": [
+        "PDF",
+        "references"
+      ],
+      "keywords_ar": [
+        "أبحاث",
+        "مراجع"
+      ]
+    },
+    {
+      "id": "pdf4qt-windows",
+      "source": "moos",
+      "accent": "#376469",
+      "cat": "win",
+      "glyph": "document",
+      "en": "PDF4QT · Windows",
+      "ar": "محرّر بي دي إف فور كيو تي · ويندوز",
+      "desc_en": "Open PDF files, add annotations and edit document contents.",
+      "desc_ar": "افتح مستندات PDF وأضف تعليقات وحرّر محتواها.",
+      "developer": "Jakub Melka",
+      "engine": "windows",
+      "arch": [
+        "x86_64"
+      ],
+      "install": {
+        "kind": "windows-portable",
+        "version": "1.7.1.0",
+        "downloads": {
+          "x86_64": {
+            "url": "https://github.com/JakubMelka/PDF4QT/releases/download/v1.7.1.0/PDF4QT-Windows-1.7.1.0.zip",
+            "sha256": "5e0bd640289309987cf3aa25b2f35884f21e27d6bf272567b91014f4729c1f0b",
+            "size": 51807218
+          }
+        },
+        "exe": "Pdf4QtEditor.exe",
+        "risk": "downloaded-executable",
+        "requires_review": true,
+        "external": true
+      },
+      "keywords_en": [
+        "PDF",
+        "annotation"
+      ],
+      "keywords_ar": [
+        "تعليقات",
+        "مستندات"
+      ]
+    },
+    {
+      "id": "com.anxcye.anx_reader",
+      "source": "moos",
+      "accent": "#614574",
+      "cat": "droid",
+      "glyph": "document",
+      "en": "Anx Reader · Android",
+      "ar": "آنكس للقراءة · أندرويد",
+      "desc_en": "Read and annotate e-books and optionally connect an AI provider to discuss a passage.",
+      "desc_ar": "اقرأ الكتب ودوّن ملاحظاتك، ويمكنك ربط خدمة ذكاء اصطناعي لمناقشة مقطع منها.",
+      "developer": "Anxcye",
+      "engine": "android",
+      "arch": [
+        "x86_64",
+        "aarch64"
+      ],
+      "install": {
+        "kind": "android",
+        "url": "https://f-droid.org/repo/com.anxcye.anx_reader_6321.apk",
+        "sha256": "284e05040c959dc54b43ce79d050487be57b9902b40e0b789b19a9b5f6fec82c",
+        "size": 54192395,
+        "version": "1.14.0",
+        "signer": "ebd89c2d87120e30f45dd778b9b7a50ad982eef419fe5b60b97d4070e80d3449",
+        "package": "com.anxcye.anx_reader",
+        "risk": "external-download",
+        "requires_review": true,
+        "external": true
+      },
+      "keywords_en": [
+        "EPUB",
+        "AI"
+      ],
+      "keywords_ar": [
+        "كتب إلكترونية",
+        "ذكاء اصطناعي"
+      ]
+    },
+    {
+      "id": "com.chmouel.liseur",
+      "source": "moos",
+      "accent": "#435972",
+      "cat": "droid",
+      "glyph": "document",
+      "en": "Liseur · Android",
+      "ar": "ليزور لقراءة الكتب · أندرويد",
+      "desc_en": "Read EPUB books and organize your reading library.",
+      "desc_ar": "اقرأ كتب EPUB ونظّم مكتبة القراءة.",
+      "developer": "Chmouel Boudjnah",
+      "engine": "android",
+      "arch": [
+        "x86_64",
+        "aarch64"
+      ],
+      "install": {
+        "kind": "android",
+        "url": "https://f-droid.org/repo/com.chmouel.liseur_92_394e041.apk",
+        "sha256": "76a14a279366547810f88f7186c6928a603a9b3c9bb440f0eaa66d6183be94ef",
+        "size": 15705541,
+        "version": "0.33.0",
+        "signer": "394e0413024451b8782c492fee203f9470871e63d6e41088e42af3f7c6650a94",
+        "package": "com.chmouel.liseur",
+        "risk": "external-download",
+        "requires_review": true,
+        "external": true
+      },
+      "keywords_en": [
+        "EPUB",
+        "e-books"
+      ],
+      "keywords_ar": [
+        "كتب إلكترونية",
+        "قراءة"
+      ]
+    },
+    {
+      "id": "itkach.aard2",
+      "source": "moos",
+      "accent": "#615438",
+      "cat": "droid",
+      "glyph": "document",
+      "en": "Aard 2 · Android",
+      "ar": "آرد ٢ للقواميس · أندرويد",
+      "desc_en": "Look up words offline after importing a compatible dictionary.",
+      "desc_ar": "استورد قاموساً متوافقاً ثم ابحث عن الكلمات دون اتصال.",
+      "developer": "Igor Tkach",
+      "engine": "android",
+      "arch": [
+        "x86_64",
+        "aarch64"
+      ],
+      "install": {
+        "kind": "android",
+        "url": "https://f-droid.org/repo/itkach.aard2_61.apk",
+        "sha256": "4d8fcfe337b8341fb30c4089a8ec4dad2f07002bb5407198edce26d85061a34c",
+        "size": 8970158,
+        "version": "0.61",
+        "signer": "0e19ec757a2115d4de0eba2b93ca952c369d77665a06b64da04fa1e419dafb80",
+        "package": "itkach.aard2",
+        "risk": "external-download",
+        "requires_review": true,
+        "external": true
+      },
+      "keywords_en": [
+        "dictionary",
+        "offline"
+      ],
+      "keywords_ar": [
+        "قاموس",
+        "دون اتصال"
+      ]
+    },
+    {
+      "id": "io.mpv.Mpv",
+      "source": "flathub",
+      "cat": "media",
+      "glyph": "play",
+      "en": "mpv",
+      "ar": "إم بي في",
+      "desc_en": "A fast, minimal video player that plays almost any file and stream.",
+      "desc_ar": "مشغّل فيديو سريع وبسيط يشغّل كل الصيغ تقريباً والبث المباشر.",
+      "developer": "The mpv player contributors",
+      "keywords_en": [
+        "video",
+        "player",
+        "movies"
+      ],
+      "keywords_ar": [
+        "فيديو",
+        "مشغل",
+        "أفلام"
+      ]
+    },
+    {
+      "id": "io.github.celluloid_player.Celluloid",
+      "source": "flathub",
+      "cat": "media",
+      "glyph": "play",
+      "en": "Celluloid",
+      "ar": "سيليولويد",
+      "desc_en": "A simple video player with a clean interface, built on mpv.",
+      "desc_ar": "مشغّل فيديو بسيط بواجهة نظيفة مبني على mpv.",
+      "developer": "The Celluloid Developers",
+      "keywords_en": [
+        "video",
+        "player"
+      ],
+      "keywords_ar": [
+        "فيديو",
+        "مشغل"
+      ]
+    },
+    {
+      "id": "com.github.rafostar.Clapper",
+      "source": "flathub",
+      "cat": "media",
+      "glyph": "play",
+      "en": "Clapper",
+      "ar": "كلابر",
+      "desc_en": "Lean back and enjoy videos in an elegant, touch-friendly player.",
+      "desc_ar": "استرخِ واستمتع بالفيديو في مشغّل أنيق يناسب اللمس.",
+      "developer": "Rafał Dzięgiel",
+      "keywords_en": [
+        "video",
+        "player",
+        "touch"
+      ],
+      "keywords_ar": [
+        "فيديو",
+        "مشغل",
+        "لمس"
+      ]
+    },
+    {
+      "id": "io.bassi.Amberol",
+      "source": "flathub",
+      "cat": "media",
+      "glyph": "music",
+      "en": "Amberol",
+      "ar": "أمبرول",
+      "desc_en": "Plays your music files and nothing else, with a calm, focused design.",
+      "desc_ar": "يشغّل ملفات موسيقاك فقط، بتصميم هادئ ومركّز.",
+      "developer": "Emmanuele Bassi",
+      "keywords_en": [
+        "music",
+        "player"
+      ],
+      "keywords_ar": [
+        "موسيقى",
+        "أغاني"
+      ]
+    },
+    {
+      "id": "org.strawberrymusicplayer.strawberry",
+      "source": "flathub",
+      "cat": "media",
+      "glyph": "music",
+      "en": "Strawberry",
+      "ar": "ستروبيري",
+      "desc_en": "A music player and collection organizer for large libraries and lossless audio.",
+      "desc_ar": "مشغّل موسيقى ومنظّم مكتبات كبيرة يدعم الصوت عالي الجودة.",
+      "developer": "Jonas Kvinge",
+      "keywords_en": [
+        "music",
+        "library",
+        "flac"
+      ],
+      "keywords_ar": [
+        "موسيقى",
+        "مكتبة",
+        "صوت"
+      ]
+    },
+    {
+      "id": "de.haeckerfelix.Shortwave",
+      "source": "flathub",
+      "cat": "media",
+      "glyph": "audio",
+      "en": "Shortwave",
+      "ar": "شورت ويف للراديو",
+      "desc_en": "Listen to thousands of internet radio stations from around the world.",
+      "desc_ar": "استمع إلى آلاف محطات الراديو عبر الإنترنت من حول العالم.",
+      "developer": "Felix Häcker",
+      "keywords_en": [
+        "radio",
+        "stations"
+      ],
+      "keywords_ar": [
+        "راديو",
+        "إذاعة"
+      ]
+    },
+    {
+      "id": "io.freetubeapp.FreeTube",
+      "source": "flathub",
+      "cat": "media",
+      "glyph": "video",
+      "en": "FreeTube",
+      "ar": "فري تيوب",
+      "desc_en": "Watch YouTube privately, with subscriptions kept on your computer.",
+      "desc_ar": "شاهد يوتيوب بخصوصية، مع حفظ اشتراكاتك على جهازك.",
+      "developer": "FreeTube Team",
+      "keywords_en": [
+        "youtube",
+        "video",
+        "privacy"
+      ],
+      "keywords_ar": [
+        "يوتيوب",
+        "فيديو",
+        "خصوصية"
+      ]
+    },
+    {
+      "id": "com.stremio.Stremio",
+      "source": "flathub",
+      "cat": "media",
+      "glyph": "play",
+      "en": "Stremio",
+      "ar": "ستريميو",
+      "desc_en": "Organize and stream movies, series and live TV from add-ons in one place.",
+      "desc_ar": "نظّم وشاهد الأفلام والمسلسلات والبث المباشر من الإضافات في مكان واحد.",
+      "developer": "Stremio",
+      "keywords_en": [
+        "movies",
+        "series",
+        "streaming"
+      ],
+      "keywords_ar": [
+        "أفلام",
+        "مسلسلات",
+        "بث"
+      ]
+    },
+    {
+      "id": "org.mixxx.Mixxx",
+      "source": "flathub",
+      "cat": "media",
+      "glyph": "audio",
+      "en": "Mixxx",
+      "ar": "ميكس للدي جي",
+      "desc_en": "Everything you need to perform live DJ mixes, with controllers and effects.",
+      "desc_ar": "كل ما تحتاجه لمزج الموسيقى مباشرة كمنسّق أغانٍ، مع أجهزة التحكم والمؤثرات.",
+      "developer": "The Mixxx Development Team",
+      "keywords_en": [
+        "dj",
+        "mixing",
+        "music"
+      ],
+      "keywords_ar": [
+        "دي جي",
+        "مزج",
+        "موسيقى"
+      ]
+    },
+    {
+      "id": "org.tenacityaudio.Tenacity",
+      "source": "flathub",
+      "cat": "media",
+      "glyph": "audio",
+      "en": "Tenacity",
+      "ar": "تيناسيتي",
+      "desc_en": "Record and edit audio: cut, mix, clean noise and export to common formats.",
+      "desc_ar": "سجّل الصوت وحرّره: قصّ وامزج ونظّف الضجيج وصدّر إلى الصيغ الشائعة.",
+      "developer": "Tenacity Community",
+      "keywords_en": [
+        "audio",
+        "editor",
+        "recording"
+      ],
+      "keywords_ar": [
+        "صوت",
+        "تحرير",
+        "تسجيل"
+      ]
+    },
+    {
+      "id": "org.gnome.Podcasts",
+      "source": "flathub",
+      "cat": "media",
+      "glyph": "audio",
+      "en": "Podcasts",
+      "ar": "البودكاست",
+      "desc_en": "Subscribe to and listen to your favourite podcasts.",
+      "desc_ar": "اشترك في برامج البودكاست المفضلة لديك واستمع إليها.",
+      "developer": "The Podcasts developers",
+      "keywords_en": [
+        "podcast",
+        "audio"
+      ],
+      "keywords_ar": [
+        "بودكاست",
+        "استماع"
+      ]
+    },
+    {
+      "id": "org.flameshot.Flameshot",
+      "source": "flathub",
+      "cat": "util",
+      "glyph": "camera",
+      "en": "Flameshot",
+      "ar": "فليم شوت",
+      "desc_en": "Take screenshots and annotate them with arrows, text, blur and highlights.",
+      "desc_ar": "التقط صور الشاشة وأضف إليها أسهماً ونصوصاً وتمويهاً وتظليلاً.",
+      "developer": "Flameshot Developers",
+      "keywords_en": [
+        "screenshot",
+        "annotate"
+      ],
+      "keywords_ar": [
+        "لقطة شاشة",
+        "تعليق"
+      ]
+    },
+    {
+      "id": "io.github.seadve.Kooha",
+      "source": "flathub",
+      "cat": "util",
+      "glyph": "video",
+      "en": "Kooha",
+      "ar": "كوها لتسجيل الشاشة",
+      "desc_en": "Record your screen in a few clicks, with optional sound and cursor.",
+      "desc_ar": "سجّل شاشتك بنقرات قليلة، مع الصوت والمؤشر إن أردت.",
+      "developer": "Dave Patrick Caberto",
+      "keywords_en": [
+        "screen recorder",
+        "video"
+      ],
+      "keywords_ar": [
+        "تسجيل الشاشة",
+        "فيديو"
+      ]
+    },
+    {
+      "id": "org.ksnip.ksnip",
+      "source": "flathub",
+      "cat": "util",
+      "glyph": "camera",
+      "en": "ksnip",
+      "ar": "كي سنيب",
+      "desc_en": "A screenshot tool with rich annotation, pinning and upload features.",
+      "desc_ar": "أداة لقطات شاشة مع تعليقات توضيحية غنية وتثبيت ورفع.",
+      "developer": "Damir Porobic",
+      "keywords_en": [
+        "screenshot",
+        "annotate"
+      ],
+      "keywords_ar": [
+        "لقطة شاشة",
+        "تعليق"
+      ]
+    },
+    {
+      "id": "net.nokyan.Resources",
+      "source": "flathub",
+      "cat": "util",
+      "glyph": "pulse",
+      "en": "Resources",
+      "ar": "الموارد",
+      "desc_en": "Keep an eye on the processor, memory, graphics, disks, network and apps.",
+      "desc_ar": "راقب المعالج والذاكرة والرسوميات والأقراص والشبكة والتطبيقات.",
+      "developer": "nokyan",
+      "keywords_en": [
+        "system monitor",
+        "cpu",
+        "memory"
+      ],
+      "keywords_ar": [
+        "مراقب النظام",
+        "معالج",
+        "ذاكرة"
+      ]
+    },
+    {
+      "id": "io.gitlab.adhami3310.Impression",
+      "source": "flathub",
+      "cat": "util",
+      "glyph": "usb",
+      "en": "Impression",
+      "ar": "إمبريشن",
+      "desc_en": "Create bootable USB drives from disk images in a few steps.",
+      "desc_ar": "أنشئ أقراص USB قابلة للإقلاع من صور الأنظمة بخطوات قليلة.",
+      "developer": "Khaleel Al-Adhami",
+      "keywords_en": [
+        "usb",
+        "bootable",
+        "iso"
+      ],
+      "keywords_ar": [
+        "فلاشة",
+        "إقلاع",
+        "نظام"
+      ]
+    },
+    {
+      "id": "de.haeckerfelix.Fragments",
+      "source": "flathub",
+      "cat": "util",
+      "glyph": "download",
+      "en": "Fragments",
+      "ar": "فراغمنتس",
+      "desc_en": "A simple BitTorrent client for downloading and sharing files.",
+      "desc_ar": "برنامج تورنت بسيط لتنزيل الملفات ومشاركتها.",
+      "developer": "Felix Häcker",
+      "keywords_en": [
+        "torrent",
+        "download"
+      ],
+      "keywords_ar": [
+        "تورنت",
+        "تنزيل"
+      ]
+    },
+    {
+      "id": "app.drey.Warp",
+      "source": "flathub",
+      "cat": "util",
+      "glyph": "upload",
+      "en": "Warp",
+      "ar": "وارب لنقل الملفات",
+      "desc_en": "Send files to another computer securely with a short code.",
+      "desc_ar": "أرسل الملفات إلى حاسوب آخر بأمان باستخدام رمز قصير.",
+      "developer": "Fina Wilke",
+      "keywords_en": [
+        "file transfer",
+        "share"
+      ],
+      "keywords_ar": [
+        "نقل الملفات",
+        "مشاركة"
+      ]
+    },
+    {
+      "id": "org.gnome.DejaDup",
+      "source": "flathub",
+      "cat": "util",
+      "glyph": "safe-update",
+      "en": "Déjà Dup Backups",
+      "ar": "ديجا دوب للنسخ الاحتياطي",
+      "desc_en": "Back up your files automatically and restore them when you need to.",
+      "desc_ar": "انسخ ملفاتك احتياطياً تلقائياً واستعدها عند الحاجة.",
+      "developer": "Michael Terry",
+      "keywords_en": [
+        "backup",
+        "restore"
+      ],
+      "keywords_ar": [
+        "نسخ احتياطي",
+        "استعادة"
+      ]
+    },
+    {
+      "id": "org.gnome.FileRoller",
+      "source": "flathub",
+      "cat": "util",
+      "glyph": "folder",
+      "en": "File Roller",
+      "ar": "مدير الأرشيف",
+      "desc_en": "Open, create and extract compressed archives such as ZIP and TAR.",
+      "desc_ar": "افتح الملفات المضغوطة مثل ZIP وTAR وأنشئها واستخرجها.",
+      "developer": "Paolo Bacchilega",
+      "keywords_en": [
+        "archive",
+        "zip",
+        "extract"
+      ],
+      "keywords_ar": [
+        "ضغط",
+        "أرشيف",
+        "فك الضغط"
+      ]
+    },
+    {
+      "id": "org.kde.okteta",
+      "source": "flathub",
+      "cat": "dev",
+      "glyph": "code",
+      "en": "Okteta",
+      "ar": "أوكتيتا",
+      "desc_en": "View and edit the raw bytes of any file in a hex editor.",
+      "desc_ar": "اعرض البايتات الخام لأي ملف وحرّرها في محرّر سداسي عشري.",
+      "developer": "Okteta developers",
+      "keywords_en": [
+        "hex editor",
+        "binary"
+      ],
+      "keywords_ar": [
+        "محرر سداسي",
+        "ملفات ثنائية"
+      ]
+    },
+    {
+      "id": "com.getpostman.Postman",
+      "source": "flathub",
+      "cat": "dev",
+      "glyph": "network",
+      "en": "Postman",
+      "ar": "بوستمان",
+      "desc_en": "Design, test and document APIs with collections and environments.",
+      "desc_ar": "صمّم واجهات API واختبرها ووثّقها بالمجموعات والبيئات.",
+      "developer": "Postman Inc.",
+      "keywords_en": [
+        "api",
+        "rest",
+        "http"
+      ],
+      "keywords_ar": [
+        "واجهات برمجة",
+        "طلبات"
+      ]
+    },
+    {
+      "id": "rest.insomnia.Insomnia",
+      "source": "flathub",
+      "cat": "dev",
+      "glyph": "network",
+      "en": "Insomnia",
+      "ar": "إنسومنيا",
+      "desc_en": "An open-source client for REST, GraphQL and gRPC requests.",
+      "desc_ar": "برنامج مفتوح المصدر لطلبات REST وGraphQL وgRPC.",
+      "developer": "Kong",
+      "arch": [
+        "x86_64"
+      ],
+      "keywords_en": [
+        "api",
+        "rest",
+        "graphql"
+      ],
+      "keywords_ar": [
+        "واجهات برمجة",
+        "طلبات"
+      ]
+    },
+    {
+      "id": "io.github.shiftey.Desktop",
+      "source": "flathub",
+      "cat": "dev",
+      "glyph": "code",
+      "en": "GitHub Desktop",
+      "ar": "جيت هب لسطح المكتب",
+      "desc_en": "Clone, commit and open pull requests on GitHub without the command line.",
+      "desc_ar": "انسخ المستودعات وسجّل التغييرات وافتح طلبات الدمج دون سطر الأوامر.",
+      "developer": "shiftkey",
+      "keywords_en": [
+        "git",
+        "github"
+      ],
+      "keywords_ar": [
+        "جيت",
+        "مستودع"
+      ]
+    },
+    {
+      "id": "com.jetbrains.PyCharm-Community",
+      "source": "flathub",
+      "cat": "dev",
+      "glyph": "code",
+      "en": "PyCharm",
+      "ar": "باي تشارم",
+      "desc_en": "A Python IDE with smart completion, debugging and virtual environments.",
+      "desc_ar": "بيئة تطوير لبايثون مع إكمال ذكي وتصحيح وبيئات افتراضية.",
+      "developer": "JetBrains s.r.o.",
+      "keywords_en": [
+        "python",
+        "ide"
+      ],
+      "keywords_ar": [
+        "بايثون",
+        "برمجة"
+      ]
+    },
+    {
+      "id": "io.podman_desktop.PodmanDesktop",
+      "source": "flathub",
+      "cat": "dev",
+      "glyph": "container",
+      "en": "Podman Desktop",
+      "ar": "بودمان لسطح المكتب",
+      "desc_en": "Manage containers, images and pods from one graphical interface.",
+      "desc_ar": "أدر الحاويات والصور والمجموعات من واجهة رسومية واحدة.",
+      "developer": "Podman Desktop contributors",
+      "keywords_en": [
+        "containers",
+        "podman",
+        "docker"
+      ],
+      "keywords_ar": [
+        "حاويات",
+        "دوكر"
+      ]
+    },
+    {
+      "id": "io.qt.QtCreator",
+      "source": "flathub",
+      "cat": "dev",
+      "glyph": "code",
+      "en": "Qt Creator",
+      "ar": "كيو تي كرييتور",
+      "desc_en": "A cross-platform IDE for C++, QML and Python with a visual designer.",
+      "desc_ar": "بيئة تطوير لـC++ وQML وبايثون مع مصمّم واجهات مرئي.",
+      "developer": "Qt Project",
+      "keywords_en": [
+        "qt",
+        "c++",
+        "qml"
+      ],
+      "keywords_ar": [
+        "كيو تي",
+        "برمجة",
+        "واجهات"
+      ]
+    },
+    {
+      "id": "org.gnu.emacs",
+      "source": "flathub",
+      "cat": "dev",
+      "glyph": "terminal",
+      "en": "GNU Emacs",
+      "ar": "إيماكس",
+      "desc_en": "An extensible text editor for code, writing, notes and much more.",
+      "desc_ar": "محرّر نصوص قابل للتوسيع للبرمجة والكتابة والملاحظات وأكثر.",
+      "developer": "Free Software Foundation",
+      "keywords_en": [
+        "editor",
+        "emacs",
+        "org-mode"
+      ],
+      "keywords_ar": [
+        "محرر",
+        "برمجة"
+      ]
+    },
+    {
+      "id": "org.synfig.SynfigStudio",
+      "source": "flathub",
+      "cat": "art",
+      "glyph": "spark",
+      "en": "Synfig Studio",
+      "ar": "سينفغ للتحريك",
+      "desc_en": "Create 2D animations with vector shapes, bones and keyframes.",
+      "desc_ar": "اصنع رسوماً متحركة ثنائية الأبعاد بالأشكال المتجهة والعظام والإطارات المفتاحية.",
+      "developer": "Synfig",
+      "keywords_en": [
+        "animation",
+        "2d"
+      ],
+      "keywords_ar": [
+        "تحريك",
+        "رسوم متحركة"
+      ]
+    },
+    {
+      "id": "org.mypaint.MyPaint",
+      "source": "flathub",
+      "cat": "art",
+      "glyph": "pen",
+      "en": "MyPaint",
+      "ar": "ماي بينت",
+      "desc_en": "A painting program for digital artists, with a large canvas and natural brushes.",
+      "desc_ar": "برنامج رسم للفنانين الرقميين بلوحة واسعة وفُرَش طبيعية.",
+      "developer": "MyPaint Developers",
+      "keywords_en": [
+        "painting",
+        "drawing",
+        "brushes"
+      ],
+      "keywords_ar": [
+        "رسم",
+        "فرش",
+        "لوحة"
+      ]
+    },
+    {
+      "id": "org.fontforge.FontForge",
+      "source": "flathub",
+      "cat": "art",
+      "glyph": "pen",
+      "en": "FontForge",
+      "ar": "فونت فورج للخطوط",
+      "desc_en": "Design and edit fonts, including Arabic glyphs and OpenType features.",
+      "desc_ar": "صمّم الخطوط وحرّرها، بما فيها الحروف العربية وخصائص OpenType.",
+      "developer": "FontForge developers",
+      "keywords_en": [
+        "fonts",
+        "typography",
+        "opentype"
+      ],
+      "keywords_ar": [
+        "خطوط",
+        "تصميم الخط",
+        "طباعة"
+      ]
+    },
+    {
+      "id": "org.librecad.librecad",
+      "source": "flathub",
+      "cat": "art",
+      "glyph": "cube",
+      "en": "LibreCAD",
+      "ar": "ليبر كاد",
+      "desc_en": "Draw precise 2D plans and technical drawings in DWG and DXF.",
+      "desc_ar": "ارسم مخططات ثنائية الأبعاد ورسوماً هندسية دقيقة بصيغ DWG وDXF.",
+      "developer": "LibreCAD Developers",
+      "keywords_en": [
+        "cad",
+        "2d",
+        "dxf"
+      ],
+      "keywords_ar": [
+        "هندسة",
+        "مخططات",
+        "كاد"
+      ]
+    },
+    {
+      "id": "com.sweethome3d.Sweethome3d",
+      "source": "flathub",
+      "cat": "art",
+      "glyph": "cube",
+      "en": "Sweet Home 3D",
+      "ar": "سويت هوم ثلاثي الأبعاد",
+      "desc_en": "Design your home's floor plan and furniture, and see it in 3D.",
+      "desc_ar": "صمّم مخطط بيتك وأثاثه وشاهده بالأبعاد الثلاثة.",
+      "developer": "eTeks",
+      "arch": [
+        "x86_64"
+      ],
+      "keywords_en": [
+        "interior design",
+        "floor plan",
+        "3d"
+      ],
+      "keywords_ar": [
+        "تصميم داخلي",
+        "مخطط منزل",
+        "أثاث"
+      ]
+    },
+    {
+      "id": "com.prusa3d.PrusaSlicer",
+      "source": "flathub",
+      "cat": "art",
+      "glyph": "cube",
+      "en": "PrusaSlicer",
+      "ar": "بروسا سلايسر",
+      "desc_en": "Prepare 3D models for printing on most 3D printers.",
+      "desc_ar": "جهّز النماذج ثلاثية الأبعاد للطباعة على معظم الطابعات ثلاثية الأبعاد.",
+      "developer": "Prusa Research a.s",
+      "keywords_en": [
+        "3d printing",
+        "slicer"
+      ],
+      "keywords_ar": [
+        "طباعة ثلاثية الأبعاد",
+        "تقطيع"
+      ]
+    },
+    {
+      "id": "com.ultimaker.cura",
+      "source": "flathub",
+      "cat": "art",
+      "glyph": "cube",
+      "en": "UltiMaker Cura",
+      "ar": "كيورا للطباعة ثلاثية الأبعاد",
+      "desc_en": "Slice 3D models and send them to your 3D printer.",
+      "desc_ar": "قطّع النماذج ثلاثية الأبعاد وأرسلها إلى طابعتك.",
+      "developer": "UltiMaker",
+      "arch": [
+        "x86_64"
+      ],
+      "keywords_en": [
+        "3d printing",
+        "slicer"
+      ],
+      "keywords_ar": [
+        "طباعة ثلاثية الأبعاد",
+        "تقطيع"
+      ]
+    },
+    {
+      "id": "net.meshlab.MeshLab",
+      "source": "flathub",
+      "cat": "art",
+      "glyph": "cube",
+      "en": "MeshLab",
+      "ar": "ميش لاب",
+      "desc_en": "Process, clean and repair 3D meshes and scans.",
+      "desc_ar": "عالج الشبكات ثلاثية الأبعاد والمسوحات ونظّفها وأصلحها.",
+      "developer": "Visual Computing Lab",
+      "arch": [
+        "x86_64"
+      ],
+      "keywords_en": [
+        "3d",
+        "mesh",
+        "scan"
+      ],
+      "keywords_ar": [
+        "ثلاثي الأبعاد",
+        "مسح"
+      ]
+    },
+    {
+      "id": "org.kde.glaxnimate",
+      "source": "flathub",
+      "cat": "art",
+      "glyph": "spark",
+      "en": "Glaxnimate",
+      "ar": "غلاكس نيميت",
+      "desc_en": "Make vector animations, animated stickers and Lottie files.",
+      "desc_ar": "اصنع رسوماً متحركة متجهة وملصقات متحركة وملفات Lottie.",
+      "developer": "Glaxnimate developers",
+      "keywords_en": [
+        "animation",
+        "lottie",
+        "vector"
+      ],
+      "keywords_ar": [
+        "تحريك",
+        "ملصقات",
+        "متجه"
+      ]
+    },
+    {
+      "id": "com.wps.Office",
+      "source": "flathub",
+      "cat": "work",
+      "glyph": "document",
+      "en": "WPS Office",
+      "ar": "دبليو بي إس أوفيس",
+      "desc_en": "A complete office suite compatible with Word, Excel and PowerPoint files.",
+      "desc_ar": "حزمة مكتبية كاملة متوافقة مع ملفات وورد وإكسل وباوربوينت.",
+      "developer": "Kingsoft Office Corporation",
+      "arch": [
+        "x86_64"
+      ],
+      "keywords_en": [
+        "office",
+        "word",
+        "excel"
+      ],
+      "keywords_ar": [
+        "أوفيس",
+        "مستندات",
+        "جداول"
+      ]
+    },
+    {
+      "id": "com.notesnook.Notesnook",
+      "source": "flathub",
+      "cat": "work",
+      "glyph": "lock",
+      "en": "Notesnook",
+      "ar": "نوتس نوك",
+      "desc_en": "Private notes, end-to-end encrypted and synced across your devices.",
+      "desc_ar": "ملاحظات خاصة مشفّرة من الطرف إلى الطرف ومتزامنة بين أجهزتك.",
+      "developer": "Streetwriters",
+      "keywords_en": [
+        "notes",
+        "encrypted"
+      ],
+      "keywords_ar": [
+        "ملاحظات",
+        "تشفير"
+      ]
+    },
+    {
+      "id": "io.github.alainm23.planify",
+      "source": "flathub",
+      "cat": "work",
+      "glyph": "calendar",
+      "en": "Planify",
+      "ar": "بلانيفاي للمهام",
+      "desc_en": "Plan tasks and projects, with reminders and calendar sync.",
+      "desc_ar": "خطّط مهامك ومشاريعك مع التذكيرات ومزامنة التقويم.",
+      "developer": "Alain",
+      "keywords_en": [
+        "tasks",
+        "todo",
+        "planner"
+      ],
+      "keywords_ar": [
+        "مهام",
+        "تخطيط",
+        "تذكير"
+      ]
+    },
+    {
+      "id": "io.github.mrvladus.List",
+      "source": "flathub",
+      "cat": "work",
+      "glyph": "calendar",
+      "en": "Errands",
+      "ar": "إيراندز للمهام",
+      "desc_en": "A simple to-do list for your daily tasks, with sync.",
+      "desc_ar": "قائمة مهام بسيطة لأعمالك اليومية مع المزامنة.",
+      "developer": "Vlad Krupinskii",
+      "keywords_en": [
+        "tasks",
+        "todo"
+      ],
+      "keywords_ar": [
+        "مهام",
+        "قائمة"
+      ]
+    },
+    {
+      "id": "com.super_productivity.SuperProductivity",
+      "source": "flathub",
+      "cat": "work",
+      "glyph": "clock",
+      "en": "Super Productivity",
+      "ar": "سوبر برودكتيفتي",
+      "desc_en": "A to-do list with time tracking, focus sessions and reports.",
+      "desc_ar": "قائمة مهام مع تتبّع الوقت وجلسات التركيز والتقارير.",
+      "developer": "Johannes Millan",
+      "arch": [
+        "x86_64"
+      ],
+      "keywords_en": [
+        "tasks",
+        "time tracking",
+        "pomodoro"
+      ],
+      "keywords_ar": [
+        "مهام",
+        "تتبع الوقت",
+        "تركيز"
+      ]
+    },
+    {
+      "id": "org.kde.merkuro",
+      "source": "flathub",
+      "cat": "work",
+      "glyph": "calendar",
+      "en": "Merkuro",
+      "ar": "ميركورو",
+      "desc_en": "Manage your calendar, tasks and contacts quickly.",
+      "desc_ar": "أدر تقويمك ومهامك وجهات اتصالك بسرعة.",
+      "developer": "Merkuro developers",
+      "keywords_en": [
+        "calendar",
+        "contacts",
+        "tasks"
+      ],
+      "keywords_ar": [
+        "تقويم",
+        "جهات اتصال",
+        "مهام"
+      ]
+    },
+    {
+      "id": "org.gnome.Evolution",
+      "source": "flathub",
+      "cat": "comm",
+      "glyph": "mail",
+      "en": "Evolution",
+      "ar": "إيفولوشن للبريد",
+      "desc_en": "Email, calendar, contacts and tasks in one app, including Exchange accounts.",
+      "desc_ar": "البريد والتقويم وجهات الاتصال والمهام في تطبيق واحد، مع حسابات Exchange.",
+      "developer": "The Evolution Team",
+      "keywords_en": [
+        "email",
+        "calendar",
+        "exchange"
+      ],
+      "keywords_ar": [
+        "بريد",
+        "تقويم",
+        "إيميل"
+      ]
+    },
+    {
+      "id": "com.getmailspring.Mailspring",
+      "source": "flathub",
+      "cat": "comm",
+      "glyph": "mail",
+      "en": "Mailspring",
+      "ar": "ميل سبرينغ",
+      "desc_en": "A fast email app with unified inbox, templates and snooze.",
+      "desc_ar": "تطبيق بريد سريع مع صندوق وارد موحّد وقوالب وتأجيل الرسائل.",
+      "developer": "Mailspring",
+      "keywords_en": [
+        "email",
+        "inbox"
+      ],
+      "keywords_ar": [
+        "بريد",
+        "إيميل"
+      ]
+    },
+    {
+      "id": "dev.vencord.Vesktop",
+      "source": "flathub",
+      "cat": "comm",
+      "glyph": "chat",
+      "en": "Vesktop",
+      "ar": "فيسكتوب لديسكورد",
+      "desc_en": "A customizable Discord client with better screen sharing on Linux.",
+      "desc_ar": "برنامج ديسكورد قابل للتخصيص مع مشاركة شاشة أفضل.",
+      "developer": "Vencord Contributors",
+      "keywords_en": [
+        "discord",
+        "chat"
+      ],
+      "keywords_ar": [
+        "ديسكورد",
+        "دردشة"
+      ]
+    },
+    {
+      "id": "org.ferdium.Ferdium",
+      "source": "flathub",
+      "cat": "comm",
+      "glyph": "chat",
+      "en": "Ferdium",
+      "ar": "فيرديوم",
+      "desc_en": "All your messaging and work services in one window.",
+      "desc_ar": "كل خدمات المراسلة والعمل في نافذة واحدة.",
+      "developer": "Ferdium Team",
+      "keywords_en": [
+        "messenger",
+        "workspace"
+      ],
+      "keywords_ar": [
+        "مراسلة",
+        "دردشة"
+      ]
+    },
+    {
+      "id": "dev.geopjr.Tuba",
+      "source": "flathub",
+      "cat": "comm",
+      "glyph": "chat",
+      "en": "Tuba",
+      "ar": "توبا لماستودون",
+      "desc_en": "Browse and post on Mastodon and the Fediverse.",
+      "desc_ar": "تصفّح ماستودون والشبكات اللامركزية وانشر فيها.",
+      "developer": "Evangelos \"GeopJr\" Paterakis",
+      "keywords_en": [
+        "mastodon",
+        "fediverse",
+        "social"
+      ],
+      "keywords_ar": [
+        "ماستودون",
+        "تواصل اجتماعي"
+      ]
+    },
+    {
+      "id": "org.gnome.Fractal",
+      "source": "flathub",
+      "cat": "comm",
+      "glyph": "chat",
+      "en": "Fractal",
+      "ar": "فراكتال",
+      "desc_en": "Chat securely on Matrix with end-to-end encryption.",
+      "desc_ar": "دردش بأمان على شبكة ماتريكس مع التشفير من الطرف إلى الطرف.",
+      "developer": "The Fractal Team",
+      "keywords_en": [
+        "matrix",
+        "chat",
+        "encrypted"
+      ],
+      "keywords_ar": [
+        "ماتريكس",
+        "دردشة",
+        "تشفير"
+      ]
+    },
+    {
+      "id": "net.pcsx2.PCSX2",
+      "source": "flathub",
+      "cat": "fun",
+      "glyph": "joystick",
+      "en": "PCSX2",
+      "ar": "بي سي إس إكس 2",
+      "desc_en": "Play your PlayStation 2 games on the computer (your own games and console BIOS).",
+      "desc_ar": "العب ألعاب بلايستيشن 2 على الحاسوب (بألعابك ونسخة BIOS من جهازك).",
+      "developer": "PCSX2 Team",
+      "arch": [
+        "x86_64"
+      ],
+      "keywords_en": [
+        "emulator",
+        "playstation 2",
+        "ps2"
+      ],
+      "keywords_ar": [
+        "محاكي",
+        "بلايستيشن",
+        "ألعاب"
+      ]
+    },
+    {
+      "id": "org.ppsspp.PPSSPP",
+      "source": "flathub",
+      "cat": "fun",
+      "glyph": "joystick",
+      "en": "PPSSPP",
+      "ar": "بي بي إس إس بي بي",
+      "desc_en": "Play PlayStation Portable games in HD on the computer.",
+      "desc_ar": "العب ألعاب بلايستيشن المحمول بدقة عالية على الحاسوب.",
+      "developer": "Henrik Rydgård",
+      "keywords_en": [
+        "emulator",
+        "psp"
+      ],
+      "keywords_ar": [
+        "محاكي",
+        "بي إس بي",
+        "ألعاب"
+      ]
+    },
+    {
+      "id": "org.duckstation.DuckStation",
+      "source": "flathub",
+      "cat": "fun",
+      "glyph": "joystick",
+      "en": "DuckStation",
+      "ar": "داك ستيشن",
+      "desc_en": "Play original PlayStation games with sharper graphics (needs your console BIOS).",
+      "desc_ar": "العب ألعاب بلايستيشن الأولى برسوم أوضح (يحتاج BIOS من جهازك).",
+      "developer": "Stenzek",
+      "keywords_en": [
+        "emulator",
+        "playstation",
+        "ps1"
+      ],
+      "keywords_ar": [
+        "محاكي",
+        "بلايستيشن",
+        "ألعاب"
+      ]
+    },
+    {
+      "id": "io.mgba.mGBA",
+      "source": "flathub",
+      "cat": "fun",
+      "glyph": "joystick",
+      "en": "mGBA",
+      "ar": "إم جي بي إيه",
+      "desc_en": "Play Game Boy Advance and Game Boy games accurately.",
+      "desc_ar": "العب ألعاب غيم بوي أدفانس وغيم بوي بدقة.",
+      "developer": "Vicki Pfau (endrift)",
+      "keywords_en": [
+        "emulator",
+        "game boy"
+      ],
+      "keywords_ar": [
+        "محاكي",
+        "غيم بوي",
+        "ألعاب"
+      ]
+    },
+    {
+      "id": "org.xonotic.Xonotic",
+      "source": "flathub",
+      "cat": "fun",
+      "glyph": "target",
+      "en": "Xonotic",
+      "ar": "زونوتيك",
+      "desc_en": "A fast, free arena shooter for online and offline matches.",
+      "desc_ar": "لعبة تصويب سريعة ومجانية للمباريات عبر الإنترنت ودونه.",
+      "developer": "Team Xonotic",
+      "keywords_en": [
+        "shooter",
+        "fps",
+        "multiplayer"
+      ],
+      "keywords_ar": [
+        "تصويب",
+        "ألعاب",
+        "جماعي"
+      ]
+    },
+    {
+      "id": "net.veloren.veloren",
+      "source": "flathub",
+      "cat": "fun",
+      "glyph": "cube",
+      "en": "Veloren",
+      "ar": "فيلورين",
+      "desc_en": "An open-world action RPG in a vast voxel fantasy world.",
+      "desc_ar": "لعبة مغامرات وأدوار في عالم خيالي واسع من المكعبات.",
+      "developer": "The Veloren Community",
+      "keywords_en": [
+        "rpg",
+        "open world",
+        "multiplayer"
+      ],
+      "keywords_ar": [
+        "أدوار",
+        "عالم مفتوح",
+        "ألعاب"
+      ]
+    },
+    {
+      "id": "org.hedgewars.Hedgewars",
+      "source": "flathub",
+      "cat": "fun",
+      "glyph": "gaming",
+      "en": "Hedgewars",
+      "ar": "حرب القنافذ",
+      "desc_en": "A funny turn-based artillery game with teams of hedgehogs.",
+      "desc_ar": "لعبة مدفعية مضحكة بالأدوار بين فرق من القنافذ.",
+      "developer": "Hedgewars Project",
+      "keywords_en": [
+        "strategy",
+        "turn-based",
+        "party"
+      ],
+      "keywords_ar": [
+        "استراتيجية",
+        "ألعاب",
+        "جماعي"
+      ]
+    },
+    {
+      "id": "net.sourceforge.ExtremeTuxRacer",
+      "source": "flathub",
+      "cat": "fun",
+      "glyph": "car",
+      "en": "Extreme Tux Racer",
+      "ar": "سباق توكس على الجليد",
+      "desc_en": "Slide down snowy mountains as Tux in this fast arcade racer.",
+      "desc_ar": "انزلق على الجبال الثلجية مع البطريق توكس في سباق سريع.",
+      "developer": "Extreme Tux Racer team",
+      "keywords_en": [
+        "racing",
+        "arcade"
+      ],
+      "keywords_ar": [
+        "سباق",
+        "ألعاب"
+      ]
+    },
+    {
+      "id": "org.cataclysmdda.CataclysmDDA",
+      "source": "flathub",
+      "cat": "fun",
+      "glyph": "gaming",
+      "en": "Cataclysm: DDA",
+      "ar": "كاتاكليزم",
+      "desc_en": "A deep turn-based survival game in a post-apocalyptic world.",
+      "desc_ar": "لعبة نجاة عميقة بالأدوار في عالم ما بعد الكارثة.",
+      "developer": "Kevin Granade and Contributors",
+      "keywords_en": [
+        "survival",
+        "roguelike"
+      ],
+      "keywords_ar": [
+        "نجاة",
+        "ألعاب"
+      ]
+    },
+    {
+      "id": "org.flightgear.FlightGear",
+      "source": "flathub",
+      "cat": "fun",
+      "glyph": "compass",
+      "en": "FlightGear",
+      "ar": "فلايت غير للطيران",
+      "desc_en": "A realistic flight simulator with hundreds of aircraft and the whole world.",
+      "desc_ar": "محاكي طيران واقعي بمئات الطائرات والعالم كله.",
+      "developer": "The FlightGear Developers",
+      "arch": [
+        "x86_64"
+      ],
+      "keywords_en": [
+        "flight simulator",
+        "aircraft"
+      ],
+      "keywords_ar": [
+        "محاكي طيران",
+        "طائرات"
+      ]
+    },
+    {
+      "id": "org.frozen_bubble.frozen-bubble",
+      "source": "flathub",
+      "cat": "fun",
+      "glyph": "gaming",
+      "en": "Frozen Bubble",
+      "ar": "الفقاعات المتجمّدة",
+      "desc_en": "Shoot coloured bubbles to clear the board in this classic puzzle game.",
+      "desc_ar": "اقذف الفقاعات الملوّنة لتنظيف اللوحة في لعبة الألغاز الكلاسيكية.",
+      "developer": "The Frozen-Bubble Team",
+      "keywords_en": [
+        "puzzle",
+        "arcade",
+        "family"
+      ],
+      "keywords_ar": [
+        "ألغاز",
+        "ألعاب",
+        "عائلية"
+      ]
+    },
+    {
+      "id": "info.febvre.Komikku",
+      "source": "flathub",
+      "cat": "media",
+      "glyph": "document",
+      "en": "Komikku",
+      "ar": "كوميكو للمانغا",
+      "desc_en": "Discover and read manga and comics, online or downloaded.",
+      "desc_ar": "اكتشف المانغا والقصص المصوّرة واقرأها عبر الإنترنت أو بعد التنزيل.",
+      "developer": "Valéry Febvre",
+      "keywords_en": [
+        "manga",
+        "comics",
+        "reader"
+      ],
+      "keywords_ar": [
+        "مانغا",
+        "قصص مصورة",
+        "قراءة"
+      ]
+    },
+    {
+      "id": "io.github.ungoogled_software.ungoogled_chromium",
+      "source": "flathub",
+      "cat": "util",
+      "glyph": "shield",
+      "en": "Ungoogled Chromium",
+      "ar": "كروميوم دون جوجل",
+      "desc_en": "A web browser without Google services, for more privacy.",
+      "desc_ar": "متصفح كروميوم دون خدمات جوجل لخصوصية أكبر.",
+      "developer": "Ungoogled Software",
+      "keywords_en": [
+        "browser",
+        "privacy",
+        "degoogled"
+      ],
+      "keywords_ar": [
+        "متصفح",
+        "خصوصية"
+      ]
+    },
+    {
+      "id": "com.vivaldi.Vivaldi",
+      "source": "flathub",
+      "cat": "ess",
+      "glyph": "globe",
+      "en": "Vivaldi",
+      "ar": "فيفالدي",
+      "desc_en": "A feature-packed browser with tabs, notes, mail and calendar built in.",
+      "desc_ar": "متصفح غني بالميزات مع ألسنة وملاحظات وبريد وتقويم مدمجة.",
+      "developer": "Vivaldi Technologies",
+      "keywords_en": [
+        "browser",
+        "web",
+        "tabs"
+      ],
+      "keywords_ar": [
+        "متصفح",
+        "إنترنت"
+      ]
+    },
+    {
+      "id": "net.mullvad.MullvadBrowser",
+      "source": "flathub",
+      "cat": "util",
+      "glyph": "shield",
+      "en": "Mullvad Browser",
+      "ar": "متصفح مولفاد",
+      "desc_en": "A privacy browser that resists tracking and fingerprinting.",
+      "desc_ar": "متصفح للخصوصية يقاوم التتبّع وبصمة الجهاز.",
+      "developer": "Mullvad VPN AB",
+      "keywords_en": [
+        "browser",
+        "privacy"
+      ],
+      "keywords_ar": [
+        "متصفح",
+        "خصوصية"
       ]
     }
   ]

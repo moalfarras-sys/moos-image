@@ -472,6 +472,25 @@ of ongoing release builds; no generic successful image clears that condition.
 
 **A maximized Electron frame is not a painted client.** Native Oracle Code1.145.2 at75% paints only part of its full frame; forced device scale1 retains the failure. Preserve that control and the100%/X11/native fractional-feature-disabled positives. Owner phone feedback rejected extra UI enlargement despite full painting: fix buffer bounds separately from UI density, and do not increase zoom/fonts merely because the viewer is a phone. Carry a qualified per-app workaround through its existing CLI and Store launchers, preserving the owner's output scale and exact recovery; a local launch flag is not a signed OS repair. Retire it only after the current vendor app passes the same native scale, bounds and input journey. Match actual app identity before accepting a capture: a newly appearing GIMP unresponsive dialog was wrongly labelled Krita, and a foreground Krita obscured LibreOffice. Keep those refusals, settled exact-app retakes and native first-run consent separate from functional and phone acceptance. Run display probes on the actual session, retain a sandboxed Qt abort as a diagnostic failure, and never erase it to make a postcheck green.
 
+**A KWin script window is a pointer surface, not a keyboard one.** KWin 6.8's
+InternalWindow::acceptsFocus() and wantsInput() return false, so key handlers in a
+declarative script never fire; use global shortcuts (ShortcutHandler) for the keyboard
+path. The declarative wrapper has no `Workspace.windowList()` (use `Workspace.windows`),
+a PlasmaCore.Dialog's default property takes Items only (a Timer child fails to load),
+QtQuick windows with BypassWindowManagerHint never show, and KWin's shared QML engine
+keeps a script's first compiled QML until KWin restarts: reloading the script by the
+same path tests old bytes. Preserve `scripts/review/nasaq-native.py` (private KWin,
+real clients, private EIS pointer) and its memory-off negative. KWin also refuses a
+second script with an already-loaded name without returning an error: number helper
+scripts, or a repeated activation silently does nothing. A scripted effect's
+`effect.readConfig` answers only keys declared in its `contents/config/main.xml`; a
+kwinrc key alone reads as the default. KWin re-centres a window that resizes itself,
+so "the top-left stayed" does not identify a program's own resize
+(`scripts/review/glide-native.py`). Keep crash-prone private compositors on short
+`/tmp` socket paths with a one-byte core limit: a long path broke the private bus, the
+compositor crashed, and earlier test crashes had left 16 crash-reporter launchers
+(860 MiB) in the owner's session.
+
 ## Where the rest of the knowledge is
 
 **A wallet switch must control both native providers.** User Settings explicitly

@@ -1,6 +1,6 @@
 # MCP servers for MoOS
 
-**What this is:** the four MCP servers every agent working on this repo gets, why each one
+**What this is:** the five MCP servers every agent working on this repo gets, why each one
 earns its place, and the one command that sets them up. Config lives in
 [`.mcp.json`](../.mcp.json) (committed) and [`.claude/settings.json`](../.claude/settings.json)
 (committed); machine-local values and secrets live in `.claude/settings.local.json`
@@ -41,6 +41,7 @@ Everything except image generation works with **no key at all**.
 | `context7` | *"What is the CURRENT API for this, not the one I remember?"* | optional |
 | `chrome-devtools` | *"What does this actually LOOK like, and what does it cost to draw?"* | none (needs a Chrome binary) |
 | `image-gen` | *"Make me a wallpaper / boot plate / icon study."* | `GEMINI_API_KEY` |
+| `moos-station` | *"What is this machine running right now, and what did someone leave shadowing the image?"* | none |
 
 ### `sequential-thinking` — thinking
 
@@ -106,6 +107,29 @@ is a draft. It reaches `system_files/usr/share/` only after a human has looked a
 This does not replace `artwork/generate_*.py`. Those are deterministic, reproducible, and
 gate-checked; the shipped identity is generated code, not a prompt. Use `image-gen` for
 exploration, hero plates, wallpapers and texture studies — the things a script cannot invent.
+
+### `moos-station` — the station, read-only
+
+`python3 scripts/mcp-moos-station.py`, standard library only, added 2026-11-29. AGENTS.md
+requires every agent to identify the physical host, the booted and staged signed
+deployments, the session, output geometry and scale, the installed component and every
+live development copy BEFORE editing. Agents re-derived that from a dozen commands and
+kept missing one: a `~/.local` copy shadowing `/usr`, a staged deployment that changes on
+the next reboot, a failed unit. Four tools answer it, each with no arguments:
+
+| Tool | Answers |
+|---|---|
+| `station_overview` | OS, kernel, uptime, booted/staged/rollback/pinned deployments (digest prefixes), session, outputs with mode, scale and rotation, failed system and user units |
+| `live_copies` | user-local KWin scripts/effects, plasmoids, looks, themes, icons, launchers and user units that shadow the image (and whether their bytes differ), user-only packages, runtime drop-ins, and the `~/.local/state/moos/live-*/README` records with their retirement notes |
+| `kwin_state` | which MoOS scripts and effects the running KWin has loaded, and the user's `[Plugins]`/`[Script-moos*]` overrides |
+| `store_state` | Mo Store's cached index (apps, installed by kind, kept files), the last job and pending updates |
+
+It runs only read-only commands (`rpm-ostree status --json`, `kscreen-doctor -j`,
+`systemctl --failed`, KWin's `isScriptLoaded`/`isEffectLoaded`), each with a timeout, through
+`flatpak-spawn --host` inside a Flatpak editor. `tests/test_mcp_moos_station.py` drives it over
+stdio with a private HOME and refuses a planted state-changing command. On the V3 its first
+run reported the staged 1209 deployment, the eDP-1 panel disabled beside DP-11 at 2.5, the
+Nasaq live copy and failed transient check units left in the user manager.
 
 ---
 
@@ -238,7 +262,7 @@ normally. That is expected and harmless — it is a warning to the agent, not a 
 
 ---
 
-## Adding a fifth server
+## Adding another server
 
 Think hard first. Every server's tool definitions are spent from the agent's context budget, and
 every credential is one more thing this project has to trust. The set above is deliberately small.

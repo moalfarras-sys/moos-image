@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# moos-nasaq-open [--check] <desktop-id> — open one program of a remembered Nasaq window group.
+#
+# Started only by moos-nasaq-open@<id>.service, which KWin's Nasaq script starts
+# when a pinned or remembered group is missing a program. The id comes from the
+# person's own memory file, so it is checked like untrusted input anyway: it must
+# be a plain launcher id and name an installed launcher entry in the XDG data
+# directories. KDE's launcher (kstart --application) then starts it in its own
+# app unit, with startup feedback, exactly as the menu would.
+#
+# Only the [Desktop Entry] group decides (a hidden [Desktop Action ...] does not hide
+# the program), and a TryExec that names no installed program means the entry is not
+# usable, as the menu itself treats it. --check validates and prints the entry's path
+# without starting anything (tests never launch a real program).
+set -euo pipefail
+
+check=0
+if [ "${1:-}" = "--check" ]; then
+    check=1
+    shift
+fi
+
+id="${1:-}"
+id="${id%.desktop}"
+if [[ ! "$id" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,200}$ ]] || [[ "$id" == *..* ]]; then
+    echo "moos-nasaq-open: refusing an invalid program id" >&2
+    exit 2
+fi
+
+found=""
+IFS=: read -r -a dirs <<< "${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+for dir in "${dirs[@]}"; do
+    [ -n "$dir" ] || continue
+    if [ -f "$dir/applications/$id.desktop" ]; then
+        found="$dir/applications/$id.desktop"
+        break
+    fi
+done
+if [ -z "$found" ]; then
+    echo "moos-nasaq-open: no launcher entry named $id" >&2
+    exit 3
+fi
+
+# The [Desktop Entry] group only, captured before it is matched (no early-closing pipe).
+entry="$(awk '/^[[:space:]]*\[/ { group = $0; sub(/[[:space:]]+$/, "", group); next }
+              group == "[Desktop Entry]" { print }' "$found")"
+if grep -qE '^[[:space:]]*(Hidden|NoDisplay)[[:space:]]*=[[:space:]]*true[[:space:]]*$' <<< "$entry"; then
+    echo "moos-nasaq-open: $id is not a program the menu offers" >&2
+    exit 4
+fi
+tryexec="$(sed -n 's/^[[:space:]]*TryExec[[:space:]]*=[[:space:]]*//p' <<< "$entry" | sed -n '1p')"
+if [ -n "$tryexec" ]; then
+    case "$tryexec" in
+        /*) usable=0; [ -x "$tryexec" ] && usable=1 ;;
+        *) usable=0; command -v -- "$tryexec" >/dev/null 2>&1 && usable=1 ;;
+    esac
+    if [ "$usable" -ne 1 ]; then
+        echo "moos-nasaq-open: $id names a program that is not installed ($tryexec)" >&2
+        exit 5
+    fi
+fi
+
+if [ "$check" -eq 1 ]; then
+    printf '%s\n' "$found"
+    exit 0
+fi
+if [ ! -x /usr/bin/kstart ]; then
+    echo "moos-nasaq-open: KDE's launcher is missing" >&2
+    exit 127
+fi
+exec /usr/bin/kstart --application "$id"

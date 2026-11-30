@@ -417,6 +417,9 @@ python3 tests/test_moos_switcher.py
 # silently makes its whole && chain false. onCurrentDesktop is exactly that on KWin 6.7.5:
 # the first version arranged nothing and said so. These are the live-measured properties.
 python3 tests/test_moos_arrange.py
+# Nasaq: chosen snap layouts with memory, KWin's own tiles, the window-menu bridge,
+# the on-demand group opener and the Glide effect (owner steering 2026-11-29).
+python3 tests/test_moos_nasaq.py
 # The full Launcher must be operable with the keyboard alone: the
 # sidebar pages take focus and activation keys, Down/Up cross between
 # the search field and the active page's grid/list, Shift+Tab returns
@@ -503,6 +506,7 @@ python3 artwork/verify_visuals.py
 # that appears broken; and the deny list is the only thing standing between an
 # automated session and a force-push over main. Pure stdlib, reads two files.
 python3 tests/test_mcp_config.py
+python3 tests/test_mcp_moos_station.py
 python3 tests/test_workflow_security.py
 # The UTM bundle must carry a NoCloud seed (the ARM image has no other
 # user-provisioning path) and generate a per-bundle one-time password —

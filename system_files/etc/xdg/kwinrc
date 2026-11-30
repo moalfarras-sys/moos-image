@@ -121,6 +121,17 @@ overviewEnabled=true
 # callback fires when the menu opens.
 moos-arrangeEnabled=true
 
+# --- Nasaq (a declarative KWin SCRIPT) and MoOS Glide (a scripted EFFECT) --
+# usr/share/kwin/scripts/moos-nasaq: snap layouts with memory. Meta+Z opens the
+# layout picker, dragging a window towards the top shows the same layouts, Snap
+# Assist lets the person choose the program for every section, and the programs
+# arranged together are remembered (Meta+Ctrl+Z, pinned groups Meta+Ctrl+1..9).
+# Sections are KWin's own custom tiles, so neighbours resize together.
+# usr/share/kwin/effects/moos-glide: arranged/tiled windows travel to their
+# place (finite, KWin's animation owner, zero under Reduced Motion).
+moos-nasaqEnabled=true
+moos-glideEnabled=true
+
 # --- Heavy / conflicting effects pinned OFF -------------------------------
 # translucency has NO EnabledByDefault key -> off by default; pinned off because
 # live per-window blending is expensive and un-macOS. (Verified
@@ -274,3 +285,6 @@ ButtonsOnLeft=XIA
 ButtonsOnRight=_
 BorderSize=None
 BorderSizeAuto=false
+
+[Outline]
+QmlPath=kwin/outline/moos/outline.qml

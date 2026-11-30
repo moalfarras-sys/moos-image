@@ -36,6 +36,19 @@ class NativeInventory(unittest.TestCase):
  def test_find_rechecks_effective_launcher_and_never_returns_an_arbitrary_path(self):
   self.entry(self.user);self.assertIsNotNone(mod.find('native.org.example.App'));self.assertIsNone(mod.find('native.../etc/passwd'));self.assertIsNone(mod.find('org.example.App'))
   self.entry(self.user,extra='Hidden=true\n');self.assertIsNone(mod.find('native.org.example.App'))
+ def test_a_moos_symbol_launcher_still_shows_its_program_picture(self):
+  # V3, 2026-11-29: Files, Disks and Phone use MoOS interface symbols (actions context) and
+  # drew letter tiles in My apps. Their own application icons come first, then the symbol.
+  icons=self.root/'system/icons/hicolor'
+  (icons/'scalable/apps').mkdir(parents=True);(icons/'scalable/actions').mkdir(parents=True)
+  (icons/'scalable/apps/partitionmanager.svg').write_text('<svg/>');(icons/'scalable/actions/moos-phone-symbolic.svg').write_text('<svg/>')
+  mod.theme_icon.cache_clear()
+  self.entry(self.system,'org.kde.partitionmanager.desktop','Icon=moos-storage-symbolic\n')
+  self.entry(self.system,'org.kde.kdeconnect.app.desktop','Icon=moos-phone-symbolic\n')
+  icons_by={a['desktop_id']:a['icon'] for a in mod.inventory()}
+  self.assertTrue(icons_by['org.kde.partitionmanager.desktop'].endswith('/scalable/apps/partitionmanager.svg'),icons_by)
+  self.assertTrue(icons_by['org.kde.kdeconnect.app.desktop'].endswith('/scalable/actions/moos-phone-symbolic.svg'),icons_by)
+  mod.theme_icon.cache_clear()
  def test_bad_stronger_launcher_does_not_expose_a_masked_lower_copy(self):
   self.entry(self.system);(self.user/'org.example.App.desktop').write_text('broken');self.assertEqual(mod.inventory(),[])
  def test_native_state_survives_a_cached_index_refresh_and_disappears_with_its_launcher(self):

@@ -223,12 +223,17 @@ function arrange(kind, startFrom) {
 // nearest where it appeared; no reading direction is assumed. A window whose minimum size
 // cannot fit its cell (a program that cannot shrink to a quarter of a laptop panel) stops
 // the arrangement instead of being overdrawn. Dialogs, utilities, fullscreen and kept-out
-// windows are never touched (isArrangeable). On by default: Meta+Alt+A or the window menu
-// turn it off for the session, and System Settings → Window Management → KWin Scripts →
-// MoOS Arrange sets the default.
+// windows are never touched (isArrangeable).
+//
+// Off by default since owner steering 2026-11-29: "when there is more than one program I
+// want to choose which one is split, not the system choosing as it likes; make it smart,
+// with memory". Nasaq (usr/share/kwin/scripts/moos-nasaq) now owns that: the person picks
+// the layout and the program for each section, and Nasaq repeats only those remembered
+// choices. Meta+Alt+A, the window menu or System Settings → Window Management → KWin
+// Scripts → MoOS Arrange still turn this every-window mode on for people who want it.
 
 const AUTO_LIMIT = 4;
-let autoArrange = setting("AutoArrange", true);
+let autoArrange = setting("AutoArrange", false);
 const arranged = {};        // internalId -> true, for windows the automatic mode placed
 
 function setting(key, fallback) {
@@ -389,7 +394,7 @@ if (typeof workspace.windowList === "function") {
     }
 }
 if (typeof options !== "undefined" && options.configChanged && options.configChanged.connect) {
-    options.configChanged.connect(function () { autoArrange = setting("AutoArrange", true); });
+    options.configChanged.connect(function () { autoArrange = setting("AutoArrange", false); });
 }
 
 // Bilingual, because MoOS ships its strings rather than Qt catalogues. The menu
@@ -410,16 +415,49 @@ for (const action of ACTIONS) {
 registerShortcut("MoOS Arrange: auto", "MoOS Arrange: ترتيب تلقائي | Auto arrange",
                  "Meta+Alt+A", function () { setAutoArrange(!autoArrange); });
 
+// Nasaq's layout picker for this window. Declarative KWin scripts cannot add window-menu
+// entries (KWin 6.8 scripting.cpp: "TODO: Allow declarative scripts to add their own user
+// actions"), so the menu activates the window and invokes Nasaq's registered shortcut.
+function chooseLayout(window) {
+    if (isArrangeable(window)) {
+        workspace.activeWindow = window;
+    }
+    if (typeof callDBus === "function") {
+        callDBus("org.kde.kglobalaccel", "/component/kwin", "org.kde.kglobalaccel.Component",
+                 "invokeShortcut", "Nasaq: Choose layout");
+    }
+}
+
 registerUserActionsMenu(function (window) {
     if (!isArrangeable(window)) {
         return null;
     }
-    const items = [];
+    const items = [{
+        text: "اختر تنسيقاً… (Meta+Z) | Choose a layout… (Meta+Z)",
+        triggered: function () { chooseLayout(window); },
+    }];
     for (const action of ACTIONS) {
         const kind = action[0];
         items.push({
             text: action[1],
             triggered: function () { arrange(kind, window); },
+        });
+    }
+    const partners = windowsOn(window.output).filter(w => w !== window);
+    if (partners.length) {
+        items.push({
+            text: "قسّم مع نافذة… | Split with…",
+            items: partners.map(other => ({
+                text: String(other.caption || other.resourceClass).replace(/&/g, "&&"),
+                triggered: function () {
+                    const current = windowsOn(window.output);
+                    if (!current.includes(window) || !current.includes(other)) return;
+                    const area = anchor(window);
+                    const vertical = area.height > area.width;
+                    const ordered = [window, other].sort(vertical ? byY : byX);
+                    layout(ordered, vertical ? rows(2) : columns(2), area);
+                },
+            })),
         });
     }
     items.push({

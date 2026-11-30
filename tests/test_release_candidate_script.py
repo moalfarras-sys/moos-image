@@ -48,8 +48,11 @@ class ReleaseCandidateScript(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="moos-release-revision-") as folder:
             root = Path(folder)
             upstream, author, checkout = (root / name for name in ('upstream', 'author', 'review'))
+            # The script makes its work folder under ${TMPDIR:-/var/tmp}; keep the fixture's
+            # inside this private folder so a killed run never leaves one on the host.
             env = {**os.environ, 'GIT_CONFIG_NOSYSTEM': '1',
-                   'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_TERMINAL_PROMPT': '0'}
+                   'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_TERMINAL_PROMPT': '0',
+                   'TMPDIR': str(root)}
 
             def git(*args, cwd=None):
                 return subprocess.check_output(

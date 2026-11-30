@@ -524,6 +524,22 @@ class UnlistedAndroidApps(unittest.TestCase):
                 self.assertEqual(app["installed_version"], "2.1")
                 self.assertFalse(app["update_available"], "an unlisted receipt is not an update recipe")
 
+    def test_a_file_installed_apk_reads_as_its_program_not_its_release_file(self):
+        # Measured on the V3 (2026-11-29): My apps showed "krita-x86_64-5.3.5-release-signed".
+        with tempfile.TemporaryDirectory() as raw:
+            machine = Machine(Path(raw))
+            for package, file_name in (("org.krita", "krita-x86_64-5.3.5-release-signed.apk"),
+                                       ("org.telegram.messenger", "Telegram_v11.2.3_arm64-v8a.apk"),
+                                       ("net.osmand", "OsmAnd~4.8.6.apk"),
+                                       ("com.example.notes", "app-release.apk")):
+                self.receipt(machine, package, file=file_name)
+            apps = {app["id"]: app for app in machine.run()["apps"]}
+            self.assertEqual({package: apps["android-" + package]["name"]
+                              for package in ("org.krita", "org.telegram.messenger", "net.osmand",
+                                              "com.example.notes")},
+                             {"org.krita": "Krita", "org.telegram.messenger": "Telegram",
+                              "net.osmand": "OsmAnd", "com.example.notes": "Notes"})
+
     def test_runtime_icons_appear_and_disappear_for_catalogue_and_imported_apps(self):
         with tempfile.TemporaryDirectory() as raw:
             machine = Machine(Path(raw))
@@ -601,6 +617,48 @@ class UnlistedAndroidApps(unittest.TestCase):
                 self.assertNotIn("android-" + self.PACKAGE, {app["id"] for app in third["apps"]})
             finally:
                 machine.xml.chmod(0o644)
+
+
+class KeptFilesOfRemovedPrograms(unittest.TestCase):
+    """An ordinary remove keeps a Windows program's files; My apps must show them (V3, 2026-11-29)."""
+
+    def kept(self, machine: Machine, app_id: str, receipt: dict) -> None:
+        machine.write(f".local/share/moos/windows-apps/{app_id}/retained-app/Program/data.bin", "x" * 5000)
+        machine.write(f".local/share/moos/windows-apps/{app_id}/.retained.json", json.dumps(receipt))
+
+    def test_kept_files_are_listed_with_their_size_and_unknown_data_is_not(self):
+        with tempfile.TemporaryDirectory() as raw:
+            machine = Machine(Path(raw))
+            self.kept(machine, "giada-windows", {"schema": 1, "id": "giada-windows"})
+            self.kept(machine, "foreign-windows", {"schema": 1, "id": "somebody-else"})
+            self.kept(machine, "linked-windows", {"schema": 2, "id": "linked-windows"})
+            retained = machine.run()["retained"]
+            self.assertEqual([item["id"] for item in retained], ["giada-windows"])
+            self.assertEqual((retained[0]["name_en"], retained[0]["name_ar"], retained[0]["listed"]),
+                             ("Giada · Windows", "Giada · ويندوز", False))
+            self.assertGreaterEqual(retained[0]["bytes"], 5000)
+
+    def test_kept_settings_without_a_program_folder_are_listed_but_a_linked_folder_is_not(self):
+        # Code review, 2026-11-30: removing a program whose folder was already gone keeps its
+        # prefix with a receipt and no retained-app; that is kept data like any other.
+        with tempfile.TemporaryDirectory() as raw:
+            machine = Machine(Path(raw))
+            machine.write(".local/share/moos/windows-apps/notes-windows/prefix/drive_c/notes.txt", "x" * 5000)
+            machine.write(".local/share/moos/windows-apps/notes-windows/.retained.json",
+                          json.dumps({"schema": 1, "id": "notes-windows"}))
+            machine.write(".local/share/moos/windows-apps/linked-windows/.retained.json",
+                          json.dumps({"schema": 1, "id": "linked-windows"}))
+            (machine.home / ".local/share/moos/windows-apps/linked-windows/retained-app").symlink_to(raw)
+            retained = machine.run()["retained"]
+            self.assertEqual([item["id"] for item in retained], ["notes-windows"])
+            self.assertGreaterEqual(retained[0]["bytes"], 5000)
+
+    def test_an_installed_program_is_not_kept_data(self):
+        with tempfile.TemporaryDirectory() as raw:
+            machine = Machine(Path(raw))
+            self.kept(machine, "giada-windows", {"schema": 1, "id": "giada-windows"})
+            machine.write(".local/share/moos/windows-apps/giada-windows.json", "{}")
+            self.assertEqual(machine.run()["retained"], [])
 
 
 class TheRefreshPathAgrees(unittest.TestCase):

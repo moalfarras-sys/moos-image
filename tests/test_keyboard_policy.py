@@ -263,6 +263,23 @@ class NativeJourney(unittest.TestCase):
     def policy(self, script=SCRIPT):
         return self.start([sys.executable, "-s", "-B", str(script)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    def test_authenticated_remote_pause_disconnect_and_reconnect(self):
+        self.fake(mode=2, tablet=True)
+        self.policy()
+        time.sleep(0.4)
+        directory = self.tmp / "run/mo-remote"
+        directory.mkdir(mode=0o700)
+        active = directory / "presence-active-1"
+        paused = directory / "presence-paused-1"
+        active.write_text("1\n")
+        self.wait_mode(0)
+        active.rename(paused)
+        self.wait_mode(2)
+        paused.rename(active)
+        self.wait_mode(0)
+        active.unlink()
+        self.wait_mode(2)
+
     def test_a_connected_keyboard_hides_the_panel_and_its_removal_restores_it(self):
         if not shutil.which("gdbus"):
             self.skipTest("gdbus is not installed")
