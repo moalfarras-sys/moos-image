@@ -24,9 +24,11 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import re
 import unittest
+from unittest import mock
 
 
 ROOT = Path(os.environ.get("MOOS_TEST_ROOT", Path(__file__).resolve().parents[1])).resolve()
@@ -489,6 +491,44 @@ class MotionReachesTheSession(unittest.TestCase):
         self.assertIn('"--notify"', code,
                       "kwriteconfig6 must notify, or the profile only applies "
                       "at the next login and every file-level gate stays green")
+
+    def test_a_written_key_sends_its_notification_through_a_flushing_sender(self) -> None:
+        """kwriteconfig6 --notify can exit before its signal leaves.
+
+        Under CPU load 3 of 300 of its ConfigChanged signals never reached a private
+        bus, while busctl delivered 300 of 300 of the byte-identical a{saay} signal
+        (kf6-kconfig 6.32, 2026-11-30). A successful write sends it again; a failed
+        write sends nothing; a failed send never turns a written key into a skipped
+        one; and a fake root (every test here) never reaches a real bus.
+        """
+        calls = []
+
+        def answer(code=0, raises=None):
+            def run(argv, **_kwargs):
+                calls.append(list(argv))
+                if raises and argv[0] == "busctl":
+                    raise raises
+                return subprocess.CompletedProcess(argv, code if argv[0] == "kwriteconfig6" else 0)
+            return run
+
+        key = b"AnimationDurationFactor"
+        emit = ["busctl", "--user", "emit", "/kdeglobals", "org.kde.kconfig.notify",
+                "ConfigChanged", "a{saay}", "1", "KDE", "1", str(len(key)),
+                *(str(byte) for byte in key)]
+        write = ["kwriteconfig6", "--notify", "--file", "kdeglobals", "--group", "KDE",
+                 "--key", "AnimationDurationFactor", "0.5"]
+        session = {k: v for k, v in os.environ.items() if k != "MOOS_TIER_ROOT"}
+        cases = (("session", session, answer(), True, [write, emit]),
+                 ("failed write", session, answer(code=1), False, [write]),
+                 ("no session bus", session, answer(raises=OSError("no bus")), True, [write, emit]),
+                 ("fake root", {**session, "MOOS_TIER_ROOT": "/nonexistent"}, answer(), True, [write]))
+        for label, environ, runner, result, expected in cases:
+            with self.subTest(label), mock.patch.dict(os.environ, environ, clear=True), \
+                    mock.patch.object(self.module.subprocess, "run", runner):
+                calls.clear()
+                self.assertIs(self.module._kwriteconfig("kdeglobals", "KDE",
+                                                        "AnimationDurationFactor", "0.5"), result)
+                self.assertEqual(calls, expected)
 
     def test_essential_keeps_the_cheap_motion_and_still_refuses_blur(self) -> None:
         """"Essential" must mean "nothing per-frame", not "nothing at all".

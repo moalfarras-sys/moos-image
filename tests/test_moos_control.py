@@ -97,12 +97,25 @@ esac
   *NightColor*Active*) for last in "$@"; do :; done; printf '%s\\n' "$last" > "$STUB_ROOT/nightlight-file"
                        case "$*" in *--notify*) if [ "${STUB_KWIN_IGNORES:-0}" != 1 ]; then
                          if [ "$last" = true ]; then echo 1; else echo 0; fi > "$STUB_ROOT/nightlight"; fi;; esac;;
+  *) file=; group=; key=; prev=; last=
+     for arg in "$@"; do
+       case "$prev" in --file) file="$arg";; --group) group="$arg";; --key) key="$arg";; esac
+       prev="$arg"; last="$arg"
+     done
+     if [ -n "$key" ]; then printf '%s\\n' "$last" > "$STUB_ROOT/kcfg-$file-$group-$key"; fi;;
 esac
 ''',
     "kreadconfig6": '''case "$*" in
   *NightColor*Active*) value=false; read -r value < "$STUB_ROOT/nightlight-file" 2>/dev/null; echo "$value";;
   *AutomaticLookAndFeel*) echo false;;
   *LookAndFeelPackage*) echo org.moos.ui2.nova.light;;
+  *) file=; group=; key=; prev=
+     for arg in "$@"; do
+       case "$prev" in --file) file="$arg";; --group) group="$arg";; --key) key="$arg";; esac
+       prev="$arg"
+     done
+     if [ -f "$STUB_ROOT/kcfg-$file-$group-$key" ]; then
+       read -r value < "$STUB_ROOT/kcfg-$file-$group-$key"; printf '%s\\n' "$value"; fi;;
 esac
 ''',
     "nmcli": 'case "$*" in "radio wifi") echo enabled;; esac\n',
@@ -617,6 +630,39 @@ class MoosControlTests(unittest.TestCase):
                 acting = [call for call in acting if "GetAll" not in call]
                 self.assertEqual(acting, calls)
                 self.assertEqual((root / "nightlight").read_text().strip(), "0" if mode == "off" else "1")
+
+    def test_desktop_settings_send_their_kconfig_notification_through_a_flushing_sender(self):
+        # kwriteconfig6 --notify sends KConfig's signal and exits without flushing its D-Bus
+        # connection: under CPU load 3 of 300 never reached a private bus, busctl delivered
+        # 300 of 300 of the identical signal (kf6-kconfig 6.32, 2026-11-30). After the
+        # readback each setting sends that native notification again; nothing else changes.
+        def emit(file, group, key):
+            data = key.encode()
+            return ["busctl", "--user", "emit", "/" + file, "org.kde.kconfig.notify",
+                    "ConfigChanged", "a{saay}", "1", group, "1", str(len(data)),
+                    *(str(byte) for byte in data)]
+        def setting(file, group, key, value, kind=None):
+            return [["kwriteconfig6", "--notify", "--file", file, "--group", group, "--key", key,
+                     *(["--type", kind] if kind else []), value],
+                    ["kreadconfig6", "--file", file, "--group", group, "--key", key],
+                    emit(file, group, key)]
+        reconfigure = ["busctl", "--user", "--expect-reply=no", "call", "org.kde.KWin",
+                       "/KWin", "org.kde.KWin", "reconfigure"]
+        configure = ["busctl", "--user", "--expect-reply=no", "call", "org.kde.screensaver",
+                     "/ScreenSaver", "org.kde.screensaver", "configure"]
+        expected = {
+            ("animations", "off"): [*setting("kdeglobals", "KDE", "AnimationDurationFactor", "0"),
+                                    reconfigure],
+            ("click", "single"): setting("kdeglobals", "KDE", "SingleClick", "true", "bool"),
+            ("screen-lock", "5"): [*setting("kscreenlockerrc", "Daemon", "Autolock", "true", "bool"),
+                                   *setting("kscreenlockerrc", "Daemon", "Timeout", "5"), configure],
+        }
+        for args, calls in expected.items():
+            with self.subTest(args=args):
+                self.machine.log.write_text("")
+                result = self.control(*args)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual([call for call in self.machine.calls() if call[0] != "logger"], calls)
 
     def test_night_light_refuses_success_when_kwin_does_not_apply(self):
         (self.machine.root / "nightlight").write_text("0\n")
