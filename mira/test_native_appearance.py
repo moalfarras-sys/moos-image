@@ -146,9 +146,14 @@ QtObject {
             end=time.monotonic()+seconds
             while time.monotonic()<end:
                 QCoreApplication.processEvents();time.sleep(.005)
-        def wait_for(predicate, label):
-            end=time.monotonic()+4
+        def wait_until(predicate, seconds=4):
+            # Bounded like QTRY_COMPARE; the original assertion still follows each wait. A
+            # loaded builder missed fixed 0.15-0.3 s samples of the asynchronous marker scan,
+            # the font refresh and the ambient clock (2026-11-30, 24 busy loops on 16 CPUs).
+            end=time.monotonic()+seconds
             while not predicate() and time.monotonic()<end:settle(.03)
+        def wait_for(predicate, label):
+            wait_until(predicate)
             assert predicate(), label
         def write_motion(factor, publish=True):
             # kwriteconfig6 sends KConfig's own ConfigChanged signal and exits without flushing
@@ -172,6 +177,7 @@ QtObject {
         assert obj.property('bg') == app.palette().window().color(), 'Mira ignores the native palette'
         assert obj.property('ink') == app.palette().windowText().color()
         assert obj.property('face').name() == '#ff6fb5', 'Mira expression changed'
+        wait_until(lambda:abs(obj.property('glass').alphaF()-.82)<.002)
         assert abs(obj.property('glass').alphaF()-.82)<.002
         marker=Path(os.environ['XDG_RUNTIME_DIR'])/'moos-material/state-1-on-clear'
         marker.rename(marker.with_name('state-2-on-solid'))
@@ -198,10 +204,12 @@ QtObject {
             QDBusConnection.sessionBus().send(signal)
             settle(.3)
         else: QGuiApplication.setFont(font);settle()
+        wait_until(lambda:QFontInfo(app.font()).family()==personal and obj.property('family')==personal)
         assert QFontInfo(app.font()).family()==personal, 'personal font control unavailable'
         assert obj.property('family')==personal, 'personal font ignored: '+str((obj.property('family'),personal,app.font().family(),win.property('font').family()))
         app.setPalette(original);settle()
         initial=win.property('clock');settle(.15)
+        wait_until(lambda:win.property('clock')>initial)
         assert win.property('clock')>initial, 'ambient control was never running'
         if native and os.environ.get('MIRA_PROBE_UNPUBLISHED')=='1':
             # A file write that nobody announces is not publication: Mira must keep its speed.
@@ -220,7 +228,8 @@ QtObject {
         if native:
             write_motion('1')
             wait_for(lambda:obj.property('duration')==200,'native global-on did not publish')
-            settle(.15);assert win.property('clock')>stopped, 'clock did not resume'
+            settle(.15);wait_until(lambda:win.property('clock')>stopped)
+            assert win.property('clock')>stopped, 'clock did not resume'
             write_motion('0')
             wait_for(lambda:obj.property('duration')==1,'native global-off did not return')
         # Exercise every changed page at the physical constrained window and
