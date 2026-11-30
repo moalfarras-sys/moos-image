@@ -16,6 +16,7 @@ PlasmaCore.Dialog {
 
     required property Item brain
     property var window: null
+    property var output: null
     property rect area: Qt.rect(0, 0, 1, 1)
     property var layouts: []
     property int hotLayout: -1
@@ -29,9 +30,19 @@ PlasmaCore.Dialog {
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput
     visible: false
 
-    function prepare(target, workArea) {
+    function prepare(target, screen) {
         window = target
-        area = workArea
+        retarget(screen)
+    }
+    // The strip belongs to the screen under the cursor: a window carried to another monitor
+    // finds that monitor's layouts at its top, and is arranged there.
+    function retarget(screen) {
+        if (armed) {
+            visible = false
+            Workspace.hideOutline()
+        }
+        output = screen
+        area = brain.areaOn(screen)
         layouts = L.catalogue(area.width, area.height)
         hotLayout = -1
         hotZone = -1
@@ -41,6 +52,9 @@ PlasmaCore.Dialog {
     function track(point) {
         if (!window)
             return
+        const under = typeof Workspace.screenAt === "function" ? Workspace.screenAt(point) : null
+        if (under && under !== output)
+            retarget(under)
         const reveal = point.y < area.y + Math.max(140, area.height * 0.16)
             && point.x > area.x + area.width * 0.12 && point.x < area.x + area.width * 0.88
             && point.y > area.y + 2
@@ -100,10 +114,12 @@ PlasmaCore.Dialog {
         console.info("NASAQ_MARKERS_STRIP " + JSON.stringify({ glyphs: glyphs }))
     }
     function release() {
-        const hit = armed && hotLayout >= 0 && hotZone >= 0 ? { layout: layouts[hotLayout].id, zone: hotZone } : null
+        const hit = armed && hotLayout >= 0 && hotZone >= 0
+            ? { layout: layouts[hotLayout].id, zone: hotZone, output: output } : null
         visible = false
         armed = false
         window = null
+        output = null
         hotLayout = -1
         hotZone = -1
         Workspace.hideOutline()

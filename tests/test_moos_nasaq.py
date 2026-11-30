@@ -238,6 +238,20 @@ def check_qml() -> None:
         fail("a newly opened window must offer through offerOnce() and respect the restore settle time")
     if "readonly property int offerQuietMs: 15 * 60 * 1000" not in main:
         fail("offers must stay quiet for a quarter hour per group")
+    # Code review, 2026-11-30 (scripts/review/nasaq-native.py proves each natively):
+    # another window of a program already open never re-applies a group, an automatic
+    # restore is not a use, a window closed mid-Snap-Assist is not remembered, and the
+    # drag strip follows the screen under the cursor.
+    if "windowsOn(window.output, true).some(w => w !== window && appOf(w) === app)" not in arrive:
+        fail("only the window that brings a program to the screen may complete a group")
+    if "if (!automatic)\n            remember(group.layout, group.apps)" not in restore:
+        fail("an automatic restore must not count as a use of its group")
+    removed = main[main.find("function onWindowRemoved("):main.find("// ── Dragging")]
+    if "nasaq.dismissSession()" not in removed or "finishSession" in removed:
+        fail("a placed window closed during Snap Assist must end it without remembering")
+    strip = files.get("DragStrip.qml", "")
+    if "Workspace.screenAt(point)" not in strip or "retarget(under)" not in strip or "output: output" not in strip:
+        fail("the drag strip must follow the screen under the cursor and arrange there")
     build = main[main.find("function buildTiles("):main.find("function place(")]
     if build.find("releaseTiled(root)") < 0 or build.find("releaseTiled(root)") > build.find(".remove()"):
         fail("a new layout must release the old layout's windows before removing its tiles")
@@ -262,13 +276,28 @@ def check_opener() -> None:
         apps = home / "share/applications"
         apps.mkdir(parents=True)
         (apps / "org.example.hidden.desktop").write_text("[Desktop Entry]\nType=Application\nName=H\nNoDisplay=true\n")
+        # Code review, 2026-11-30: only [Desktop Entry] decides, and TryExec is honoured.
+        (apps / "org.example.actions.desktop").write_text(
+            "[Desktop Entry]\nType=Application\nName=A\nExec=a\nActions=private;\n\n"
+            "[Desktop Action private]\nName=Private\nExec=a --private\nNoDisplay=true\n")
+        (apps / "org.example.gone.desktop").write_text(
+            "[Desktop Entry]\nType=Application\nName=G\nTryExec=/nonexistent/moos-test-binary\nExec=g\n")
+        (apps / "org.example.present.desktop").write_text(
+            "[Desktop Entry]\nType=Application\nName=P\nTryExec=sh\nExec=p\n")
         env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "XDG_DATA_HOME": str(home / "share"),
                "XDG_DATA_DIRS": str(home / "none")}
-        for argument, expected in (("../../etc/passwd", 2), ("a b", 2), ("", 2),
-                                   ("org.example.absent", 3), ("org.example.hidden", 4)):
-            result = subprocess.run([str(OPENER), argument], env=env, capture_output=True, text=True, timeout=10)
+        # --check validates without starting anything: no test ever launches a real program.
+        for arguments, expected in ((["../../etc/passwd"], 2), (["a b"], 2), ([""], 2),
+                                    (["org.example.absent"], 3), (["org.example.hidden"], 4),
+                                    (["--check", "org.example.hidden"], 4),
+                                    (["--check", "org.example.gone"], 5),
+                                    (["--check", "org.example.actions"], 0),
+                                    (["--check", "org.example.present"], 0)):
+            result = subprocess.run([str(OPENER), *arguments], env=env, capture_output=True, text=True, timeout=10)
             if result.returncode != expected:
-                fail(f"moos-nasaq-open {argument!r} returned {result.returncode}, expected {expected}")
+                fail(f"moos-nasaq-open {arguments!r} returned {result.returncode}, expected {expected}")
+            if expected == 0 and result.stdout.strip() != str(apps / (arguments[-1] + ".desktop")):
+                fail(f"moos-nasaq-open --check named {result.stdout.strip()!r}")
 
 
 def check_glide() -> None:
@@ -284,6 +313,15 @@ def check_glide() -> None:
     for needed in ("!window.move", "!window.resize", "!window.fullScreen", "windowMaximizedStateAboutToChange"):
         if needed not in body:
             fail(f"Glide must leave {needed} changes alone")
+    # Code review, 2026-11-30 (scripts/review/glide-native.py proves each natively): only an
+    # arrangement travels, never a screen change, an in-place or anchored resize.
+    for rule in ('"screens-changing"', '"resize-in-place"', '"anchored-resize"', '"virtualScreenGeometryChanged"'):
+        if rule not in body:
+            fail(f"Glide lost its {rule} rule")
+    schema = (GLIDE / "contents/config/main.xml").read_text(encoding="utf-8") \
+        if (GLIDE / "contents/config/main.xml").is_file() else ""
+    if not re.search(r'<entry name="ReviewMarkers" type="Bool">\s*<default>false</default>', schema):
+        fail("Glide's review markers must be declared in its config schema and stay off by default")
     if "Effect.Size" in body:
         fail("Glide must never scale a client back to its old size (Effect.Size stretches the new buffer)")
     if shutil.which("node"):

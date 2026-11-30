@@ -26,7 +26,16 @@ markers that the private configuration switches on:
   9. four windows fill "Quarters", then "Main and two" keeps the main window and the two
      chosen ones while the unchosen fourth is released, never left stacked in a section;
   7. a negative control: the same source with RememberGroups forced off records
-     nothing and does not restore.
+     nothing and does not restore;
+ 10. a second window of a program already in the restored group, opened after the
+     restore settled, rearranges nothing, and the automatic restore is not a use;
+ 11. closing a placed window while Snap Assist still offers a section leaves no
+     memory of the unfinished arrangement;
+ 12. on two monitors, a window carried to the top of the second one gets that
+     monitor's strip and is tiled there; the same drag with the old strip (fixed to
+     the first monitor) never shows one.
+
+NASAQ_PACKAGE=<dir> runs the same proof against another package (an old-source control).
 
 Software compositor evidence only: no physical display, touch or owner session.
 
@@ -35,23 +44,28 @@ Software compositor evidence only: no physical display, touch or owner session.
 import json
 import os
 import pathlib
+import resource
 import subprocess
 import sys
 import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-PACKAGE = ROOT / "system_files/usr/share/kwin/scripts/moos-nasaq"
+PACKAGE = pathlib.Path(os.environ.get("NASAQ_PACKAGE") or ROOT / "system_files/usr/share/kwin/scripts/moos-nasaq")
 QML_SOURCE = ROOT / "system_files/usr/lib64/qt6/qml"
 QDBUS = "/usr/lib64/qt6/bin/qdbus"
 
+# A crash in a private compositor or client must not reach the owner's crash reporter:
+# a one-byte core limit makes the kernel abort a piped core (AGENTS.md).
+resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
 r = pathlib.Path(tempfile.mkdtemp(prefix="moos-nasaq-native-"))
 print(r, flush=True)
 for d in ("home", "runtime", "config", "cache", "data"):
     (r / d).mkdir(mode=0o700)
 # The signed host may install enabled copies; only the named source runs here.
 (r / "config/kwinrc").write_text("[Plugins]\nmoos-arrangeEnabled=false\nmoos-nasaqEnabled=false\nmoos-glideEnabled=false\n"
-                                "\n[Script-nasaq_on]\nReviewMarkers=true\n\n[Script-nasaq_off]\nReviewMarkers=true\n")
+                                "\n[Script-nasaq_on]\nReviewMarkers=true\n\n[Script-nasaq_off]\nReviewMarkers=true\n"
+                                "\n[Script-nasaq_two]\nReviewMarkers=true\n\n[Script-nasaq_two_old]\nReviewMarkers=true\n")
 (r / "bus.conf").write_text(
     "<busconfig><type>session</type><listen>unix:path=" + str(r / "bus") + "</listen><auth>EXTERNAL</auth>"
     '<policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/>'
@@ -71,7 +85,14 @@ def qdbus(*args):
     return subprocess.run([QDBUS, *args], env=env, text=True, capture_output=True, timeout=8)
 
 
+SCRIPTS_LOADED = [0]
+
+
 def script(name, source):
+    # KWin refuses a second script with a loaded name and returns no error, so a repeated
+    # helper (activating the same window twice) would silently do nothing: number them all.
+    SCRIPTS_LOADED[0] += 1
+    name = f"{name}_{SCRIPTS_LOADED[0]}"
     path = r / (name + ".js")
     path.write_text(source)
     out = qdbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.loadScript", str(path), name)
@@ -289,10 +310,20 @@ def main(variant):
         script("float_" + tag, "for (const w of workspace.windowList()) if (w.caption === "
                + json.dumps(f"NASAQ_{tag}_alpha") + ") { if (w.tile) w.tile.unmanage(w); w.frameGeometry = {x: 300, y: 200, width: 420, height: 300}; }")
         time.sleep(0.6)
-        window(f"NASAQ_{tag}_{partner}", "org.moos.test." + partner)
+        opened[partner] = window(f"NASAQ_{tag}_{partner}", "org.moos.test." + partner)
         time.sleep(1.4)
         result["restored"] = read(f"RESTORED_{tag}")
         result["restoredPicture"] = capture(f"{variant}-4-restored.png")
+        result["memoryAfterRestore"] = memory()
+        # A second window of a program already in the restored group, after the restore
+        # settled (5 s): the screen stays as it is.
+        time.sleep(5.5)
+        second = window(f"NASAQ_{tag}_alpha2", "org.moos.test.alpha")
+        time.sleep(1.4)
+        result["afterSecondWindow"] = read(f"SECOND_{tag}")
+        second.terminate()
+        second.wait(timeout=5)
+        time.sleep(0.8)
 
         # Thirds: Right ×2 walks halves' second section then wide-left's first; walk on
         # to "thirds" (layout 3), its first section, and fill the rest through Snap Assist.
@@ -325,7 +356,7 @@ def main(variant):
         time.sleep(0.6)
 
         # Quarters with a fourth window, then a different layout over them.
-        window(f"NASAQ_{tag}_delta", "org.moos.test.delta")
+        opened["delta"] = window(f"NASAQ_{tag}_delta", "org.moos.test.delta")
         park()
         activate(f"NASAQ_{tag}_alpha")
         invoke("Nasaq: Choose layout")
@@ -352,6 +383,27 @@ def main(variant):
             time.sleep(1.0)
         result["mainLeft"] = read(f"MAINLEFT_{tag}")
         result["mainLeftPicture"] = capture(f"{variant}-10-main-left.png")
+
+        # "Two and main" for gamma, one section filled through Snap Assist, then that window
+        # closes while Snap Assist offers the last section.
+        park()
+        activate(f"NASAQ_{tag}_gamma")
+        invoke("Nasaq: Choose layout")
+        time.sleep(1.0)
+        found, picker_seen = markers("PICKER", picker_seen)
+        tile = next(t for t in found["tiles"] if t["layout"] == "main-right")
+        click(tile["x"] + tile["w"] * 0.8, tile["y"] + tile["h"] * 0.5)
+        time.sleep(1.2)
+        offers, assist_seen = pick_offer(assist_seen)
+        time.sleep(1.0)
+        _waiting, assist_seen = markers("ASSIST", assist_seen)
+        closed = min(offers["offers"], key=lambda o: o["index"])["app"].rsplit(".", 1)[1]
+        result["closedDuringAssist"] = closed
+        opened[closed].terminate()
+        opened[closed].wait(timeout=5)
+        time.sleep(1.2)
+        result["memoryAfterClose"] = memory()
+        result["closePicture"] = capture(f"{variant}-11-closed-during-assist.png")
     finally:
         eis.close()
         qdbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", "nasaq_" + variant)
@@ -362,24 +414,152 @@ def main(variant):
     return result
 
 
+def two_screens(variant, package):
+    """A window carried to the top of the second monitor, dropped on its strip."""
+    import gi
+    gi.require_version("Gio", "2.0")
+    from gi.repository import Gio, GLib
+    sys.path.insert(0, str(ROOT / "moremote/agent-linux"))
+    from mo_remote_eis import EisInput, ABSOLUTE
+
+    out = qdbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.loadDeclarativeScript",
+                str(package / "contents/ui/main.qml"), "nasaq_" + variant)
+    if out.returncode:
+        raise RuntimeError(out.stderr)
+    qdbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.start")
+    time.sleep(1.2)
+    bus = Gio.DBusConnection.new_for_address_sync(
+        "unix:path=" + str(r / "bus"),
+        Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+    eis = EisInput(bus, Gio, GLib)
+    deadline = time.monotonic() + 8
+    while not eis.ready and time.monotonic() < deadline:
+        eis.dispatch()
+        time.sleep(0.05)
+    if not eis.ready:
+        raise RuntimeError("the private EIS devices never resumed")
+
+    def move(gx, gy):
+        # The helper's absolute() addresses the first output only; pick the region holding
+        # this global point instead (the shipped Remote module is left as it is).
+        with eis.lock:
+            device = eis.device(ABSOLUTE)
+            index = 0
+            while True:
+                region = eis.lib.ei_device_get_region(device, index)
+                if not region:
+                    raise RuntimeError(f"no input region holds {gx},{gy}")
+                left, top = eis.lib.ei_region_get_x(region), eis.lib.ei_region_get_y(region)
+                width, height = eis.lib.ei_region_get_width(region), eis.lib.ei_region_get_height(region)
+                if left <= gx < left + width and top <= gy < top + height:
+                    eis.lib.ei_device_pointer_motion_absolute(device, float(gx), float(gy))
+                    eis.frame(device)
+                    return
+                index += 1
+
+    def strip_lines():
+        return [ln for ln in (r / "kwin.log").read_text(errors="replace").splitlines()
+                if "NASAQ_MARKERS_STRIP " in ln]
+
+    def strip_markers(after):
+        # Only a strip shown during this drag counts, never an earlier variant's line.
+        for _ in range(15):
+            lines = strip_lines()
+            if len(lines) > after:
+                return json.loads(lines[-1].split("NASAQ_MARKERS_STRIP ", 1)[1])
+            time.sleep(0.2)
+        return None
+
+    tag = variant.upper()
+    result = {"variant": variant}
+    proc = None
+    try:
+        script("screens_" + variant, 'console.info("NASAQ_SCREENS_' + tag + ' " + JSON.stringify('
+               "workspace.screens.map(s => { const g = s.geometry; return [g.x, g.y, g.width, g.height]; })));")
+        line = next(ln for ln in reversed((r / "kwin.log").read_text(errors="replace").splitlines())
+                    if "NASAQ_SCREENS_" + tag + " " in ln)
+        screens = sorted(json.loads(line.split("NASAQ_SCREENS_" + tag + " ", 1)[1]))
+        result["screens"] = screens
+        if len(screens) != 2:
+            raise RuntimeError("the private compositor did not make two outputs: " + json.dumps(screens))
+        first, second = screens
+        title = f"NASAQ_{tag}_carried"
+        proc = window(title, "org.moos.test.carried")
+        script("place_" + variant, "for (const w of workspace.windowList()) if (w.caption === " + json.dumps(title)
+               + ") w.frameGeometry = {x: " + str(first[0] + 300) + ", y: 420, width: 380, height: 300};")
+        time.sleep(0.6)
+        frame = read("CARRY_FROM_" + tag)[title]["g"]
+        shown_before = len(strip_lines())
+        grab = (frame[0] + frame[2] / 2, frame[1] + 14)
+        move(*grab)
+        time.sleep(0.2)
+        eis.send("NotifyPointerButton", (272, 1), None)
+        time.sleep(0.15)
+        target = (second[0] + second[2] / 2, second[1] + 120)
+        for step in range(1, 25):
+            move(grab[0] + (target[0] - grab[0]) * step / 24, grab[1] + (target[1] - grab[1]) * step / 24)
+            time.sleep(0.05)
+        found = strip_markers(shown_before)
+        result["strip"] = found
+        if found:
+            glyph = next(g for g in found["glyphs"] if g["layout"] == "halves")
+            point = (glyph["x"] + glyph["w"] * 0.75, glyph["y"] + glyph["h"] / 2)
+            for step in range(1, 7):
+                move(target[0] + (point[0] - target[0]) * step / 6, target[1] + (point[1] - target[1]) * step / 6)
+                time.sleep(0.05)
+            time.sleep(0.4)
+            result["stripPicture"] = capture(f"{variant}-12-second-monitor-strip.png")
+        eis.send("NotifyPointerButton", (272, 0), None)
+        time.sleep(1.2)
+        result["after"] = read("CARRY_AFTER_" + tag)[title]
+    finally:
+        eis.close()
+        qdbus("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", "nasaq_" + variant)
+        if proc and proc.poll() is None:
+            proc.terminate()
+        time.sleep(0.8)
+    return result
+
+
+def start_kwin(outputs):
+    command = ["kwin_wayland", "--virtual", "--width", "1280", "--height", "800",
+               "--socket", env["WAYLAND_DISPLAY"], "--no-lockscreen", "--no-kactivities"]
+    if outputs > 1:
+        command[4:4] = ["--output-count", str(outputs)]
+    process = subprocess.Popen(command, env=env, stdout=(r / "kwin.log").open("w"), stderr=subprocess.STDOUT)
+    procs.append(process)
+    for _ in range(100):
+        if (r / "runtime" / env["WAYLAND_DISPLAY"]).is_socket():
+            break
+        if process.poll() is not None:
+            raise RuntimeError("KWin exited " + str(process.returncode))
+        time.sleep(0.1)
+    else:
+        raise RuntimeError("no private Wayland socket")
+    time.sleep(0.8)
+    return process
+
+
+def stop_kwin(process, keep_log):
+    process.terminate()
+    try:
+        process.wait(timeout=8)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+    (r / "kwin.log").rename(r / keep_log)
+    for _ in range(50):
+        if not (r / "runtime" / env["WAYLAND_DISPLAY"]).exists():
+            break
+        time.sleep(0.1)
+
+
 try:
     bus = subprocess.Popen(["dbus-daemon", "--nofork", "--config-file=" + str(r / "bus.conf")], env=env,
                            stdout=(r / "bus.log").open("w"), stderr=subprocess.STDOUT)
     procs.append(bus)
     time.sleep(0.3)
-    kwin = subprocess.Popen(["kwin_wayland", "--virtual", "--width", "1280", "--height", "800",
-                             "--socket", env["WAYLAND_DISPLAY"], "--no-lockscreen", "--no-kactivities"],
-                            env=env, stdout=(r / "kwin.log").open("w"), stderr=subprocess.STDOUT)
-    procs.append(kwin)
-    for _ in range(100):
-        if (r / "runtime" / env["WAYLAND_DISPLAY"]).is_socket():
-            break
-        if kwin.poll() is not None:
-            raise RuntimeError("KWin exited " + str(kwin.returncode))
-        time.sleep(0.1)
-    else:
-        raise RuntimeError("no private Wayland socket")
-    time.sleep(0.8)
+    kwin = start_kwin(1)
 
     on = main("on")
     errors = [ln for ln in (r / "kwin.log").read_text(errors="replace").splitlines()
@@ -417,12 +597,50 @@ try:
     assert near(main_left["NASAQ_ON_beta"]["g"], [8, 8, 756, 784]), main_left
     assert all(near(g[2:], [500, 388]) for g in tiled if g[0] > 700), main_left
     assert len({g for g in tiled}) == 3, "two windows share one section"
+    # The 2026-11-30 review findings are collected, so one old-source run shows each of them.
+    problems = []
+    second = on["afterSecondWindow"]
+    if not (second["NASAQ_ON_alpha"]["tiled"] and near(second["NASAQ_ON_alpha"]["g"], [8, 8, 628, 784])
+            and not second["NASAQ_ON_alpha2"]["tiled"]):
+        problems.append("a second window of a grouped program rearranged the screen: " + json.dumps(second))
+    if [g.get("uses") for g in on["memoryAfterRestore"]] != [1]:
+        problems.append("an automatic restore counted as a use: " + json.dumps(on["memoryAfterRestore"]))
+    if any(g["layout"] == "main-right" for g in on["memoryAfterClose"]):
+        problems.append("a window closed during Snap Assist was remembered: " + json.dumps(on["memoryAfterClose"]))
     off = main("off")
     assert off["memoryAfterHalves"] == [] and off["memoryFinal"] == [], off["memoryFinal"]
     assert not near(off["restored"]["NASAQ_OFF_alpha"]["g"], [8, 8, 628, 784]), off["restored"]
     assert on["thirds"] and off["halvesGeometry"]["NASAQ_OFF_alpha"]["tiled"], off["halvesGeometry"]
 
-    receipt = {"result": "PASS", "on": on, "off": off, "scriptErrors": errors,
+    # Two monitors: a fresh private compositor with two outputs, the fixed strip and a copy
+    # whose strip stays on the first monitor (the code before the 2026-11-30 review).
+    stop_kwin(kwin, "kwin-one-output.log")
+    kwin = start_kwin(2)
+    fixed_two = two_screens("two", PACKAGE)
+    old_two_package = r / "two-old-package"
+    subprocess.run(["cp", "-a", str(PACKAGE), str(old_two_package)], check=True)
+    strip_qml = old_two_package / "contents/ui/DragStrip.qml"
+    text = strip_qml.read_text()
+    pinned = text.replace("        if (under && under !== output)\n            retarget(under)\n", "")
+    if pinned == text and "retarget(" in text:
+        raise RuntimeError("cannot construct the first-monitor-only strip")
+    strip_qml.write_text(pinned)
+    old_two = two_screens("two_old", old_two_package)
+    errors += [ln for ln in (r / "kwin.log").read_text(errors="replace").splitlines()
+               if ("moos-nasaq" in ln and ("warn" in ln.lower() or "error" in ln.lower()))
+               or (".qml:" in ln and ("Error" in ln or "TypeError" in ln or "ReferenceError" in ln))]
+    right = fixed_two["screens"][1]
+    if not (fixed_two["strip"] and all(g["x"] >= right[0] for g in fixed_two["strip"]["glyphs"])
+            and fixed_two["after"]["tiled"]
+            and near(fixed_two["after"]["g"], [right[0] + 644, right[1] + 8, 628, 784])):
+        problems.append("the second monitor got no strip or no tile: " + json.dumps(fixed_two))
+    assert old_two["strip"] is None and not old_two["after"]["tiled"], old_two
+    if problems:
+        print("NASAQ FAILED\n" + "\n".join(problems), flush=True)
+        raise SystemExit(1)
+
+    receipt = {"result": "PASS", "on": on, "off": off, "twoMonitors": fixed_two,
+               "twoMonitorsOldStrip": old_two, "scriptErrors": errors,
                "scope": "private virtual KWin 6.8, native Wayland clients, private EIS keyboard; "
                         "no physical display, touch or owner session"}
     (r / "result.json").write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + "\n")

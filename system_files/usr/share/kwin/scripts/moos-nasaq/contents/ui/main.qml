@@ -87,9 +87,10 @@ Item {
             && onDesktop(window, Workspace.currentDesktop)
     }
     function appOf(window) { return L.appKey(window.desktopFileName, window.resourceClass) }
-    function areaOf(window) {
-        return Workspace.clientArea(Workspace.MaximizeArea, window.output, Workspace.currentDesktop)
+    function areaOn(output) {
+        return Workspace.clientArea(Workspace.MaximizeArea, output, Workspace.currentDesktop)
     }
+    function areaOf(window) { return areaOn(window.output) }
     // Top-most first, as "the windows in front of you".
     function windowsOn(output, includeMinimized) {
         const out = []
@@ -203,13 +204,15 @@ Item {
     // ── One arrangement, chosen by the person ─────────────────────────────────
     property var session: null
 
-    function startSession(window, layoutId, zone) {
+    // `output` is the screen the person chose (the drag strip's); otherwise the window's own.
+    function startSession(window, layoutId, zone, output) {
         const layout = L.byId(layoutId)
         if (!eligible(window) || !layout) {
             console.info("moos-nasaq: not arranging " + (window ? appOf(window) : "nothing") + " into " + layoutId)
             return
         }
-        const zones = buildTiles(window.output, layout)
+        const screen = output || window.output
+        const zones = buildTiles(screen, layout)
         if (!zones || zone < 0 || zone >= zones.length) {
             console.info("moos-nasaq: no section " + zone + " in " + layoutId)
             return
@@ -219,7 +222,7 @@ Item {
             return
         }
         Workspace.activeWindow = window
-        session = { output: window.output, layout: layout, zones: zones,
+        session = { output: screen, layout: layout, zones: zones,
                     placed: [{ zone: zone, window: window }], skipped: [] }
         continueAssist()
     }
@@ -288,6 +291,12 @@ Item {
         }
         assist.dismiss()
     }
+    // A placed window closed while the person was still choosing: the arrangement was never
+    // finished, so nothing of it is remembered (finishSession() would save the closed one too).
+    function dismissSession() {
+        session = null
+        assist.dismiss()
+    }
     Timer { id: reservationTimer; interval: 45000; onTriggered: nasaq.reservation = null }
 
     // ── Groups: remembered and pinned ─────────────────────────────────────────
@@ -300,7 +309,10 @@ Item {
     readonly property int settleMs: 5000
     readonly property int offerQuietMs: 15 * 60 * 1000
 
-    function restoreGroup(group, output) {
+    // `automatic`: the memory applying itself as a program opens. Only a restore the person
+    // asked for (shortcut, picker, suggestion) is a use of the group; an automatic one must
+    // not make its own group stronger every time it runs.
+    function restoreGroup(group, output, automatic) {
         const layout = group ? L.byId(group.layout) : null
         const screen = output || Workspace.activeScreen
         if (!layout || !screen)
@@ -325,7 +337,8 @@ Item {
         }
         if (missing)
             pendingTimer.restart()
-        remember(group.layout, group.apps)
+        if (!automatic)
+            remember(group.layout, group.apps)
         if (used.length)
             Workspace.activeWindow = used[0]
     }
@@ -410,6 +423,11 @@ Item {
         }
         if (session || !app || !setting("SmartSuggestions", true))
             return
+        // Only the window that brings a program to this screen can complete a group. Another
+        // window of a program already open here (a new browser or terminal window, minutes
+        // later) changes nothing the memory knows, so it never rearranges the screen.
+        if (windowsOn(window.output, true).some(w => w !== window && appOf(w) === app))
+            return
         const now = Date.now()
         const open = openApps(window.output)
         const complete = L.groupFor(groups, app, open, now, false)
@@ -417,7 +435,7 @@ Item {
             if (now - (restoredAt[complete.key] || 0) < settleMs)
                 return
             if (setting("RestoreAutomatically", true))
-                restoreGroup(complete, window.output)
+                restoreGroup(complete, window.output, true)
             else
                 offerOnce(complete, window, now)
             return
@@ -437,7 +455,7 @@ Item {
         function onWindowAdded(window) { nasaq.windowArrived(window) }
         function onWindowRemoved(window) {
             if (nasaq.session && nasaq.session.placed.some(p => p.window === window))
-                nasaq.finishSession()
+                nasaq.dismissSession()
         }
     }
 
@@ -466,7 +484,7 @@ Item {
         if (!window.move || !eligible(window) || !setting("ShowOnDrag", true) || session)
             return
         dragging = window
-        strip.prepare(window, areaOf(window))
+        strip.prepare(window, window.output)
     }
     function dragFinished(window) {
         if (dragging !== window)
@@ -474,7 +492,7 @@ Item {
         dragging = null
         const hit = strip.release()
         if (hit)
-            Qt.callLater(() => nasaq.startSession(window, hit.layout, hit.zone))
+            Qt.callLater(() => nasaq.startSession(window, hit.layout, hit.zone, hit.output))
     }
     Connections {
         target: Workspace
