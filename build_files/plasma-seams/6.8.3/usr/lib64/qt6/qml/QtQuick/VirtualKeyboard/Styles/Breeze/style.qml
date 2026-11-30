@@ -89,7 +89,8 @@ KeyboardStyle {
     property bool barCompact: false
     readonly property real capsuleHeight: Math.max(52, touchBarHeight)
     readonly property real capsuleLift: Math.max(12, Math.round(capsuleHeight * 0.28))
-    readonly property real capsuleGap: Math.max(8, Math.round(capsuleHeight * 0.18))
+    // The gap below holds the capsule's soft shadow (LiquidGlass reaches 0.69 x lift below).
+    readonly property real capsuleGap: Math.max(10, Math.round(capsuleHeight * 0.2))
     readonly property real capsuleWidth: barCompact ? Math.round(capsuleHeight * 2.4)
         : Math.min(Screen.width - 2 * capsuleLift - 16, Math.max(560, Math.min(880, Math.round(Screen.width * 0.52))))
     readonly property real touchBarBand: barOnly ? capsuleLift + capsuleHeight + capsuleGap

@@ -158,10 +158,12 @@ def desktop_bar_by_owner(config_home: Path) -> bool:
 def overlay_plan(wanted: bool, current: str, state: dict) -> tuple[str | None, dict]:
     """KWin's overlay option: what to write ("true", "" to delete, None to leave) and state.
 
-    Only a value this policy wrote is removed again; a person's own setting is never touched.
+    Written only where the person has no value of their own (an explicit false stays theirs,
+    and then the bar shrinks the window as they chose); only a value this policy wrote is
+    removed again.
     """
     if wanted:
-        if current == "true":
+        if current != "":
             return None, state
         return "true", {**state, "overlay": True}
     if state.get("overlay"):
@@ -198,7 +200,8 @@ class Policy:
             '<method name="SetActiveApp"><arg name="app" type="s" direction="in"/></method>'
             '</interface></node>')
         self.bus.register_object(PRESENCE_PATH, schema.interfaces[0], self.method_call, self.get_property, None)
-        self.name_id = Gio.bus_own_name_on_connection(self.bus, PRESENCE, Gio.BusNameOwnerFlags.NONE, None, None)
+        self.name_id = Gio.bus_own_name_on_connection(self.bus, PRESENCE, Gio.BusNameOwnerFlags.NONE,
+                                                      lambda *_: self.republish_context(), None)
         self.bus.signal_subscribe(KWIN, "org.freedesktop.DBus.Properties", "PropertiesChanged", None,
                                   DEVICE_IFACE, Gio.DBusSignalFlags.NONE, self.device_changed, None)
         for path, iface, member in ((DEVICES_PATH, DEVICES_IFACE, "deviceAdded"),
@@ -212,6 +215,21 @@ class Policy:
                                   "/org/freedesktop/DBus", KWIN, Gio.DBusSignalFlags.NONE,
                                   lambda *args: self.schedule(), None)
         self.schedule()
+
+    def republish_context(self):
+        """A new policy process knows no program yet: reload the context script, which sends
+        the focused one at once (it only sends changes, so it would otherwise wait for the next
+        window activation)."""
+        script = "moos-touchbar-context"
+        try:
+            call = lambda member, args: self.bus.call_sync(
+                KWIN, "/Scripting", "org.kde.kwin.Scripting", member, args, None,
+                self.Gio.DBusCallFlags.NONE, 3000, None)
+            if call("isScriptLoaded", self.GLib.Variant("(s)", (script,))).unpack()[0]:
+                call("unloadScript", self.GLib.Variant("(s)", (script,)))
+                call("start", None)
+        except Exception as error:
+            print(f"moos-keyboard-policy: Touch Bar context not refreshed: {error}", file=sys.stderr, flush=True)
 
     def get_property(self, connection, sender, path, interface, name):
         if name == "ActiveApp":
@@ -236,16 +254,20 @@ class Policy:
             return state
         current = subprocess.run([read, "--file", "kwinrc", "--group", OVERLAY_GROUP, "--key", OVERLAY_KEY],
                                  capture_output=True, text=True, timeout=10).stdout.strip()
-        value, state = overlay_plan(wanted, current, state)
+        value, planned = overlay_plan(wanted, current, state)
         if value is None:
-            return state
+            return planned
         argv = [write, "--file", "kwinrc", "--group", OVERLAY_GROUP, "--key", OVERLAY_KEY]
         argv += ["--type", "bool", "true"] if value else ["--delete"]
         subprocess.run(argv, check=True, timeout=10)
-        self.bus.call_sync(KWIN, "/KWin", "org.kde.KWin", "reconfigure", None, None,
-                           self.Gio.DBusCallFlags.NONE, 5000, None)
+        # The file now says what the record says, whatever KWin answers next.
+        try:
+            self.bus.call_sync(KWIN, "/KWin", "org.kde.KWin", "reconfigure", None, None,
+                               self.Gio.DBusCallFlags.NONE, 5000, None)
+        except Exception as error:
+            print(f"moos-keyboard-policy: KWin did not re-read its options yet: {error}", file=sys.stderr, flush=True)
         print(f"moos-keyboard-policy: overlay on windows {'on' if value else 'restored'}", flush=True)
-        return state
+        return planned
 
     def device_changed(self, connection, sender, path, interface, signal, parameters, data):
         _, changed, invalidated = parameters.unpack()
@@ -326,9 +348,15 @@ class Policy:
                 print(f"moos-keyboard-policy: on-screen keyboard mode {mode}", flush=True)
             if overlay_held:
                 state = {**state, "overlay": True}
-            # The overlay option outlives a lock: unlocking brings the bar straight back.
-            state = self.overlay(bar and keyboard and (effective == ANY or locked), state)
+            # The mode record first: a later overlay failure must never lose which mode this
+            # policy wrote (the restore on unplug depends on it).
             self.write_state(state)
+            try:
+                # The overlay option outlives a lock: unlocking brings the bar straight back.
+                state = self.overlay(bar and keyboard and (effective == ANY or locked), state)
+                self.write_state(state)
+            except Exception as error:
+                print(f"moos-keyboard-policy: overlay: {error}", file=sys.stderr, flush=True)
         except Exception as error:  # KWin away or restarting: its NameOwnerChanged re-arms us
             self.publish_presence(False)
             print(f"moos-keyboard-policy: {error}", file=sys.stderr, flush=True)

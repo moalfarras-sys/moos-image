@@ -32,7 +32,8 @@ Item {
             required property int index
             readonly property real spread: glass.shadowSize * (index + 1) / 4
             x: -spread
-            y: -spread + glass.shadowSize * 0.35
+            // A light drop below the glass, inside the room the style leaves under it.
+            y: -spread + glass.shadowSize * 0.15
             width: glass.width + spread * 2
             height: glass.height + spread * 2
             radius: glass.radius + spread

@@ -3,7 +3,7 @@
   "theme_rev": 203,
   "packages": {
     "/usr/lib64/qt6/qml/org/kde/breeze/components": "c6d372ff339e77d7fb776edefd728a53d799ac34530d2d3b64d75a3ab7f7582b",
-    "/usr/lib64/qt6/qml/org/moos/keyboard": "b17d59202ab97e177c7032ad21061c2341b8d1ab7481167f9ce4bbca27394ebc",
+    "/usr/lib64/qt6/qml/org/moos/keyboard": "35fc680b81d7e70ef77b64a9737ab21f00dafb8d558b3858426155a9d07280cc",
     "/usr/lib64/qt6/qml/org/moos/ui": "f0fc37f0d65d66ec14487bf9bbae6a45cd82e908999e5cca71f1dd83358bd686",
     "/usr/share/aurorae/themes/MoOSUI2": "3ff1976cc653d3592c4acfa11fdc9bff287d9d538aa217523e8bbf917fcbc3e6",
     "/usr/share/aurorae/themes/MoOSUI2Amethyst": "cedd94e345e7fa02d3f1448f7ac02935aead6d87b60a0ff50808c9d9781b19b6",
@@ -46,7 +46,7 @@
     "/usr/share/plasma/desktoptheme/MoOSUI2NovaLight": "8a71d0a559366cfcbba43ff4f1806a5ca866b89f5ba341d13dc0a235cab31d4a",
     "/usr/share/plasma/desktoptheme/MoOSUI2Scholar": "e86d49731d1d87da64dc889aedd43a1d24124ac2968c64b169a81fd1a947dffe",
     "/usr/share/plasma/desktoptheme/MoOSUI2ScholarLight": "8c5540263c683bd8ea7ee7b2ff2b5df2aaabb0cdb11dd09c4020da84538183bd",
-    "/usr/share/plasma/layout-templates/org.kde.plasma.desktop.defaultPanel": "7d670b8cb918ee2370dc1dccd3373161f32257e28bb188b383a6ad159e260cc3",
+    "/usr/share/plasma/layout-templates/org.kde.plasma.desktop.defaultPanel": "0615e28aa95c1f701ca1879f608dab993c1aac53be9db6b9e261f8cc3c332837",
     "/usr/share/plasma/look-and-feel/org.moos.ui2": "22a4a92ea02b746c2b79646424cdbe2547e0b79de808aba36d8446324b513259",
     "/usr/share/plasma/look-and-feel/org.moos.ui2.amethyst": "72ee3834eb5ad9f44662dacf1187c5d8ff1c75f3d9231bf4f827e48a4b885257",
     "/usr/share/plasma/look-and-feel/org.moos.ui2.amethyst.light": "5d754a37c8e13b707c816195712a260653679844ee2d550f78e5bfd4e7ba83b3",
@@ -74,7 +74,7 @@
     "build_files/plasma-seams/6.8": "988151e42d30beebec8b7e4cafa80e2967ee3ee6bf04bc396f93124b2121339a",
     "build_files/plasma-seams/6.8.0": "d53f00960c7545e56eebbccda9a0b51ffbfe0b993e0f419865e66dc8600ada34",
     "build_files/plasma-seams/6.8.1": "55006741f0728cdffe8d5d51af4bf9399d15f503059ab1c044417ec3d4f49990",
-    "build_files/plasma-seams/6.8.3": "ae7f2b6f9c83a5d344765a1225a8d6e5f66bb61bda73828167a80fb4ef8fd9ac",
+    "build_files/plasma-seams/6.8.3": "e3a4786d0837590e13cb219ab981e102fd6e04eb5e6063d0628ad552cf81083c",
     "build_files/plasma_logout/control-center/notification-qml": "fad3f8d676ea6a68b526ddd2b41c4515e953e53b7d2baf7894a772119dc25a79",
     "build_files/plasma_logout/control-center/qml": "66557058ac75a3fd406878f644e96ac8fc2b296a33a6d843f30bb60ce8b9d5b9"
   }

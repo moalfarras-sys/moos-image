@@ -1112,6 +1112,50 @@ cmd_check() {
     return 1
 }
 
+# Pins MoOS once seeded and has since retired from the dock seed (moos-bar.conf
+# defaultLaunchers). The reconcile only ever ADDS, so a retired seed stays on every
+# existing dock unless it is taken off once: moos-apply-theme calls this a single time per
+# account (its marker), so a person who pins one again keeps it. Nothing else is touched.
+#   org.moos.remote.desktop (Mawj): owner, 2026-11-30 — keep the program, not the pin.
+RETIRED_PINS="applications:org.moos.remote.desktop"
+
+cmd_retire_pins() {
+    local out
+    out="$(timeout 12s gdbus call --session -d org.kde.plasmashell -o /PlasmaShell \
+        -m org.kde.PlasmaShell.evaluateScript '
+            var RETIRED = "'"$RETIRED_PINS"'".split(",");
+            var TASKS_APPLET = "'"$TASKS_APPLET"'";
+            var removed = 0, left = 0;
+            var ps = panels();
+            for (var i = 0; i < ps.length; i++) {
+                var ws = ps[i].widgets(TASKS_APPLET);
+                for (var j = 0; j < ws.length; j++) {
+                    ws[j].currentConfigGroup = ["General"];
+                    var cur = String(ws[j].readConfig("launchers", "")).split(",")
+                                  .filter(function (s) { return s.length > 0; });
+                    var out = cur.filter(function (s) { return RETIRED.indexOf(s) < 0; });
+                    if (out.length !== cur.length) {
+                        ws[j].writeConfig("launchers", out.join(","));
+                        ws[j].reloadConfig();
+                        removed += cur.length - out.length;
+                    }
+                    var after = String(ws[j].readConfig("launchers", "")).split(",");
+                    for (var k = 0; k < after.length; k++) {
+                        if (RETIRED.indexOf(after[k]) >= 0) { left++; }
+                    }
+                }
+            }
+            print("retired-pins removed=" + removed + " left=" + left);
+        ' 2>&1)" || { echo "bar: plasmashell did not answer; retired pins kept for now"; return 1; }
+    case "$out" in
+        *"retired-pins removed="*" left=0"*)
+            echo "bar: ${out#*retired-pins }" | tr -d "\"'(),"
+            return 0 ;;
+    esac
+    echo "bar: retired pins not confirmed: $out"
+    return 1
+}
+
 cmd_get() {
     local key="${1:-}"
     local value
@@ -1146,8 +1190,12 @@ case "${1:-}" in
         cmd_check "$presentation"
         ;;
     get) cmd_get "${2:-}" ;;
+    retire-pins)
+        take_bar_lock wait || { echo "bar: busy — retired pins kept for now"; exit 75; }
+        cmd_retire_pins
+        ;;
     *)
-        echo "usage: moos-bar-apply {apply [rev]|check|check-session|get <section.key>}" >&2
+        echo "usage: moos-bar-apply {apply [rev]|check|check-session|get <section.key>|retire-pins}" >&2
         exit 2
         ;;
 esac

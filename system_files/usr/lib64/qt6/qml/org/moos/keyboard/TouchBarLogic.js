@@ -330,6 +330,7 @@ function appKind(appId) {
 }
 
 function chip(id, label, text) { return { id: id, label: label, text: text } }
+// A pair's own direction only decides in a paragraph without a strong letter yet.
 function pair(id, open, close, rtl) { return { id: id, label: open + close, text: open + close, back: close.length, rtl: !!rtl } }
 function key(id, label, value) { return { id: id, label: label, key: value } }
 
@@ -393,4 +394,21 @@ function finishedWord(before, after, cursor) {
     if (WORD_CHAR.test(typed))
         return ""
     return partialWord(a, cursor - 1)
+}
+
+// The paragraph's own direction where the cursor is: its first strong letter (Arabic or
+// Hebrew: right to left; Latin, Greek or Cyrillic: left to right), else the fallback.
+var RTL_LETTER = /[\u0590-\u05ff\u0600-\u06ff\u0700-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/
+var LTR_LETTER = /[A-Za-z\u00c0-\u024f\u0370-\u052f]/
+function paragraphIsRtl(surrounding, cursor, fallback) {
+    var text = String(surrounding || "")
+    var at = Math.max(0, Math.min(cursor === undefined || cursor < 0 ? text.length : cursor, text.length))
+    var start = text.lastIndexOf("\n", at - 1) + 1
+    var end = text.indexOf("\n", at)
+    if (end < 0) end = text.length
+    for (var i = start; i < end; ++i) {
+        if (RTL_LETTER.test(text[i])) return true
+        if (LTR_LETTER.test(text[i])) return false
+    }
+    return !!fallback
 }

@@ -107,6 +107,7 @@ class Decision(unittest.TestCase):
         self.assertEqual(P.overlay_plan(True, "true", {}), (None, {}))
         self.assertEqual(P.overlay_plan(False, "true", {"overlay": True, "managed": True}), ("", {"managed": True}))
         self.assertEqual(P.overlay_plan(False, "true", {}), (None, {}), "a person's own overlay stays")
+        self.assertEqual(P.overlay_plan(True, "false", {}), (None, {}), "a person's own explicit false stays")
         # The active program: an id, never a title or anything else.
         self.assertEqual(P.active_app("org.kde.konsole"), "org.kde.konsole")
         for bad in ("Mail — inbox", "a/b", "", "x" * 129, "kate\n"):
@@ -143,6 +144,8 @@ XML = """<node>
 <interface name="org.kde.KWin.TabletModeManager"><property name="tabletMode" type="b" access="read"/>
  <signal name="tabletModeChanged"><arg type="b"/></signal></interface>
 <interface name="org.kde.KWin"><method name="reconfigure"/></interface>
+<interface name="org.kde.kwin.Scripting"><method name="isScriptLoaded"><arg type="s" direction="in"/><arg type="b" direction="out"/></method>
+ <method name="unloadScript"><arg type="s" direction="in"/><arg type="b" direction="out"/></method><method name="start"/></interface>
 <interface name="org.freedesktop.ScreenSaver"><method name="GetActive"><arg type="b" direction="out"/></method>
  <signal name="ActiveChanged"><arg type="b"/></signal></interface>
 <interface name="org.moos.Test"><method name="Add"><arg type="s" direction="in"/><arg type="b" direction="in"/></method>
@@ -176,6 +179,14 @@ def register(path, name):
 
 def method_call(conn, sender, path, interface, method, params, invocation):
     args = params.unpack()
+    if method in ("isScriptLoaded", "unloadScript"):
+        with open(sys.argv[3], "a") as log:
+            log.write(f"{method} {args[0]}\n")
+        invocation.return_value(GLib.Variant("(b)", (True,))); return
+    if method == "start":
+        with open(sys.argv[3], "a") as log:
+            log.write("start\n")
+        invocation.return_value(None); return
     if method == "GetActive":
         invocation.return_value(GLib.Variant("(b)", (state["locked"],))); return
     if method == "Lock":
@@ -212,6 +223,7 @@ register("/org/kde/KWin", "org.kde.KWin.TabletModeManager")
 register("/test", "org.moos.Test")
 register("/KWin", "org.kde.KWin")
 register("/ScreenSaver", "org.freedesktop.ScreenSaver")
+register("/Scripting", "org.kde.kwin.Scripting")
 Gio.bus_own_name_on_connection(bus, "org.freedesktop.ScreenSaver", Gio.BusNameOwnerFlags.NONE, None, None)
 Gio.bus_own_name_on_connection(bus, "org.kde.KWin", Gio.BusNameOwnerFlags.NONE, None, None)
 print("FAKE_KWIN_READY", flush=True)
@@ -256,11 +268,13 @@ class NativeJourney(unittest.TestCase):
             '#!/bin/sh\necho "kreadconfig6 $*" >> "$STUB_LOG"\n[ -f "$STUB_OVERLAY" ] && cat "$STUB_OVERLAY"\nexit 0\n')
         (stubs / "kwriteconfig6").write_text(
             '#!/bin/sh\necho "kwriteconfig6 $*" >> "$STUB_LOG"\n'
+            '[ -e "$STUB_KWRITE_FAILS" ] && exit 1\n'
             'case "$*" in *--delete*) rm -f "$STUB_OVERLAY";; *) for last in "$@"; do :; done; echo "$last" > "$STUB_OVERLAY";; esac\n')
         for stub in stubs.iterdir():
             stub.chmod(0o755)
         self.env.update(PATH=f"{stubs}:{self.env.get('PATH', '/usr/bin:/bin')}",
-                        STUB_LOG=str(self.tmp / "kconfig.log"), STUB_OVERLAY=str(self.tmp / "overlay"))
+                        STUB_LOG=str(self.tmp / "kconfig.log"), STUB_OVERLAY=str(self.tmp / "overlay"),
+                        STUB_KWRITE_FAILS=str(self.tmp / "kwrite-fails"))
         self.start(["dbus-daemon", "--nofork", f"--config-file={conf}"])
         for _ in range(50):
             if (self.tmp / "run/bus").is_socket():
@@ -416,7 +430,10 @@ class NativeJourney(unittest.TestCase):
         self.assertEqual((self.tmp / "overlay").read_text().strip(), "true", "the bar floats over windows")
         self.assertIn("kwriteconfig6 --file kwinrc --group Wayland --key OverlayVirtualKeyboardOnWindows --type bool true",
                       (self.tmp / "kconfig.log").read_text())
-        self.assertIn("reconfigure", (self.tmp / "kwin-calls.log").read_text(), "KWin re-reads its options")
+        calls = (self.tmp / "kwin-calls.log").read_text()
+        self.assertIn("reconfigure", calls, "KWin re-reads its options")
+        self.assertIn("unloadScript moos-touchbar-context\nstart\n", calls,
+                      "a new policy reloads the context script so the focused program is sent again")
         state = json.loads((self.tmp / "state/moos/keyboard-policy.json").read_text())
         self.assertEqual(state, {"managed": True, "restore": 1, "set": 2, "overlay": True})
         # The focused program reaches the bar as an id only.
@@ -453,6 +470,28 @@ class NativeJourney(unittest.TestCase):
             time.sleep(0.1)
         self.assertFalse((self.tmp / "overlay").exists(), "unplugging restores KWin's own default")
         self.assertEqual(json.loads((self.tmp / "state/moos/keyboard-policy.json").read_text()), {"managed": False})
+
+
+    def test_a_failed_overlay_write_never_loses_the_mode_record(self):
+        if not shutil.which("gdbus"):
+            self.skipTest("gdbus is not installed")
+        (self.tmp / "kwrite-fails").touch()
+        self.fake(mode=1, tablet=True)
+        self.policy()
+        time.sleep(0.6)
+        self.call("Add", "event8", True)
+        self.wait_mode(2)
+        deadline = time.monotonic() + 5
+        state = {}
+        while time.monotonic() < deadline:
+            path = self.tmp / "state/moos/keyboard-policy.json"
+            state = json.loads(path.read_text()) if path.exists() else {}
+            if state.get("set") == 2:
+                break
+            time.sleep(0.1)
+        self.assertEqual(state, {"managed": True, "restore": 1, "set": 2}, "the mode record survives the overlay failure")
+        self.call("Remove", "event8")
+        self.wait_mode(1)
 
 
 if __name__ == "__main__":

@@ -332,7 +332,7 @@ def main() -> int:
             # Alone on the desktop the bar is a centred capsule (style.qml "capsule*").
             cap = max(52, bar)
             lift = max(12, round(cap * 0.28))
-            gap = max(8, round(cap * 0.18))
+            gap = max(10, round(cap * 0.2))
             cap_w = min(lw - 2 * lift - 16, max(560, min(880, round(lw * 0.52))))
             cap_band = lift + cap + gap
             cap_region = cap_w + 2 * lift
@@ -342,12 +342,21 @@ def main() -> int:
                 # The input panel sends KWin this exact mask, including the area
                 # it reserves from the editor. A cropped screenshot cannot prove it.
                 width = lw if width is None else width
-                pattern = r"wl_region#\d+\.add\((\d+), (\d+), (\d+), (\d+)\)"
                 last = []
                 for _ in range(60):
-                    last = re.findall(pattern, (base / "keyboard.log").read_text(errors="replace"))
-                    if last:
-                        x, y, w, h = map(int, last[-1])
+                    # Only the region the surface installs as its INPUT region counts: the
+                    # client may add others (an opaque region) in the same frame.
+                    adds, inputs = {}, []
+                    for line in (base / "keyboard.log").read_text(errors="replace").splitlines():
+                        added = re.search(r"wl_region#(\d+)\.add\((\d+), (\d+), (\d+), (\d+)\)", line)
+                        if added:
+                            adds.setdefault(added.group(1), []).append(tuple(map(int, added.groups()[1:])))
+                        installed = re.search(r"\.set_input_region\(wl_region#(\d+)\)", line)
+                        if installed and adds.get(installed.group(1)):
+                            inputs.append(adds[installed.group(1)][-1])
+                    last = inputs
+                    if inputs:
+                        x, y, w, h = inputs[-1]
                         if (y, h) == (lh - height, height) and abs(w - width) <= 1 and abs(x - (lw - width) / 2) <= 1:
                             break
                     time.sleep(0.1)

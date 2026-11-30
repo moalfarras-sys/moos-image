@@ -118,6 +118,8 @@ Item {
     readonly property bool clipboardTools: !sensitive && !restricted && clipboard !== null && clipboard.available === true
                                            && (capsule || width >= 13 * barHeight)
     readonly property bool motion: Kirigami.Units.longDuration > 0
+    // A hidden panel neither idles nor folds: it opens again as the whole bar.
+    readonly property bool shown: !root.Window.window || root.Window.window.visible
 
     function commitEmoji(emoji) {
         if (!inputContext || !emojiAllowed)
@@ -133,10 +135,11 @@ Item {
         inputContext.commit(emoji)
         store.recentEmoji = JSON.stringify(Logic.pushRecent(root.recent, emoji))
     }
-    function sendKey(key) {
+    function sendKey(key, quiet) {
         if (!engine)
             return
-        root.feedback()
+        if (!quiet)
+            root.feedback()
         engine.virtualKeyClick(key, "", Qt.NoModifier)
     }
     // A helper: text (a pair puts the cursor between its marks) or one plain key.
@@ -151,11 +154,15 @@ Item {
         root.feedback()
         if (inputContext.preeditText.length > 0)
             inputContext.commit()
+        // Back between a pair's marks: one key per closing mark, against the paragraph's
+        // own direction (Qt moves logically: Left goes back in a left-to-right paragraph,
+        // Right in a right-to-left one), whatever language the keyboard speaks; an empty
+        // paragraph follows the pair (code is left to right, Arabic « » right to left).
+        const back = Logic.paragraphIsRtl(inputContext.surroundingText, inputContext.cursorPosition, !!action.rtl)
+            ? Qt.Key_Right : Qt.Key_Left
         inputContext.commit(action.text)
-        // Back between a pair's marks: one key per closing mark, against the text's
-        // own direction (« » in Arabic text close on the left).
         for (let i = 0; i < (action.back || 0); ++i)
-            sendKey(action.rtl ? Qt.Key_Right : Qt.Key_Left)
+            sendKey(back, true)
     }
     function paste() {
         if (!clipboardTools || !inputContext)
@@ -181,10 +188,8 @@ Item {
         root.hideRequested()
     }
     function expand() {
-        if (!collapsed)
-            return
+        // The idle timer's own binding decides whether it runs again (never under a pointer).
         collapsed = false
-        idle.restart()
     }
     // Any sign of the person (typing, a touch, a pointer) keeps the desktop bar open.
     function poke() {
@@ -250,6 +255,7 @@ Item {
             panel.showSettings()
     }
     function appear() {
+        collapsed = false
         if (!capsule)
             return
         entrance.stop()
@@ -361,7 +367,7 @@ Item {
     Timer {
         id: idle
         interval: root.idleInterval
-        running: root.capsule && root.shrinkWhenIdle && !root.collapsed && !root.toolsOpen
+        running: root.capsule && root.shown && root.shrinkWhenIdle && !root.collapsed && !root.toolsOpen
                  && !barHover.hovered && !barPoint.active
         onTriggered: root.collapsed = true
     }
@@ -420,7 +426,7 @@ Item {
             ink: root.theme ? root.theme.glassInk : Kirigami.Theme.textColor
             dark: root.theme ? root.theme.darkGround : true
             shadow: root.capsule
-            shadowSize: root.capsule ? Math.round(root.capsuleLift * 0.9) : 0
+            shadowSize: root.capsule ? Math.round(root.capsuleLift * 0.6) : 0
             energy: barPoint.active ? 1 : (barHover.hovered ? 0.45 : 0)
             Behavior on energy { NumberAnimation { duration: Kirigami.Units.longDuration; easing.type: Easing.OutCubic } }
         }
