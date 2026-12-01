@@ -192,6 +192,33 @@ ApplicationWindow {
     readonly property int stepProgress: 7
     readonly property int stepSuccess:  8
     readonly property int stepCount: 9
+    readonly property var stageNames: [
+        tr("لغة التثبيت", "Language"), tr("اكتشف MoOS", "Discover MoOS"),
+        tr("القرص", "Drive"), tr("طريقة التثبيت", "Install method"),
+        tr("حساب المستخدم", "Account"), tr("المنطقة الزمنية", "Time zone"),
+        tr("مراجعة الاختيارات", "Review"), tr("تثبيت النظام", "Installation"),
+        tr("جاهز للإقلاع", "Ready to start")
+    ]
+    property int previousStep: stepWelcome
+    property real pageReveal: 1
+    property int travelDirection: 1
+    onStepChanged: {
+        travelDirection = (step >= previousStep ? 1 : -1) * (rtl ? -1 : 1)
+        previousStep = step
+        if (pageEntrance && motionEnabled) pageEntrance.restart()
+    }
+    onMotionEnabledChanged: if (!motionEnabled && pageEntrance) {
+        pageEntrance.stop()
+        pageReveal = 1
+    }
+    NumberAnimation {
+        id: pageEntrance
+        target: win; property: "pageReveal"
+        from: 0; to: 1
+        duration: win.motionEnabled ? design.motionPage : 0
+        easing.type: Easing.OutCubic
+    }
+
     // Footer Back/Next lives on the reversible choice pages (disk, method, account, zone).
     // Confirm has its own inline back + hold-commit; progress/success are committed.
     readonly property bool navPages: win.step === win.stepDisk || win.step === win.stepMethod
@@ -625,22 +652,65 @@ ApplicationWindow {
             GradientStop { position: 1.0; color: win.chrome }
         }
     }
+    readonly property bool showRail: width >= 1024 && height >= 640
+                                      && step !== stepWelcome && step !== stepSuccess
+    readonly property real railWidth: showRail ? Math.min(width * 0.19, 208) : 0
     Rectangle {
-        width: 560; height: 560; radius: 280
-        anchors.right: parent.right; anchors.top: parent.top
-        anchors.rightMargin: -200; anchors.topMargin: -220
-        color: win.accent; opacity: 0.10
-    }
-    Rectangle {
-        width: 440; height: 440; radius: 220
-        anchors.left: parent.left; anchors.bottom: parent.bottom
-        anchors.leftMargin: -170; anchors.bottomMargin: -190
-        color: win.blue; opacity: 0.07
+        visible: win.showRail
+        width: win.railWidth
+        anchors.top: parent.top; anchors.bottom: parent.bottom
+        anchors.left: win.rtl ? undefined : parent.left
+        anchors.right: win.rtl ? parent.right : undefined
+        color: win.surface
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 16
+            spacing: design.space2
+            Image {
+                Layout.fillWidth: true
+                Layout.preferredHeight: win.fs(82)
+                source: Qt.resolvedUrl("gateway.jpg")
+                fillMode: Image.PreserveAspectCrop
+                Accessible.ignored: true
+            }
+            Item { Layout.preferredHeight: design.space2 }
+            Repeater {
+                model: win.stageNames
+                delegate: RowLayout {
+                    id: railStep
+                    required property int index
+                    required property string modelData
+                    Layout.fillWidth: true
+                    layoutDirection: win.rtl ? Qt.RightToLeft : Qt.LeftToRight
+                    spacing: design.space2
+                    Glyph {
+                        Layout.preferredWidth: 18; Layout.preferredHeight: 18
+                        name: railStep.index === win.step ? "pin" : "check"
+                        visible: railStep.index <= win.step
+                        tint: win.accent
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.minimumHeight: win.fs(32)
+                        verticalAlignment: Text.AlignVCenter
+                        horizontalAlignment: win.rtl ? Text.AlignRight : Text.AlignLeft
+                        text: railStep.modelData
+                        wrapMode: Text.WordWrap
+                        font.family: win.uiFont; font.pixelSize: win.typePx(14)
+                        font.weight: railStep.index === win.step ? Font.Bold : Font.Normal
+                        color: railStep.index === win.step ? win.txt : win.txt2
+                    }
+                }
+            }
+            Item { Layout.fillHeight: true }
+        }
     }
 
     // ═══════════════════════════════ ROOT ═════════════════════════════════════
     ColumnLayout {
         anchors.fill: parent
+        // Logical leading space follows the mirrored layout.
+        anchors.leftMargin: win.railWidth
         spacing: 0
         LayoutMirroring.enabled: win.rtl
         LayoutMirroring.childrenInherit: true
@@ -663,9 +733,18 @@ ApplicationWindow {
                     Behavior on opacity { NumberAnimation { duration: win.motionEnabled ? design.motionGeometry : 0 } }
                 }
 
+                Text {
+                    text: win.stageNames[win.step]
+                    color: win.txt
+                    font.family: win.uiFont
+                    font.pixelSize: win.typePx(15)
+                    font.weight: Font.DemiBold
+                    Accessible.role: Accessible.Heading
+                }
                 Item { Layout.fillWidth: true }
 
                 Row {
+                    visible: !win.showRail
                     spacing: 9
                     Repeater {
                         model: win.stepCount
@@ -686,10 +765,11 @@ ApplicationWindow {
                 }
 
                 Item { Layout.fillWidth: true }
-
-                // Balancer for the logo, so the dots stay centred. No Skip: you
-                // cannot skip installing into a usable OS.
-                Item { Layout.preferredWidth: win.fs(34); Layout.preferredHeight: win.fs(34) }
+                Text {
+                    text: win.tr("خطوة %1 من %2", "Step %1 of %2").arg(win.step + 1).arg(win.stepCount)
+                    color: win.txt2
+                    font.family: win.uiFont; font.pixelSize: win.typePx(13)
+                }
             }
         }
 
@@ -699,6 +779,8 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             currentIndex: win.step
+            opacity: 0.78 + 0.22 * win.pageReveal
+            transform: Translate { x: win.travelDirection * 14 * (1 - win.pageReveal) }
 
             // ════════ 0 · WELCOME / LANGUAGE ════════
             Item {
@@ -889,7 +971,7 @@ ApplicationWindow {
                     Item { Layout.preferredHeight: win.fs(8) }
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: win.tr("هذا ما ستحصل عليه — بصدق، دون مبالغة.", "Here's what you get — honestly, no hype.")
+                        text: win.tr("بعد التثبيت، اختر مظهر سطح المكتب وافتح تطبيقاتك من مكان واحد.", "After installation, choose your desktop look and find your apps in one place.")
                         color: win.txt2
                         font.family: win.uiFont; font.pixelSize: win.typePx(14)
                     }
@@ -1369,7 +1451,7 @@ ApplicationWindow {
                     Item { Layout.preferredHeight: win.fs(8) }
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: win.tr("اختر الطريقة. سنشرح كل خيار بوضوح.", "Choose a method. We'll explain each one plainly.")
+                        text: win.tr("راجع طريقة تهيئة القرص قبل إعداد حسابك.", "Review how the drive will be prepared before creating your account.")
                         color: win.txt2
                         font.family: win.uiFont; font.pixelSize: win.typePx(14)
                     }
@@ -1515,7 +1597,7 @@ ApplicationWindow {
                         Item { Layout.preferredHeight: win.fs(6) }
                         Text {
                             Layout.alignment: Qt.AlignHCenter
-                            text: win.tr("احفظ حسابك", "Your account")
+                            text: win.tr("أنشئ حسابك", "Create your account")
                             color: win.txt
                             font.family: win.uiFont; font.pixelSize: win.typePx(30); font.weight: Font.Bold
                         }
@@ -1695,7 +1777,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.WordWrap
-                            text: win.tr("تُنشأ حسابك عند أول إقلاع. تقدر تغيّر كل شيء لاحقاً من الإعدادات.",
+                            text: win.tr("سيُنشأ حسابك عند أول إقلاع. يمكنك تعديل بياناتك لاحقاً من إعدادات النظام.",
                                          "Your account is created on first boot. You can change everything later in Settings.")
                             color: win.txt2
                             font.family: win.uiFont; font.pixelSize: win.typePx(12); opacity: 0.85
@@ -1733,7 +1815,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
-                        text: win.tr("عشان الساعة تضبط من أول لحظة. اخترنا لك بداية — صحّحها لو مكانك غير.",
+                        text: win.tr("ابحث عن مدينتك لضبط ساعة النظام. يمكنك تغيير المنطقة الزمنية لاحقاً.",
                                      "So the clock is right from the first minute. We picked a starting point — change it if you are somewhere else.")
                         color: win.txt2
                         font.family: win.uiFont; font.pixelSize: win.typePx(14); lineHeight: 1.3
@@ -2347,15 +2429,24 @@ ApplicationWindow {
                     width: Math.min(620, successPage.width - 80)
                     spacing: 0
 
-                    Rectangle {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: win.fs(96); Layout.preferredHeight: win.fs(96)
-                        radius: height / 2
-                        color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.16)
-                        border.width: 2; border.color: win.accent
-                        scale: successPage.visible ? 1 : 0.6
-                        Behavior on scale { NumberAnimation { duration: win.motionEnabled ? design.motionPage : 0; easing.type: Easing.OutBack } }
-                        Glyph { anchors.centerIn: parent; name: "check"; tint: win.accent; width: 44; height: 44 }
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: win.fs(96)
+                        Image {
+                            anchors.fill: parent
+                            source: Qt.resolvedUrl("horizon.jpg")
+                            fillMode: Image.PreserveAspectCrop
+                            Accessible.ignored: true
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: win.fs(62); height: width; radius: width / 2
+                            color: win.surface
+                            border.color: win.accent
+                            scale: successPage.visible ? 1 : 0.82
+                            Behavior on scale { NumberAnimation { duration: win.motionEnabled ? design.motionPage : 0; easing.type: Easing.OutCubic } }
+                            Glyph { anchors.centerIn: parent; name: "check"; tint: win.accent; width: 32; height: 32 }
+                        }
                     }
 
                     Item { Layout.preferredHeight: win.fs(24) }

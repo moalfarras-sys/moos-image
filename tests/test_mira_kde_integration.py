@@ -450,7 +450,7 @@ class ShellNamesMira(unittest.TestCase):
         # the job chip's words for a tool it has no label for: "Mira · A Mo AI action" otherwise
         ISLAND / "IslandTokens.js": ['["إجراء من ميرا", "A Mira action"]'],
         LAUNCHER_VIEW: ['view.local("ابدأ مع ميرا", "Create with Mira")'],
-        WELCOME: ['"افتح ميرا" : "Open Mira"', 'Mira helps with everything'],
+        WELCOME: ['"افتح ميرا" : "Open Mira"', '"إعدادات ميرا" : "Mira settings"', 'moos://settings/assistant'],
     }
 
     def test_each_surface_names_her(self):
