@@ -1587,6 +1587,7 @@ ApplicationWindow {
                                         : userInput.activeFocus ? win.accent : win.outline
                             TextInput {
                                 id: userInput
+                                activeFocusOnTab: true
                                 anchors.fill: parent
                                 anchors.leftMargin: 14; anchors.rightMargin: 14
                                 verticalAlignment: TextInput.AlignVCenter
@@ -1635,6 +1636,7 @@ ApplicationWindow {
                             border.color: fullInput.activeFocus ? win.accent : win.outline
                             TextInput {
                                 id: fullInput
+                                activeFocusOnTab: true
                                 anchors.fill: parent
                                 anchors.leftMargin: 14; anchors.rightMargin: 14
                                 verticalAlignment: TextInput.AlignVCenter
@@ -1664,6 +1666,7 @@ ApplicationWindow {
                                 border.color: passInput.activeFocus ? win.accent : win.outline
                                 TextInput {
                                     id: passInput
+                                    activeFocusOnTab: true
                                     anchors.fill: parent
                                     anchors.leftMargin: 14; anchors.rightMargin: 14
                                     verticalAlignment: TextInput.AlignVCenter
@@ -1693,6 +1696,7 @@ ApplicationWindow {
                                             : pass2Input.activeFocus ? win.accent : win.outline
                                 TextInput {
                                     id: pass2Input
+                                    activeFocusOnTab: true
                                     anchors.fill: parent
                                     anchors.leftMargin: 14; anchors.rightMargin: 14
                                     verticalAlignment: TextInput.AlignVCenter
@@ -1952,7 +1956,7 @@ ApplicationWindow {
                     Item { Layout.preferredHeight: win.fs(20) }
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: win.tr("نقطة اللاعودة", "The point of no return")
+                        text: win.tr("تأكيد تهيئة القرص", "Confirm drive formatting")
                         color: win.txt
                         font.family: win.uiFont; font.pixelSize: win.typePx(28); font.weight: Font.Bold
                     }
@@ -2006,7 +2010,7 @@ ApplicationWindow {
                                     Text {
                                         Layout.fillWidth: true
                                         text: sumRow.modelData.v
-                                        color: sumRow.modelData.danger ? win.danger : win.txt
+                                        color: win.txt
                                         font.family: win.uiFont; font.pixelSize: win.typePx(14)
                                         font.weight: sumRow.modelData.danger ? Font.DemiBold : Font.Normal
                                         horizontalAlignment: win.rtl ? Text.AlignLeft : Text.AlignRight
@@ -2046,6 +2050,8 @@ ApplicationWindow {
                     Rectangle {
                         id: holdBtn
                         readonly property bool armed: confirmPage.d !== null && win.targetNode !== win.liveNode
+                        onActiveFocusChanged: if (!activeFocus) endHold()
+                        onVisibleChanged: if (!visible && holdTimer) endHold()
                         property real hold: 0
                         function beginHold() {
                             if (!holdBtn.armed || holdTimer.running) return
@@ -2103,7 +2109,7 @@ ApplicationWindow {
                             text: holdBtn.hold > 0.02
                                   ? win.tr("استمر بالضغط…", "Keep holding…")
                                   : win.tr("اضغط مطوّلاً للمسح والتثبيت", "Press and hold to erase & install")
-                            color: win.danger
+                            color: win.txt
                             font.family: win.uiFont; font.pixelSize: win.typePx(15); font.weight: Font.DemiBold
                         }
                         Timer {
