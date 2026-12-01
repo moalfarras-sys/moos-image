@@ -5,7 +5,7 @@ of all desktop themes and login wallpaper choices. Owner steering 2026-11-19:
 a short, premium Liquid Glass scene; keep the MoOS mark itself, improve its
 rendering and the typography.
 
-## The scene (1.8 s, then still)
+## The scene (1.8 s, then a quiet idle until handoff)
 
 | Ticks (25 Hz) | What happens |
 |---|---|
@@ -18,9 +18,12 @@ rendering and the typography.
 | 24–40 | The Meyar Sans wordmark gathers letter by letter as its tracking closes. |
 | 32–45 | The Meyar Arabic «مرحبًا بك» follows. Shutdown and reboot show «إلى اللقاء». |
 
-After `ENTRANCE_TICKS` nothing moves. Quit, password entry and shutdown jump
-straight to the resting composition. No minimum display time, perpetual orbit,
-progress percentage or full-screen blur; refresh() never scales an image.
+After `ENTRANCE_TICKS` the glass stays quietly alive until handoff (owner,
+2026-12-01: "the boot is still a static image"): every 3.2 s one glint sweeps
+the upper rim and the sheen breathes 10 %. Quit and password entry stop it on
+the resting composition; the shutdown farewell stays still. No minimum
+display time, orbit, progress percentage or full-screen blur; refresh() never
+scales an image.
 
 ## Assets
 
