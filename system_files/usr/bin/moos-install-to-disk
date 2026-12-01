@@ -368,14 +368,39 @@ unused_target() {
     [ -z "$signatures" ]
 }
 
+# The same physical disk the person chose: its kernel sequence number is unchanged.
+same_disk() {
+    [[ "$DISK_SEQUENCE" =~ ^[0-9]+$ ]] || return 1
+    [ "$(cat "/sys/class/block/${NODE##*/}/diskseq" 2>/dev/null)" = "$DISK_SEQUENCE" ]
+}
+
+# Before each attempt. A separate drive must be blank the FIRST time; once this run has
+# partitioned it, a retry after the umount race (below) finds this run's own partitions,
+# so it checks the disk identity and frees it like erase mode instead of refusing it as
+# "target-in-use" (which turned a recoverable race into a hard failure after the wipe).
+SEPARATE_CLAIMED=0
+target_ready_for_attempt() {
+    if [ "$STORAGE_MODE" != separate ]; then
+        free_target || echo "free_target: $NODE still busy before attempt $1" >>"$LOG"
+        return 0
+    fi
+    if [ "$SEPARATE_CLAIMED" = 0 ]; then
+        unused_target || fail "target-in-use"
+        return 0
+    fi
+    same_disk || fail "no-node"
+    free_target || echo "free_target: $NODE still busy before attempt $1" >>"$LOG"
+}
+
 prepare_target() {
     local i root_id
     cleanup_target
 
     # Match bootc's proven generic layout: BIOS boot + ESP + a Linux x86-64
     # root partition. sfdisk takes the already validated whole-disk NODE only.
-    if [ "$STORAGE_MODE" = separate ]; then
+    if [ "$STORAGE_MODE" = separate ] && [ "$SEPARATE_CLAIMED" = 0 ]; then
         unused_target || fail "target-in-use"
+        SEPARATE_CLAIMED=1
     fi
     wipefs -a "$NODE" >>"$LOG" 2>&1 || return 1
     sfdisk --wipe always --wipe-partitions always "$NODE" >>"$LOG" 2>&1 <<'EOF' || return 1
@@ -495,11 +520,7 @@ attempt_install() {
 # ONLY when the attempt failed on that mount/busy race — never loop on a real error.
 rc=1
 for _try in 1 2 3; do
-    if [ "$STORAGE_MODE" = separate ]; then
-        unused_target || fail "target-in-use"
-    else
-        free_target || echo "free_target: $NODE still busy before attempt $_try" >>"$LOG"
-    fi
+    target_ready_for_attempt "$_try"
     phase partition; raise 22
     if ! prepare_target; then
         rc=1
@@ -770,6 +791,31 @@ finalize_target_filesystem() {
 # — this was the actual "it won't install on the real PC" symptom. Create the entry
 # ourselves, pointed at the target ESP's shim (Secure-Boot friendly), first in
 # BootOrder. Best-effort: never fail the install over it, but log loudly.
+# A firmware entry labelled MoOS stays while the GPT partition it boots still exists: it may
+# be MoOS on ANOTHER disk (the separate-drive path keeps that one). An entry whose partition
+# GUID is on no current disk is dead -- the previous install on the disk this run just
+# repartitioned -- and goes, so reinstalling does not pile up dead "MoOS" boot entries.
+# Membership is a `case` on text: `printf ... | grep -q` under pipefail can report a found
+# GUID as missing (SIGPIPE), which here would delete a LIVE entry.
+remove_dead_moos_entries() {
+    local ids live entry guid
+    # No partition list, no verdict: an unreadable inventory would call every entry dead.
+    ids="$(lsblk -nro PARTUUID 2>/dev/null)" || return 0
+    [ -n "${ids//[[:space:]]/}" ] || return 0
+    live=$'\n'"$(printf '%s\n' "$ids" | tr 'A-F' 'a-f')"$'\n'
+    efibootmgr -v 2>/dev/null \
+        | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\}[[:space:]]\{1,\}MoOS[[:space:]]\{1,\}HD([0-9]\{1,\},GPT,\([0-9A-Fa-f-]\{36\}\),.*/\1 \2/p' \
+        | while read -r entry guid; do
+            guid="$(printf '%s' "$guid" | tr 'A-F' 'a-f')"
+            case "$live" in
+                *$'\n'"$guid"$'\n'*) echo "uefi: kept live MoOS entry $entry ($guid)" >>"$LOG" ;;
+                *) efibootmgr -b "$entry" -B >>"$LOG" 2>&1 \
+                       && echo "uefi: removed dead MoOS entry $entry ($guid)" >>"$LOG" ;;
+            esac
+        done
+    return 0
+}
+
 register_uefi_boot() {
     [ -d /sys/firmware/efi ] || { echo "uefi: legacy/BIOS boot — no NVRAM entry needed" >>"$LOG"; return 0; }
     command -v efibootmgr >/dev/null 2>&1 || { echo "uefi: efibootmgr missing" >>"$LOG"; return 1; }
@@ -792,8 +838,7 @@ register_uefi_boot() {
         umount "$mnt" 2>>"$LOG" || true
     fi
 
-    # Firmware entries with the same label can boot MoOS on another disk.
-    # Preserve them when registering this new target.
+    remove_dead_moos_entries
     if efibootmgr -c -d "$disk" -p "$pnum" -L "MoOS" -l "$loader" >>"$LOG" 2>&1; then
         echo "uefi: registered MoOS -> $disk part $pnum $loader (first in BootOrder)" >>"$LOG"
         return 0
