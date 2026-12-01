@@ -186,6 +186,32 @@ class StoragePolicy(unittest.TestCase):
         self.assertTrue(entry["hasData"])
 
     # ── the installer's own policy ───────────────────────────────────────────
+    def test_dedicated_drive_requires_same_kernel_device_and_no_signatures(self):
+        # Exercise the privileged preflight alone. Every command is read-only
+        # and mocked, including the diskseq read from sysfs.
+        policy = INSTALLER.read_text().split("unused_target() {", 1)[1].split("\n}", 1)[0]
+        script = """
+cat() { echo 4711; }
+lsblk() { printf '%s' "$LAYOUT"; return "$LAYOUT_RC"; }
+wipefs() { printf '%s' "$SIGNATURES"; return "$SIGNATURE_RC"; }
+NODE=/dev/test
+unused_target() {
+""" + policy + "\n}\nunused_target"
+        for seq, layout, sig, ls_rc, sig_rc, accepted in [
+            ("4711", "disk  ", "", 0, 0, True),
+            ("4712", "disk", "", 0, 0, False),
+            ("", "disk", "", 0, 0, False),
+            ("4711", "disk gpt\npart", "", 0, 0, False),
+            ("4711", "disk", "iso9660", 0, 0, False),
+            ("4711", "disk", "", 1, 0, False),
+            ("4711", "disk", "", 0, 1, False),
+        ]:
+            with self.subTest(seq=seq, layout=layout, sig=sig, ls_rc=ls_rc, sig_rc=sig_rc):
+                env = os.environ | dict(DISK_SEQUENCE=seq, LAYOUT=layout, SIGNATURES=sig,
+                                        LAYOUT_RC=str(ls_rc), SIGNATURE_RC=str(sig_rc))
+                self.assertEqual(subprocess.run(["bash", "-c", script], env=env).returncode == 0,
+                                 accepted)
+
     def test_every_destructive_command_names_only_the_chosen_target(self):
         source = INSTALLER.read_text(encoding="utf-8")
         code = "\n".join(line for line in source.splitlines()

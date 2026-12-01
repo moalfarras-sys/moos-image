@@ -2100,8 +2100,8 @@ ApplicationWindow {
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
                         text: win.rtl
-                              ? "متجر Mo Store دائماً في متناولك، وميرا مساعدتك في كل شيء — أهلاً بك في بيتك الجديد."
-                              : "Mo Store is always at hand, and Mira helps with everything — welcome home."
+                              ? "نزّل تطبيقاتك من المتجر. إن رغبت في استخدام ميرا، اختر مزوّد المساعد الآن أو لاحقاً من إعدادات النظام."
+                              : "Get your apps from Mo Store. If you want to use Mira, choose your assistant provider now or later in System Settings."
                         color: win.txt2
                         font.family: win.uiFont; font.pixelSize: win.typePx(15)
                         lineHeight: 1.35
@@ -2324,6 +2324,14 @@ ApplicationWindow {
                                 }
                             }
                         }
+                    }
+
+                    Button {
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.minimumHeight: win.fs(44)
+                        text: win.rtl ? "إعدادات ميرا" : "Mira settings"
+                        icon.name: "configure"
+                        onClicked: Qt.openUrlExternally("moos://settings/assistant")
                     }
 
                     Item { Layout.preferredHeight: win.fs(14) }

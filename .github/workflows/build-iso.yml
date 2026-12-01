@@ -305,7 +305,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
-            qemu-system-x86 qemu-system-gui ovmf socat jq imagemagick \
+            qemu-system-x86 qemu-system-gui ovmf socat jq imagemagick fdisk \
             xvfb x11-utils mesa-utils
 
       - name: Boot and prove the exact final live ISO

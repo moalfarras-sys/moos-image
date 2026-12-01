@@ -340,6 +340,13 @@ ApplicationWindow {
     property bool probing: true
     property string probeError: ""
     property string targetNode: ""
+    property string selectedSequence: ""
+    function selectDisk(d) {
+        win.targetNode = d.node
+        win.selectedSequence = d.diskSequence || ""
+    }
+    property bool separateDisk: false
+    onSeparateDiskChanged: targetNode = ""
     property string method: "erase"     // the single MoOS install method (Erase & install)
 
     readonly property string disksPath: win.argValue("--disks=")
@@ -368,7 +375,7 @@ ApplicationWindow {
             ? win.tr("يحتوي نظام " + (d.osName || "غير معروف"),
                      "has " + (d.osName || "an operating system"))
             : d.hasData === true ? win.tr("يحتوي بيانات", "contains data")
-            : win.tr("فارغ", "empty")
+            : win.tr("لم تُرصد بيانات", "no data detected")
         var unavailable = d.tooSmall === true
             ? ", " + win.tr("صغير جداً للتثبيت", "too small to install") : ""
         return kind + (d.model ? " · " + d.model : "")
@@ -377,7 +384,8 @@ ApplicationWindow {
     function eligibleDisks() {
         var out = []
         for (var i = 0; i < win.disks.length; i++)
-            if (!win.disks[i].isLive) out.push(win.disks[i])
+            if (!win.disks[i].isLive && (!win.separateDisk || win.disks[i].unusedCandidate === true))
+                out.push(win.disks[i])
         return out
     }
     function liveDisk() {
@@ -398,10 +406,15 @@ ApplicationWindow {
             win.disks = doc.disks || []
             win.probing = false
             // A disk that vanished between probes must not stay selected.
-            if (win.targetNode !== "" && !win.targetDisk()) win.targetNode = ""
+            if (win.targetNode !== "" && (!win.targetDisk() || win.targetDisk().tooSmall
+                    || win.targetDisk().isLive || (win.targetDisk().diskSequence || "") !== win.selectedSequence
+                    || (win.separateDisk && !win.targetDisk().unusedCandidate)))
+                win.targetNode = ""
         } catch (e) {
             win.probing = false
             win.probeError = "" + e
+            win.disks = []
+            win.targetNode = ""
         }
     }
 
@@ -452,6 +465,7 @@ ApplicationWindow {
         switch (code) {
         case "disk-io":  return win.tr("تعذّر الكتابة على القرص — قد يكون تالفاً أو غير متصل جيداً.",
                                        "Couldn't write to the disk — it may be faulty or loosely connected.")
+        case "target-in-use": return win.tr("تغيّر القرص أو وُجدت عليه بيانات. أعد الفحص واختر قرصاً آخر.", "The disk changed or contains data. Rescan and choose another drive.")
         case "no-space": return win.tr("مساحة القرص غير كافية.", "The disk doesn't have enough space.")
         case "verify":   return win.tr("تحقّقنا من النسخ فوجدنا اختلافاً — أوقفنا حفاظاً على سلامتك.",
                                        "We verified the copy and found a mismatch — we stopped to keep you safe.")
@@ -476,11 +490,13 @@ ApplicationWindow {
     }
 
     function startInstall() {
-        if (win.targetNode === "" || win.targetNode === win.liveNode) return
+        if (!win.targetDisk() || win.targetNode === win.liveNode || win.probing) return
         // Hand the answers to the privileged helper via the SECURE bridge (writes a
         // 0600 file), synchronously — the password must NEVER hit a moos:// URL.
         var recipe = {
             node:      win.targetNode,       // the helper takes the target from HERE, not the URL
+            storageMode: win.separateDisk ? "separate" : "erase",
+            diskSequence: win.selectedSequence,
             username:  win.acctUser,
             fullname:  win.acctFull,
             password:  win.acctPass,
@@ -694,9 +710,16 @@ ApplicationWindow {
 
                     Item {
                         Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: win.fs(168)
+                        Layout.fillWidth: true
                         Layout.preferredHeight: win.fs(168)
 
+                        Image {
+                            anchors.fill: parent
+                            source: Qt.resolvedUrl("gateway.jpg")
+                            fillMode: Image.PreserveAspectCrop
+                            smooth: true
+                            Accessible.ignored: true
+                        }
                         Repeater {
                             model: 2
                             delegate: Rectangle {
@@ -877,8 +900,8 @@ ApplicationWindow {
                         spacing: 18
                         Repeater {
                             model: [
-                                { glyph: "spark",  ar: "جاهز من أول إقلاع", ar2: "متجر Mo Store، وميرا، ومظهر أنيق — دون إعداد يدوي.",
-                                  en: "Ready on first boot", en2: "Mo Store, Mira, and a refined look — no manual setup." },
+                                { glyph: "spark",  ar: "جاهز من أول إقلاع", ar2: "افتح متجر التطبيقات أو تعرّف على ميرا، مساعدتك الاختيارية، بعد تسجيل الدخول.",
+                                  en: "Ready on first boot", en2: "Open Mo Store or meet Mira, your optional assistant, after signing in." },
                                 { glyph: "shield", ar: "يحدّث نفسه بأمان", ar2: "تحديثات ذرّية كاملة، وإن ساء تحديث تعود للسابق بنقرة.",
                                   en: "Updates safely", en2: "Full atomic updates; if one goes wrong you roll back in a click." },
                                 { glyph: "gear",   ar: "لك أنت", ar2: "عربي أو إنجليزي، فاتح أو داكن، ووجهة الجهاز تختارها بعد الإقلاع.",
@@ -997,7 +1020,9 @@ ApplicationWindow {
                     Item { Layout.preferredHeight: win.fs(8) }
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: win.eligibleDisks().length === 1
+                        text: win.separateDisk ? win.tr("اختر قرصاً مستقلاً لتهيئته. تبقى أقسام النظام الآخر على قرصها.",
+                                                         "Choose a dedicated drive to format. The other system keeps its own partitions.")
+                              : win.eligibleDisks().length === 1
                               ? win.tr("قرص واحد فقط — إليك تفاصيله. لن يُمحى شيء الآن.",
                                        "Only one disk — here are its details. Nothing is erased yet.")
                               : win.tr("اختر القرص. لن يُمحى شيء الآن — ستؤكّد لاحقاً.",
@@ -1006,6 +1031,16 @@ ApplicationWindow {
                         font.family: win.uiFont; font.pixelSize: win.typePx(14)
                     }
                     Item { Layout.preferredHeight: win.fs(20) }
+
+                    CheckBox {
+                        id: separateChoice
+                        objectName: "installerSeparateDisk"
+                        Layout.alignment: Qt.AlignHCenter
+                        text: win.tr("احتفظ بنظامي وثبّت MoOS على قرص فارغ منفصل",
+                                     "Keep my system and install MoOS on a separate blank drive")
+                        checked: win.separateDisk
+                        onToggled: win.separateDisk = checked
+                    }
 
                     // probing spinner
                     ColumnLayout {
@@ -1043,7 +1078,9 @@ ApplicationWindow {
                                 Glyph { name: "danger"; tint: win.danger; width: 30; height: 30 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: win.tr("لم نعثر على قرص داخلي قابل للكتابة. تأكّد من توصيل القرص ثم أعد الفحص.",
+                                    text: win.separateDisk ? win.tr("وصّل قرصاً فارغاً ثم أعد الفحص. لا يمكن تقسيم قرص نظامك من هنا.",
+                                                 "Connect a blank drive and rescan. This installer cannot split your current system disk.")
+                                         : win.tr("لم نعثر على قرص داخلي قابل للكتابة. تأكّد من توصيل القرص ثم أعد الفحص.",
                                                  "No writable internal disk found. Check that a drive is connected, then rescan.")
                                     color: win.txt
                                     font.family: win.uiFont; font.pixelSize: win.typePx(14); wrapMode: Text.WordWrap
@@ -1127,16 +1164,16 @@ ApplicationWindow {
                                     Accessible.checkable: true
                                     Accessible.checked: diskCard.selected
                                     Accessible.onPressAction: if (!diskCard.disabled)
-                                        win.targetNode = diskCard.modelData.node
+                                        win.selectDisk(diskCard.modelData)
                                     HoverHandler { id: diskHover; enabled: !diskCard.disabled }
                                     TapHandler {
                                         enabled: !diskCard.disabled
-                                        onTapped: win.targetNode = diskCard.modelData.node
+                                        onTapped: win.selectDisk(diskCard.modelData)
                                     }
                                     Keys.onReturnPressed: if (!diskCard.disabled)
-                                        win.targetNode = diskCard.modelData.node
+                                        win.selectDisk(diskCard.modelData)
                                     Keys.onSpacePressed: if (!diskCard.disabled)
-                                        win.targetNode = diskCard.modelData.node
+                                        win.selectDisk(diskCard.modelData)
                                     FocusRing { }
 
                                     RowLayout {
@@ -1183,7 +1220,7 @@ ApplicationWindow {
                                             RowLayout {
                                                 spacing: design.space2
                                                 Text {
-                                                    text: diskCard.modelData.sizeH
+                                                    text: diskCard.modelData.node + " · " + diskCard.modelData.sizeH
                                                     color: win.txt2
                                                     font.family: win.uiFont; font.pixelSize: win.typePx(13)
                                                 }
@@ -1204,7 +1241,7 @@ ApplicationWindow {
                                                               ? win.tr("يحتوي نظام: " + (diskCard.modelData.osName || "غير معروف"),
                                                                        "Has " + (diskCard.modelData.osName || "an OS"))
                                                               : parent.hasData ? win.tr("يحتوي بيانات", "Has data")
-                                                              : win.tr("فارغ", "Empty")
+                                                              : win.tr("لم تُرصد بيانات", "No data detected")
                                                         color: parent.hasOS ? win.violet : parent.hasData ? win.amber : win.accent
                                                         font.family: win.uiFont; font.pixelSize: win.typePx(11); font.weight: Font.DemiBold
                                                     }
@@ -1333,9 +1370,9 @@ ApplicationWindow {
                     Repeater {
                         model: [
                             { id: "erase", glyph: "bolt",
-                              ar: "امسح وثبّت", en: "Erase & install",
-                              arDesc: "يمحو كل شيء على القرص المختار ويجعل MoOS النظام الوحيد. الأنظف والأبسط.",
-                              enDesc: "Wipes everything on the selected disk and makes MoOS the only system. The cleanest, simplest path." }
+                              ar: win.separateDisk ? "ثبّت على القرص المنفصل" : "امسح وثبّت", en: win.separateDisk ? "Install on the separate drive" : "Erase & install",
+                              arDesc: win.separateDisk ? "سيُهيّأ القرص الفارغ. اختر النظام عند التشغيل من قائمة إقلاع الجهاز." : "ستُمحى جميع الأقسام والملفات على القرص المحدد.",
+                              enDesc: win.separateDisk ? "Formats the blank drive. Use the firmware boot menu to choose a system at startup." : "Erases every partition and file on the selected drive." }
                         ]
                         delegate: Rectangle {
                             id: methodCard
@@ -1903,11 +1940,11 @@ ApplicationWindow {
                             spacing: 10
                             Repeater {
                                 model: [
-                                    { ar: "القرص", en: "Disk",   v: confirmPage.d ? confirmPage.d.name : "—", danger: false },
+                                    { ar: "القرص", en: "Disk",   v: confirmPage.d ? confirmPage.d.node : "—", danger: false },
                                     { ar: "الموديل", en: "Model", v: confirmPage.d ? (confirmPage.d.model || "—") : "—", danger: false },
                                     { ar: "الحجم", en: "Size",   v: confirmPage.d ? confirmPage.d.sizeH : "—", danger: false },
                                     { ar: "الإجراء", en: "Action", v: win.tr("سيُمحى بالكامل", "Will be fully erased"), danger: true },
-                                    { ar: "النتيجة", en: "Result", v: win.tr("MoOS النظام الوحيد", "MoOS as the only system"), danger: false }
+                                    { ar: "النتيجة", en: "Result", v: win.separateDisk ? win.tr("MoOS على قرص منفصل", "MoOS on a separate drive") : win.tr("MoOS على القرص المختار", "MoOS on the selected drive"), danger: false }
                                 ]
                                 delegate: RowLayout {
                                     id: sumRow
@@ -2326,8 +2363,8 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
-                        text: win.tr("انزع USB ثم أعد التشغيل. عند الإقلاع سيرحّب بك MoOS ويساعدك في اختيار مظهرك ووجهتك وتطبيقاتك.",
-                                     "Remove the USB and restart. On first boot, MoOS will welcome you and help you pick your look, direction, and apps.")
+                        text: win.tr("انزع وسيط التثبيت وأعد التشغيل. بعد تسجيل الدخول يمكنك اختيار الثيم والتطبيقات وفتح ميرا من شاشة الترحيب، أو إعدادها لاحقاً.",
+                                     "Remove the installer and restart. After sign-in, choose a theme and apps in Welcome. Open Mira there or set it up later.")
                         color: win.txt2
                         font.family: win.uiFont; font.pixelSize: win.typePx(15); lineHeight: 1.35
                     }
@@ -2523,7 +2560,7 @@ ApplicationWindow {
                 Rectangle {   // next
                     id: installerNavNext
                     objectName: "installerNavNext"
-                    readonly property bool ready: (win.step === win.stepDisk && win.targetNode !== "")
+                    readonly property bool ready: (win.step === win.stepDisk && !win.probing && win.targetNode !== "")
                                                   || win.step === win.stepMethod
                                                   || (win.step === win.stepAccount && win.acctValid)
                                                   || (win.step === win.stepZone && win.zoneChoiceReady)
