@@ -292,20 +292,13 @@ class FirstPartyAppMotionTests(unittest.TestCase):
             )),
             2,
         )
-        self.assertGreaterEqual(
-            len(re.findall(
-                r"win\.motionEnabled\s*\?\s*2600\s*\+\s*ring\.index\s*\*\s*500\s*:\s*0",
-                installer,
-            )),
-            2,
-        )
-        self.assertGreaterEqual(
-            len(re.findall(
-                r"win\.motionEnabled\s*\?\s*2200\s*\+\s*pring\.index\s*\*\s*400\s*:\s*0",
-                installer,
-            )),
-            2,
-        )
+        # Setup now animates a reported phase change instead of looping two
+        # decorative rings. The resting page must do no animation work.
+        self.assertNotIn("Animation.Infinite", app_code("installer"))
+        self.assertIn("win.instPhase === modelData", installer)
+        self.assertRegex(installer, r"if \(pageEntrance && motionEnabled\) pageEntrance.restart\(\)")
+        self.assertIn("pageEntrance.stop()", installer)
+        self.assertIn("pageReveal = 1", installer)
 
 
 class FirstPartyKeyboardViewportTests(unittest.TestCase):
