@@ -93,6 +93,12 @@ class FakeRunner:
         self.guard_calls = 0
         self.answers = answers or {}
         self.results: dict[tuple[str, ...], MODULE.CommandResult] = {}
+        # Android stops listing a package once `waydroid app remove` succeeded for it.
+        self.removed: set[str] = set()
+
+    def listing(self, output: str) -> str:
+        return "".join(line for line in output.splitlines(True)
+                       if line.strip() not in {f"packageName: {p}" for p in self.removed})
 
     def spawn(self, argv):
         self.spawned.append(list(argv))
@@ -104,7 +110,7 @@ class FakeRunner:
         self.probes.append(list(argv))
         for prefix, (code, output) in self.answers.items():
             if tuple(argv[: len(prefix)]) == prefix:
-                return MODULE.CommandResult(code, "", False, output)
+                return MODULE.CommandResult(code, "", False, self.listing(output))
         return MODULE.CommandResult(0, "", False, "Session:\tRUNNING\n")
 
     def run_cancellable(self, argv, should_cancel):
@@ -114,6 +120,8 @@ class FakeRunner:
         for prefix, result in self.results.items():
             if tuple(argv[: len(prefix)]) == prefix:
                 return result
+        if list(argv[:3]) == [MODULE.WAYDROID, "app", "remove"] and len(argv) > 3:
+            self.removed.add(argv[3])
         return MODULE.CommandResult(0)
 
 
@@ -723,7 +731,7 @@ class AndroidRecords(Kinds):
         def capture(argv, timeout=30):
             if list(argv) == [MODULE.WAYDROID, "app", "list"]:
                 self.runner.probes.append(list(argv))
-                return MODULE.CommandResult(0, "", False, next(listing))
+                return MODULE.CommandResult(0, "", False, self.runner.listing(next(listing)))
             return original(argv, timeout)
 
         self.runner.capture = capture

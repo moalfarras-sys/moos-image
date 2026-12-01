@@ -3851,13 +3851,30 @@ class Controller:
         )
         if result.cancelled:
             raise CancelledError("Cancelled")
-        if result.returncode or re.search(
+        refused = bool(result.returncode or re.search(
             r"\b(?:error|failed)\b|session is stopped",
             result.reason,
             re.IGNORECASE,
-        ):
-            raise StoreError(result.reason or "Could not remove the application")
-        android_record_path(package).unlink(missing_ok=True)
+        ))
+        # Android decides, not waydroid's exit status. On the V3 (Waydroid 1.6, 2026-12-01)
+        # `waydroid app remove` answered "Failed with code: -3" (DELETE_FAILED_USER_RESTRICTED)
+        # for every file-installed app and still exited 0, while Android's own
+        # `pm uninstall` over the local debugging connection removed the same app. So a
+        # package still listed is removed once more that way, and only an app Android no
+        # longer lists loses its record.
+        if not refused and package not in (self._android_packages(timeout=10) or set()):
+            android_record_path(package).unlink(missing_ok=True)
+        else:
+            try:
+                adb = self._android_adb()
+            except Exception:
+                raise StoreError(result.reason or "Could not remove the application") from None
+            answer = self.runner.capture([*adb, "shell", "pm", "uninstall", package], timeout=60)
+            listed = self._android_packages(timeout=10)
+            if answer.returncode or listed is None or package in listed:
+                raise StoreError((answer.output or "").strip() or result.reason
+                                 or "Could not remove the application")
+            android_record_path(package).unlink(missing_ok=True)
         # Android deletes an app's own data when the app is removed.
         if delete_data:
             job.update_item(item_id, state="done", progress=100, message="Removed with its data",

@@ -682,6 +682,54 @@ class InstallTests(StoreTestCase):
                 self.assertEqual(document["state"], "success" if case == "whole" else "failed", document)
                 self.assertTrue(plan.path.is_file(), "the source file belongs to the person")
 
+    def test_android_removal_is_what_android_reports_not_waydroids_exit(self):
+        # Measured on the V3 (2026-12-01): `waydroid app remove` printed "Failed with code: -3"
+        # for every file-installed app, exited 0, and the app stayed; `pm uninstall` removed it.
+        from unittest import mock
+        package = "com.example.kept"
+        for adb_available in (True, False):
+            with self.subTest(adb=adb_available):
+                state = {"installed": True}
+
+                class Android(FakeRunner):
+                    def capture(inner, argv, timeout=30):
+                        inner.probes.append(list(argv))
+                        tail = list(argv[1:])
+                        if tail == ["app", "list"]:
+                            return MODULE.CommandResult(0, output=f"packageName: {package}\n" if state["installed"] else "")
+                        if tail == ["status"]:
+                            return MODULE.CommandResult(0, output="Session:\tRUNNING\nIP address:\t192.168.240.112\n")
+                        if argv[0] == "/usr/bin/ip":
+                            return MODULE.CommandResult(0, output='[{"dst":"192.168.240.112","dev":"waydroid0"}]')
+                        if "get-state" in argv:
+                            return MODULE.CommandResult(0, output="device\n")
+                        if argv[-3:-1] == ["pm", "uninstall"]:
+                            state["installed"] = False
+                            return MODULE.CommandResult(0, output="Success\n")
+                        return MODULE.CommandResult(0, output="Session:\tRUNNING\n")
+
+                runner = Android(MODULE.CommandResult(0, "[02:40:18] Failed with code: -3\n"
+                                                         "[02:40:18] Failed to uninstall package: " + package))
+                controller, _ = self.controller([], runner=runner)
+                record = MODULE.android_record_path(package)
+                record.parent.mkdir(parents=True, exist_ok=True)
+                record.write_text('{"schema": 1, "package": "%s"}' % package)
+                job = mock.MagicMock()
+                job.update_item = mock.MagicMock()
+                with mock.patch.object(controller, "_ensure_android_session"), \
+                        mock.patch("shutil.which", return_value="/usr/bin/adb" if adb_available else None), \
+                        mock.patch.object(MODULE.Path, "is_file", lambda self: False if str(self) == "/usr/bin/adb" else MODULE.Path.exists(self)):
+                    if adb_available:
+                        controller._remove_android_package(job, package, package)
+                        self.assertFalse(state["installed"])
+                        self.assertFalse(record.exists(), "the record leaves only with the app")
+                        self.assertTrue(any(p[-3:] == ["pm", "uninstall", package] for p in runner.probes))
+                    else:
+                        with self.assertRaises(MODULE.StoreError):
+                            controller._remove_android_package(job, package, package)
+                        self.assertTrue(state["installed"])
+                        self.assertTrue(record.exists(), "an app Android still lists keeps its record")
+
     def test_system_install_is_treated_as_installed_without_user_duplicate(self):
         adapter = FakeAdapter(system={"org.example.App"})
         controller, _ = self.controller([], adapter=adapter)
