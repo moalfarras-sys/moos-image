@@ -312,6 +312,16 @@ def _member_rel(name: str) -> PurePosixPath:
     return pure
 
 
+# Android's own name for a game's expansion data: main|patch.<versionCode>.<package>.obb.
+# The package in the name decides where Android looks for it (/sdcard/Android/obb/<package>).
+OBB_NAME = re.compile(r"(main|patch)\.([0-9]{1,10})\.([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+)\.obb")
+
+
+def obb_package(name: str) -> str | None:
+    found = OBB_NAME.fullmatch(name)
+    return found[3] if found else None
+
+
 @contextlib.contextmanager
 def _xapk_archive(path: Path):
     try:
@@ -321,12 +331,18 @@ def _xapk_archive(path: Path):
         raise DropError("invalid_xapk") from error
 
 
-def _xapk_members(archive):
+def _xapk_members(archive, *, data: bool = False):
+    """The APK members of an XAPK (and, with data=True, its game data as a second list).
+
+    Game data is accepted only under Android's own expansion name; data the package's
+    manifest.json declares but does not carry makes it incomplete (refused before consent).
+    """
     members = archive.infolist()
     if not members or len(members) > 1024:
         raise DropError("invalid_xapk")
-    apks = []
+    apks, obbs = [], []
     seen = set()
+    declared = set()
     total = 0
     for member in members:
         rel = _member_rel(member.filename)
@@ -343,19 +359,54 @@ def _xapk_members(archive):
                 raise DropError("invalid_xapk") from error
             if not isinstance(metadata, dict):
                 raise DropError("invalid_xapk")
-            if metadata.get("expansions"):
-                raise DropError("xapk_expansion")
-        if name.endswith(".obb") or name.startswith("android/obb/"):
-            raise DropError("xapk_expansion")
-        if not member.is_dir() and name.endswith(".apk"):
-            total += member.file_size
-            if (not member.file_size or total > MAX_SOURCE_BYTES or len(apks) >= 128
-                    or member.file_size > MAX_RATIO * max(1, member.compress_size)):
-                raise DropError("archive_bomb")
-            apks.append(member)
+            expansions = metadata.get("expansions") or []
+            if not isinstance(expansions, list):
+                raise DropError("invalid_xapk")
+            for expansion in expansions:
+                declared_file = expansion.get("file") if isinstance(expansion, dict) else None
+                if not isinstance(declared_file, str):
+                    raise DropError("invalid_xapk")
+                declared.add(str(_member_rel(declared_file)).casefold())
+        if member.is_dir():
+            continue
+        if name.endswith(".obb"):
+            if obb_package(PurePosixPath(member.filename).name) is None:
+                raise DropError("invalid_xapk")
+            target = obbs
+        elif name.endswith(".apk"):
+            target = apks
+        else:
+            continue
+        total += member.file_size
+        if (not member.file_size or total > MAX_SOURCE_BYTES or len(apks) + len(obbs) >= 128
+                or member.file_size > MAX_RATIO * max(1, member.compress_size)):
+            raise DropError("archive_bomb")
+        target.append(member)
+    if declared - seen:
+        raise DropError("xapk_expansion")
     if not apks:
         raise DropError("invalid_xapk")
-    return apks
+    return (apks, obbs) if data else apks
+
+
+def _extract(archive, member, target: Path, cancelled) -> None:
+    with archive.open(member) as source, target.open("xb") as output:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            if cancelled():
+                raise DropError("cancelled")
+            output.write(block)
+
+
+def unpack_xapk_data(path: Path, directory: Path, cancelled):
+    """The XAPK's game data as (Android expansion name, private local copy)."""
+    found = []
+    with _xapk_archive(path) as archive:
+        _apks, obbs = _xapk_members(archive, data=True)
+        for index, member in enumerate(obbs):
+            target = directory / f"data-{index}.obb"
+            _extract(archive, member, target, cancelled)
+            found.append((PurePosixPath(member.filename).name, target))
+    return found
 
 
 def unpack_xapk(path: Path, directory: Path, cancelled):

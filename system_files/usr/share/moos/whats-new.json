@@ -3,6 +3,19 @@
  "_": "What a person can SEE or DO after an update, newest first. One entry per user-visible change, written for the owner of the machine, not for a developer: what it is, where it is, and (when MoOS has a route to it) a way to try it now. 'merged' is when the change reached main (a little later is fine, earlier is not: an entry dated before a machine's previous system is never marked new there); a machine marks an entry new when the system it ran BEFORE the update was built earlier than that. tests/test_whats_new.py reads every entry the way MoOS Settings will.",
  "entries": [
   {
+   "id": "android-xapk",
+   "merged": "2026-12-01T12:00:00Z",
+   "glyph": "spark",
+   "title": {
+    "ar": "تثبيت حزم XAPK في أندرويد",
+    "en": "Install XAPK packages in Android"
+   },
+   "body": {
+    "ar": "افتح ملف ‎.xapk‎ أو اسحبه إلى المتجر: تُثبَّت أجزاء التطبيق معاً، وتُنسخ بيانات اللعبة (OBB) إلى مكانها في أندرويد ويُتحقّق من حجمها. تُرفض الحزمة الناقصة قبل أن يبدأ أي شيء.",
+    "en": "Open a .xapk or drop it on the Store: the app's parts install together and its game data (OBB) is copied where Android looks and checked by size. An incomplete package is refused before anything starts."
+   }
+  },
+  {
    "id": "touchbar-liquid-glass",
    "merged": "2026-12-01T06:00:00Z",
    "glyph": "keyboard",
@@ -993,20 +1006,6 @@
     "en": "Mo AI's brain, key, phone channels and permissions are now one page: System Settings, MoOS, Mo AI. The gear in Mo AI opens it, and a key you type is never shown again."
    },
    "route": "moos://settings/assistant"
-  },
-  {
-   "id": "moos-themes-in-settings",
-   "merged": "2026-09-25T09:00:00Z",
-   "glyph": "ui",
-   "title": {
-    "ar": "ثيمات MoOS داخل الإعدادات",
-    "en": "MoOS Themes lives in Settings"
-   },
-   "body": {
-    "ar": "اختر واحداً من مظاهر MoOS الستة عشر وصورة سطح المكتب ووضوح الزجاج وحركة الخلفية من صفحة واحدة تحت المظهر والأسلوب. يُعلَّم المظهر بعد أن يؤكده سطح المكتب فقط، والتراجع يعيد السابق.",
-    "en": "Choose one of the sixteen MoOS looks, your desktop image, glass clarity and wallpaper motion on one page under Appearance & Style. A look is marked only once the desktop confirms it, and Undo brings the previous one back."
-   },
-   "route": "moos://settings/themes"
   }
  ]
 }

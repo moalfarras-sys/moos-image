@@ -71,7 +71,8 @@ def _pool(strings: list[str], utf8: bool) -> bytes:
 
 def axml(package: str | None, version_code: int | None, version_name: str | int | None = None, *,
          major: int | None = None, code_type: int = 0x10, name_type: int = 0x03,
-         utf8: bool = False, resource_map: bool = True, root: str = "manifest") -> bytes:
+         utf8: bool = False, resource_map: bool = True, root: str = "manifest",
+         split: str | None = None) -> bytes:
     """A compiled AndroidManifest.xml whose <manifest> element carries these attributes."""
     # (name, android.R.attr id, in the android namespace, value type, value)
     attributes = []
@@ -83,6 +84,8 @@ def axml(package: str | None, version_code: int | None, version_name: str | int 
         attributes.append(("versionCodeMajor", 0x01010576, True, 0x10, major))
     if package is not None:
         attributes.append(("package", None, False, 0x03, package))
+    if split is not None:
+        attributes.append(("split", None, False, 0x03, split))
     mapped = [name for name, resource, *_ in attributes if resource is not None]
     texts = [value for *_, kind, value in attributes if kind == 0x03]
     strings = list(dict.fromkeys(mapped + ["android", ANDROID_NS, root]
@@ -134,13 +137,13 @@ def with_signing_block(archive: bytes, block: bytes) -> bytes:
 
 def apk(package: str | None, version_code: int | None, version_name: str | None = None, *,
         signer: bytes | None = b"the publisher's key", scheme: int = V2, payload: bytes = b"",
-        manifest: bytes | None = None) -> bytes:
+        manifest: bytes | None = None, split: str | None = None) -> bytes:
     """A small, real APK; the same arguments give the same bytes."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
         for name, data in (("AndroidManifest.xml",
                             manifest if manifest is not None else axml(package, version_code,
-                                                                       version_name)),
+                                                                       version_name, split=split)),
                            ("classes.dex", b"dex\n035\0" + payload)):
             archive.writestr(zipfile.ZipInfo(name, FIXED_TIME), data)
     body = buffer.getvalue()

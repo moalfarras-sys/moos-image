@@ -41,7 +41,8 @@ STORECTL = os.environ.get("MOOS_STORECTL", "/usr/bin/moos-storectl")
 # code -> (Arabic, English). The words live here, in one place, for every refusal and outcome.
 WORDS = {
     "invalid_xapk": ("تعذّر قراءة حزمة XAPK أو العثور على تطبيق داخلها.", "Cannot read this XAPK or find its APK files."),
-    "xapk_expansion": ("تحتاج هذه اللعبة إلى ملفات بيانات OBB. لم يبدأ التثبيت.", "This game needs OBB expansion data. Installation has not started."),
+    "xapk_expansion": ("هذه الحزمة ناقصة: ملفات بيانات اللعبة (OBB) المذكورة فيها غير موجودة. لم يبدأ التثبيت.",
+                       "This package is incomplete: the game data (OBB) it lists is missing. Installation has not started."),
     "split_connection": ("يتطلب التثبيت المجزّأ اتصال تصحيح مصرحاً به مع أندرويد المحلي.", "Split installation requires an authorized debugging connection to local Android."),
     "split_android_unsupported": (
         "حزم Android المجزّأة غير مدعومة بعد. نزّل ملف APK واحدًا متوافقًا من الناشر؛ لم يُثبّت شيء.",

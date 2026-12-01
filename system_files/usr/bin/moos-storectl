@@ -4123,11 +4123,53 @@ class Controller:
             with tempfile.TemporaryDirectory(dir=directory, prefix="android-parts-") as private:
                 parts = (appdrop.unpack_xapk(snapshot, Path(private), lambda: self._cancelled(job))
                          if plan.kind == "xapk" else [(snapshot.name, snapshot)])
-                self._install_android_parts(job, plan, progress, parts)
+                data = (appdrop.unpack_xapk_data(snapshot, Path(private), lambda: self._cancelled(job))
+                        if plan.kind == "xapk" else [])
+                self._install_android_parts(job, plan, progress, parts, data)
         finally:
             snapshot.unlink(missing_ok=True)
 
-    def _install_android_parts(self, job, plan, progress, parts):
+    def _android_adb(self):
+        """adb to the LOCAL Android only: Waydroid's own address, reached on its waydroid0
+        bridge without a gateway, through the local adb server; anything else is refused."""
+        appdrop = self._appdrop()
+        status = self.runner.capture([WAYDROID, "status"], timeout=4)
+        match = re.search(r"^IP address:\s*([0-9.]+)[ \t]*$", status.output, re.M)
+        if status.returncode or not match:
+            raise appdrop.DropError("split_connection")
+        address = str(ipaddress.IPv4Address(match[1]))
+        route = self.runner.capture(["/usr/bin/ip", "-j", "route", "get", address], timeout=4)
+        routes = json.loads(route.output) if not route.returncode else []
+        if len(routes) != 1 or routes[0].get("dev") != "waydroid0" or routes[0].get("gateway"):
+            raise appdrop.DropError("split_connection")
+        executable = "/usr/bin/adb" if Path("/usr/bin/adb").is_file() else shutil.which("adb")
+        if not executable:
+            raise appdrop.DropError("split_connection")
+        adb = [executable, "-H", "127.0.0.1", "-P", "5037"]
+        device = address + ":5555"
+        connection = self.runner.capture([*adb, "connect", device], timeout=8)
+        ready = self.runner.capture([*adb, "-s", device, "get-state"], timeout=5)
+        if connection.returncode or ready.returncode or ready.output.strip() != "device":
+            raise appdrop.DropError("split_connection")
+        return [*adb, "-s", device]
+
+    def _push_android_data(self, job, adb, package, data):
+        """Copy a game's expansion data where Android looks for it, then read every size back."""
+        appdrop = self._appdrop()
+        folder = f"/sdcard/Android/obb/{package}"
+        made = self.runner.capture([*adb, "shell", "mkdir", "-p", folder], timeout=15)
+        if made.returncode:
+            raise appdrop.DropError("failed", "Android installed the app but refused its game data folder")
+        for name, local in data:
+            remote = f"{folder}/{name}"
+            result = self.runner.run_cancellable([*adb, "push", str(local), remote], lambda: self._cancelled(job))
+            if result.cancelled:
+                raise appdrop.DropError("cancelled")
+            size = self.runner.capture([*adb, "shell", "stat", "-c", "%s", remote], timeout=15)
+            if result.returncode or size.returncode or size.output.strip() != str(local.stat().st_size):
+                raise appdrop.DropError("failed", "Android installed the app but its game data did not arrive whole")
+
+    def _install_android_parts(self, job, plan, progress, parts, data=()):
         appdrop = self._appdrop()
         files = []
         for label, path in parts:
@@ -4145,30 +4187,16 @@ class Controller:
         if len(base_files) != 1:
             raise appdrop.DropError("invalid_xapk")
         base, facts = base_files[0]
+        # Game data belongs to THIS package or the package is not what it claims.
+        if any(appdrop.obb_package(name) != facts.package for name, _local in data):
+            raise appdrop.DropError("invalid_xapk")
         self._ensure_android_session(job)
         progress("integrating_app", None)
+        adb = self._android_adb() if len(files) > 1 or data else None
         if len(files) == 1:
             argv = ["/usr/bin/waydroid", "app", "install", str(base)]
         else:
-            status = self.runner.capture([WAYDROID, "status"], timeout=4)
-            match = re.search(r"^IP address:\s*([0-9.]+)[ \t]*$", status.output, re.M)
-            if status.returncode or not match:
-                raise appdrop.DropError("split_connection")
-            address = str(ipaddress.IPv4Address(match[1]))
-            route = self.runner.capture(["/usr/bin/ip", "-j", "route", "get", address], timeout=4)
-            routes = json.loads(route.output) if not route.returncode else []
-            if len(routes) != 1 or routes[0].get("dev") != "waydroid0" or routes[0].get("gateway"):
-                raise appdrop.DropError("split_connection")
-            executable = "/usr/bin/adb" if Path("/usr/bin/adb").is_file() else shutil.which("adb")
-            if not executable:
-                raise appdrop.DropError("split_connection")
-            adb = [executable, "-H", "127.0.0.1", "-P", "5037"]
-            device = address + ":5555"
-            connection = self.runner.capture([*adb, "connect", device], timeout=8)
-            ready = self.runner.capture([*adb, "-s", device, "get-state"], timeout=5)
-            if connection.returncode or ready.returncode or ready.output.strip() != "device":
-                raise appdrop.DropError("split_connection")
-            argv = [*adb, "-s", device, "install-multiple", "-r", str(base),
+            argv = [*adb, "install-multiple", "-r", str(base),
                     *(str(path) for _, path, _ in files if path != base)]
         result = self.runner.run_cancellable(argv, lambda: self._cancelled(job))
         if result.cancelled:
@@ -4178,6 +4206,8 @@ class Controller:
         pin = PinnedArtifact("", facts.sha256, base.stat().st_size)
         if not self._confirm_android_install(job, plan.slug, facts.package, pin):
             raise appdrop.DropError("failed", "Android did not accept this APK; its existing record was kept")
+        if data:
+            self._push_android_data(job, adb, facts.package, data)
         version = facts.version_name or ""
         if version and not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+_~+-]{0,63}", version):
             version = ""

@@ -620,6 +620,68 @@ class InstallTests(StoreTestCase):
                 self.assertEqual(code == 0, expected == "success")
                 self.assertEqual(runner.spawned, [], "installation must not launch a second desktop")
 
+    def test_xapk_installs_its_parts_together_and_its_game_data_where_android_looks(self):
+        from unittest import mock
+        import types
+        import importlib
+        import zipfile
+        sys.path.insert(0, str(ROOT / "system_files/usr/lib/moos"))
+        appdrop = importlib.import_module("moos_appdrop")
+        fixture_spec = importlib.util.spec_from_file_location(
+            "storectl_xapk_fixture", ROOT / "tests/test_moos_android_apk.py")
+        fixture = importlib.util.module_from_spec(fixture_spec)
+        sys.modules[fixture_spec.name] = fixture
+        fixture_spec.loader.exec_module(fixture)
+        package = "com.example.game"
+        obb = f"main.7.{package}.obb"
+
+        def build(path, obb_name=obb):
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("base.apk", fixture.apk(package, 7, "1.0"))
+                archive.writestr("config.ar.apk", fixture.apk(package, 7, "1.0", split="config.ar"))
+                archive.writestr(f"Android/obb/x/{obb_name}", b"game-data" * 100)
+
+        for case in ("whole", "other package", "short copy"):
+            with self.subTest(case=case):
+                class Android(FakeRunner):
+                    def capture(inner, argv, timeout=30):
+                        inner.probes.append(list(argv))
+                        tail = list(argv[1:])
+                        if tail == ["status"]:
+                            return MODULE.CommandResult(0, output="Session:\tRUNNING\nIP address:\t192.168.240.112\n")
+                        if argv[0] == "/usr/bin/ip":
+                            return MODULE.CommandResult(0, output='[{"dst":"192.168.240.112","dev":"waydroid0"}]')
+                        if "get-state" in argv:
+                            return MODULE.CommandResult(0, output="device\n")
+                        if tail == ["app", "list"]:
+                            return MODULE.CommandResult(0, output=f"packageName: {package}\n")
+                        if argv[-3:-1] == ["-c", "%s"]:
+                            size = 900 if case == "whole" else 899
+                            return MODULE.CommandResult(0, output=f"{size}\n")
+                        return MODULE.CommandResult(0, output="")
+                runner = Android(MODULE.CommandResult(0))
+                controller, _ = self.controller([], runner=runner)
+                plan = types.SimpleNamespace(kind="xapk", supported=True, name="Game",
+                                             path=self.base / f"game {case}.xapk", slug="android-game")
+                build(plan.path, obb if case != "other package" else "main.7.org.other.app.obb")
+                with mock.patch.object(appdrop, "inspect", return_value=plan), \
+                        mock.patch("shutil.which", return_value="/usr/bin/adb"):
+                    code, document = controller.install_file(str(plan.path))
+                commands = [" ".join(c) for c in runner.commands]
+                if case == "other package":
+                    self.assertEqual(document["state"], "failed", document)
+                    self.assertEqual(runner.commands, [], "nothing is installed for data of another package")
+                    continue
+                installs = [c for c in runner.commands if "install-multiple" in c]
+                self.assertEqual(len(installs), 1, commands)
+                self.assertEqual(installs[0][-3:-2], ["-r"], installs[0])
+                pushes = [c for c in runner.commands if "push" in c]
+                self.assertEqual([c[-1] for c in pushes], [f"/sdcard/Android/obb/{package}/{obb}"], commands)
+                self.assertIn(["/usr/bin/adb", "-H", "127.0.0.1", "-P", "5037", "-s", "192.168.240.112:5555",
+                               "shell", "mkdir", "-p", f"/sdcard/Android/obb/{package}"], runner.probes)
+                self.assertEqual(document["state"], "success" if case == "whole" else "failed", document)
+                self.assertTrue(plan.path.is_file(), "the source file belongs to the person")
+
     def test_system_install_is_treated_as_installed_without_user_duplicate(self):
         adapter = FakeAdapter(system={"org.example.App"})
         controller, _ = self.controller([], adapter=adapter)

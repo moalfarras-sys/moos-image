@@ -1591,9 +1591,19 @@ class TheDialogHalf(unittest.TestCase):
             self.assertEqual([(n, f.name, f.read_bytes()) for n, f in parts],
                              [("base.apk", "part-0.apk", b"fixture-base"),
                               ("config.en.apk", "part-1.apk", b"fixture-language")])
+            # Game data under Android's own expansion name travels with the package.
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("base.apk", b"fixture-base")
+                archive.writestr("manifest.json", b'{"expansions":[{"file":"Android/obb/com.example.game/main.7.com.example.game.obb"}]}')
+                archive.writestr("Android/obb/com.example.game/main.7.com.example.game.obb", b"game-data")
+            self.assertEqual(appdrop.sniff(path), "xapk")
+            data = appdrop.unpack_xapk_data(path, root / "data", lambda: False) if (root / "data").mkdir() is None else None
+            self.assertEqual([(n, f.name, f.read_bytes()) for n, f in data],
+                             [("main.7.com.example.game.obb", "data-0.obb", b"game-data")])
+            self.assertEqual(appdrop.obb_package("main.7.com.example.game.obb"), "com.example.game")
             for name, data, code in [
                     ("../unexpected.apk", b"x", "unsafe_archive"),
-                    ("Android/obb/game/main.obb", b"x", "xapk_expansion"),
+                    ("Android/obb/game/main.obb", b"x", "invalid_xapk"),
                     ("manifest.json", b'{"expansions":[{"file":"missing.obb"}]}', "xapk_expansion")]:
                 with self.subTest(name=name), zipfile.ZipFile(path, "w") as archive:
                     archive.writestr("base.apk", b"x")
