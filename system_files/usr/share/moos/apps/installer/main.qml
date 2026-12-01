@@ -136,14 +136,9 @@ ApplicationWindow {
     readonly property color cyan:     Kirigami.Theme.linkColor
     readonly property color violet:   Kirigami.Theme.visitedLinkColor
     readonly property color txt:      Kirigami.Theme.textColor
-    // Secondary text is text a person READS — a description, a label, a hint — so it is the
-    // primary ink at 72%, exactly as MoOS Settings' mutedColor. It used to be
-    // Kirigami.Theme.disabledTextColor, the DISABLED role: KColorScheme fades that 65% toward
-    // the background and tints it, which measures 1.6:1 on the light schemes and 2.4:1 on the
-    // dark ones. 72% measures 4.8-5.1:1 (light) and 8.4-9.9:1 (dark).
-    // tests/test_secondary_text_contrast.py computes it for every shipped scheme.
+    // Readable guidance and control labels share a high-contrast ink across palettes.
     readonly property color txt2:     Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g,
-                                              Kirigami.Theme.textColor.b, 0.72)
+                                              Kirigami.Theme.textColor.b, 0.89)
     readonly property color accentText: Kirigami.Theme.highlightedTextColor
     readonly property color accent: Kirigami.Theme.highlightColor  // ONE accent for the OS: the theme's highlight,
                                       // the same teal the selection ring and the window
@@ -666,14 +661,23 @@ ApplicationWindow {
             anchors.fill: parent
             anchors.margins: 16
             spacing: design.space2
-            Image {
+            RowLayout {
                 Layout.fillWidth: true
-                Layout.preferredHeight: win.fs(82)
-                source: Qt.resolvedUrl("gateway.jpg")
-                fillMode: Image.PreserveAspectCrop
-                Accessible.ignored: true
+                layoutDirection: win.rtl ? Qt.RightToLeft : Qt.LeftToRight
+                Image {
+                    Layout.preferredHeight: win.fs(44); Layout.preferredWidth: win.fs(44)
+                    source: "file:///usr/share/moos/moos-logo.png"
+                    fillMode: Image.PreserveAspectFit
+                    mipmap: true
+                }
+                Text {
+                    text: "MoOS"
+                    color: win.txt
+                    font.family: win.uiFont; font.pixelSize: win.typePx(23); font.weight: Font.Bold
+                }
+                Item { Layout.fillWidth: true }
             }
-            Item { Layout.preferredHeight: design.space2 }
+            Item { Layout.preferredHeight: design.space3 }
             Repeater {
                 model: win.stageNames
                 delegate: RowLayout {
@@ -779,78 +783,52 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             currentIndex: win.step
-            opacity: 0.78 + 0.22 * win.pageReveal
             transform: Translate { x: win.travelDirection * 14 * (1 - win.pageReveal) }
 
             // ════════ 0 · WELCOME / LANGUAGE ════════
             Item {
                 id: hero
+                readonly property bool wide: width >= 820
+                Image {
+                    id: devicePortrait
+                    visible: hero.wide
+                    source: visible ? Qt.resolvedUrl("workstation.jpg") : ""
+                    width: Math.round(hero.width * 0.46)
+                    anchors.top: parent.top; anchors.bottom: parent.bottom
+                    anchors.right: parent.right
+                    fillMode: Image.PreserveAspectCrop
+                    smooth: true
+                    Accessible.ignored: true
+                }
                 ColumnLayout {
-                    anchors.centerIn: parent
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.leftMargin: hero.wide ? win.fs(36) : (hero.width - width) / 2
                     spacing: 0
-                    width: Math.min(640, hero.width - 80)
-
-                    Item {
+                    width: hero.wide ? hero.width - devicePortrait.width - win.fs(72) : Math.min(540, hero.width - 48)
+                    Image {
                         Layout.alignment: Qt.AlignHCenter
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: win.fs(168)
-
-                        Image {
-                            anchors.fill: parent
-                            source: Qt.resolvedUrl("gateway.jpg")
-                            fillMode: Image.PreserveAspectCrop
-                            smooth: true
-                            Accessible.ignored: true
-                        }
-                        Repeater {
-                            model: 2
-                            delegate: Rectangle {
-                                id: ring
-                                required property int index
-                                anchors.centerIn: parent
-                                width: 128 + ring.index * 34
-                                height: width
-                                radius: width / 2
-                                color: "transparent"
-                                border.width: 1
-                                border.color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b,
-                                                      0.34 - ring.index * 0.12)
-                                SequentialAnimation on scale {
-                                    running: hero.visible && win.motionEnabled
-                                    loops: Animation.Infinite
-                                    NumberAnimation { to: 1.06; duration: win.motionEnabled ? 2600 + ring.index * 500 : 0; easing.type: Easing.InOutSine }
-                                    NumberAnimation { to: 1.0;  duration: win.motionEnabled ? 2600 + ring.index * 500 : 0; easing.type: Easing.InOutSine }
-                                }
-                            }
-                        }
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: 120; height: 120; radius: 60
-                            color: win.accent; opacity: 0.14
-                        }
-                        Image {
-                            anchors.centerIn: parent
-                            source: "file:///usr/share/moos/moos-logo.png"
-                            // The largest MoOS mark in the product, on the
-                            // first screen a new owner ever sees. A literal
-                            // sourceSize is a decode CAP, so 104 decoded a
-                            // 104 px bitmap and Qt then stretched it across
-                            // 234 physical pixels on a 4K/225% panel — the
-                            // mark arrived soft exactly where it has to look
-                            // its best. Derive the decode from the real device
-                            // pixels; on a 1x display this is byte-identical
-                            // to the old literal.
-                            width: 104; height: 104
-                            sourceSize: Qt.size(
-                                Math.round(width * Screen.devicePixelRatio),
-                                Math.round(height * Screen.devicePixelRatio))
-                            smooth: true
-                            mipmap: true
-                        }
+                        Layout.preferredWidth: win.fs(76); Layout.preferredHeight: win.fs(76)
+                        source: "file:///usr/share/moos/moos-logo.png"
+                        sourceSize: Qt.size(Math.round(width * Screen.devicePixelRatio),
+                                            Math.round(height * Screen.devicePixelRatio))
+                        mipmap: true
                     }
-
-                    Item { Layout.preferredHeight: win.fs(26) }
-
+                    Text {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: win.tr("تثبيت MoOS", "Install MoOS")
+                        color: win.txt
+                        font.family: win.uiFont; font.pixelSize: win.typePx(42); font.weight: Font.Bold
+                    }
+                    Item { Layout.preferredHeight: win.fs(10) }
+                    Text {
+                        Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter
+                        text: win.tr("اختر لغة التثبيت وسطح المكتب.", "Choose the language for setup and your desktop.")
+                        wrapMode: Text.WordWrap
+                        color: win.txt2; font.family: win.uiFont; font.pixelSize: win.typePx(16)
+                    }
+                    Item { Layout.preferredHeight: win.fs(24) }
                     RowLayout {
                         Layout.alignment: Qt.AlignHCenter
                         spacing: 10
@@ -861,7 +839,7 @@ ApplicationWindow {
                                 id: langPill
                                 required property var modelData
                                 readonly property bool on: win.lang === langPill.modelData.id
-                                Layout.preferredHeight: win.fs(40)
+                                Layout.preferredHeight: Math.max(48, win.fs(48))
                                 implicitWidth: langLabel.implicitWidth + 44
                                 radius: height / 2
                                 color: langPill.on ? win.accent
@@ -875,6 +853,7 @@ ApplicationWindow {
                                 activeFocusOnTab: true
                                 Accessible.role: Accessible.Button
                                 Accessible.name: langPill.modelData.label
+                                Accessible.onPressAction: win.chooseLang(langPill.modelData.id)
                                 Keys.onReturnPressed: win.chooseLang(langPill.modelData.id)
                                 Keys.onSpacePressed: win.chooseLang(langPill.modelData.id)
                                 FocusRing { }
@@ -891,37 +870,7 @@ ApplicationWindow {
                         }
                     }
 
-                    Item { Layout.preferredHeight: win.fs(24) }
-
-                    Text {
-                        Layout.alignment: Qt.AlignHCenter
-                        // Not Welcome's greeting: two different apps opening on the same
-                        // headline read as the same app. This one is about to erase a disk,
-                        // so its first line says INSTALL.
-                        text: win.tr("لنثبّت MoOS", "Let's install MoOS")
-                        color: win.txt
-                        font.family: win.uiFont; font.pixelSize: win.typePx(40); font.weight: Font.Bold
-                    }
-                    Item { Layout.preferredHeight: win.fs(18) }
-                    Text {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
-                        text: win.tr("خطوات قليلة وواضحة — وأنت تقرّر كل شيء.",
-                                     "A few clear steps — you decide everything.")
-                        color: win.txt2
-                        font.family: win.uiFont; font.pixelSize: win.typePx(15); lineHeight: 1.35
-                    }
-                    Item { Layout.preferredHeight: win.fs(10) }
-                    Text {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: win.tr("اختر لغتك — يتبعها النظام كله", "Pick your language — the whole system follows")
-                        color: win.txt2
-                        font.family: win.uiFont; font.pixelSize: win.typePx(12); opacity: 0.8
-                    }
-                    Item { Layout.preferredHeight: win.fs(30) }
-
+                    Item { Layout.preferredHeight: win.fs(32) }
                     Rectangle {
                         Layout.alignment: Qt.AlignHCenter
                         Layout.preferredHeight: win.fs(52)
@@ -1114,22 +1063,29 @@ ApplicationWindow {
                     }
                     Item { Layout.preferredHeight: win.fs(20) }
 
-                    CheckBox {
-                        id: separateChoice
-                        objectName: "installerSeparateDisk"
-                        Layout.alignment: Qt.AlignHCenter
-                        text: win.tr("احتفظ بنظامي وثبّت MoOS على قرص فارغ منفصل",
-                                     "Keep my system and install MoOS on a separate blank drive")
-                        font.family: win.uiFont
-                        font.pixelSize: win.typePx(15)
-                        palette.windowText: win.txt
-                        palette.text: win.txt
-                        palette.base: win.surface
-                        palette.highlight: win.accent
-                        palette.buttonText: win.txt
-                        Layout.minimumHeight: win.fs(44)
-                        checked: win.separateDisk
-                        onToggled: win.separateDisk = checked
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Layout.bottomMargin: design.space2
+                        spacing: design.space2
+                        Repeater {
+                            model: [win.tr("استخدام قرص كامل", "Use an entire drive"),
+                                    win.tr("الاحتفاظ بنظامي على قرص آخر", "Keep my system on another drive")]
+                            delegate: RadioButton {
+                                required property int index
+                                required property string modelData
+                                objectName: index === 1 ? "installerSeparateDisk" : "installerEntireDisk"
+                                Layout.fillWidth: true
+                                Layout.minimumHeight: Math.max(48, win.fs(48))
+                                checked: win.separateDisk === (index === 1)
+                                onClicked: win.separateDisk = index === 1
+                                text: modelData
+                                font.family: win.uiFont; font.pixelSize: win.typePx(15)
+                                palette.windowText: win.txt
+                                palette.text: win.txt
+                                palette.buttonText: win.txt
+                                palette.highlight: win.accent
+                            }
+                        }
                     }
 
                     // probing spinner
@@ -1780,7 +1736,7 @@ ApplicationWindow {
                             text: win.tr("سيُنشأ حسابك عند أول إقلاع. يمكنك تعديل بياناتك لاحقاً من إعدادات النظام.",
                                          "Your account is created on first boot. You can change everything later in Settings.")
                             color: win.txt2
-                            font.family: win.uiFont; font.pixelSize: win.typePx(12); opacity: 0.85
+                            font.family: win.uiFont; font.pixelSize: win.typePx(13)
                         }
                         Item { Layout.preferredHeight: win.fs(8) }
                     }
@@ -2215,34 +2171,32 @@ ApplicationWindow {
                     width: Math.min(620, progressPage.width - 80)
                     spacing: 0
 
-                    // breathing mark keeps the slow copy feeling alive
-                    Item {
+                    // The marker follows the phase reported by the install helper.
+                    RowLayout {
                         Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: win.fs(120); Layout.preferredHeight: win.fs(120)
                         visible: win.instState !== "fail"
+                        spacing: design.space3
                         Repeater {
-                            model: 2
+                            model: ["partition", "format", "copy", "bootloader", "finalize"]
                             delegate: Rectangle {
-                                id: pring
+                                id: phaseMark
                                 required property int index
-                                anchors.centerIn: parent
-                                width: 88 + pring.index * 26
-                                height: width; radius: width / 2
-                                color: "transparent"; border.width: 1
-                                border.color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.30 - pring.index * 0.1)
-                                SequentialAnimation on scale {
-                                    running: progressPage.visible && win.instState === "running" && win.motionEnabled
-                                    loops: Animation.Infinite
-                                    NumberAnimation { to: 1.07; duration: win.motionEnabled ? 2200 + pring.index * 400 : 0; easing.type: Easing.InOutSine }
-                                    NumberAnimation { to: 1.0;  duration: win.motionEnabled ? 2200 + pring.index * 400 : 0; easing.type: Easing.InOutSine }
+                                required property string modelData
+                                readonly property bool current: win.instPhase === modelData
+                                Layout.preferredWidth: win.fs(48)
+                                Layout.preferredHeight: win.fs(48)
+                                radius: design.radiusControl
+                                color: current ? win.accent : win.surface
+                                border.width: 1
+                                border.color: current ? win.accent : win.outline
+                                Behavior on color { ColorAnimation { duration: win.motionEnabled ? design.motionPress : 0 } }
+                                Glyph {
+                                    anchors.centerIn: parent
+                                    name: ["disk", "settings", "download", "system", "check"][phaseMark.index]
+                                    tint: phaseMark.current ? win.accentText : win.txt
+                                    width: 23; height: 23
                                 }
                             }
-                        }
-                        Image {
-                            anchors.centerIn: parent
-                            source: "file:///usr/share/moos/moos-logo.png"
-                            sourceSize.width: 64; sourceSize.height: 64
-                            width: 64; height: 64
                         }
                     }
                     // fail icon
@@ -2318,8 +2272,8 @@ ApplicationWindow {
                             anchors.margins: 14
                             verticalAlignment: Text.AlignVCenter
                             wrapMode: Text.WordWrap
-                            text: win.tr("نكتب كل شيء بعناية. ستُعلمك هذه الشاشة فور الانتهاء.",
-                                         "We're writing everything carefully. This screen will tell you the moment it's done.")
+                            text: win.tr("اترك وسيط التثبيت متصلاً إلى أن تظهر رسالة اكتمال التثبيت.",
+                                         "Keep the installation media connected until setup confirms completion.")
                             color: win.txt2
                             font.family: win.uiFont; font.pixelSize: win.typePx(13)
                         }
@@ -2432,12 +2386,6 @@ ApplicationWindow {
                     Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: win.fs(96)
-                        Image {
-                            anchors.fill: parent
-                            source: Qt.resolvedUrl("horizon.jpg")
-                            fillMode: Image.PreserveAspectCrop
-                            Accessible.ignored: true
-                        }
                         Rectangle {
                             anchors.centerIn: parent
                             width: win.fs(62); height: width; radius: width / 2
