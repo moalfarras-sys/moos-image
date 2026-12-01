@@ -1,9 +1,35 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="640" height="800" viewBox="0 0 640 800">
-<defs>
- <radialGradient id="depth" cx=".23" cy=".13" r="1.12"><stop stop-color="#214554"/><stop offset=".46" stop-color="#111e36"/><stop offset="1" stop-color="#18142e"/></radialGradient>
- <linearGradient id="rim"><stop stop-color="#579aa4"/><stop offset=".4" stop-color="#9be5ed"/><stop offset=".84" stop-color="#7e8dcb"/><stop offset="1" stop-color="#645ca6"/></linearGradient>
- <g id="current" fill="none" stroke="url(#rim)" stroke-width="1.2"><path d="M -160.0 -150.0 C 210.0 12.0, 300.0 108.0, 540.0 -92.0 S 810 -60, 890 -120"/><path d="M -156.1 -135.7 C 202.6 22.4, 293.5 116.7, 542.8 -85.3 S 810 -60, 890 -120"/><path d="M -152.2 -121.3 C 195.2 32.9, 287.0 125.4, 545.7 -78.5 S 810 -60, 890 -120"/><path d="M -148.3 -107.0 C 187.8 43.3, 280.4 134.1, 548.5 -71.8 S 810 -60, 890 -120"/><path d="M -144.3 -92.6 C 180.4 53.7, 273.9 142.8, 551.3 -65.0 S 810 -60, 890 -120"/><path d="M -140.4 -78.3 C 173.0 64.2, 267.4 151.5, 554.1 -58.3 S 810 -60, 890 -120"/><path d="M -136.5 -63.9 C 165.7 74.6, 260.9 160.2, 557.0 -51.6 S 810 -60, 890 -120"/><path d="M -132.6 -49.6 C 158.3 85.0, 254.3 168.9, 559.8 -44.8 S 810 -60, 890 -120"/><path d="M -128.7 -35.2 C 150.9 95.5, 247.8 177.6, 562.6 -38.1 S 810 -60, 890 -120"/><path d="M -124.8 -20.9 C 143.5 105.9, 241.3 186.3, 565.4 -31.3 S 810 -60, 890 -120"/><path d="M -120.9 -6.5 C 136.1 116.3, 234.8 195.0, 568.3 -24.6 S 810 -60, 890 -120"/><path d="M -117.0 7.8 C 128.7 126.8, 228.3 203.7, 571.1 -17.9 S 810 -60, 890 -120"/><path d="M -113.0 22.2 C 121.3 137.2, 221.7 212.3, 573.9 -11.1 S 810 -60, 890 -120"/><path d="M -109.1 36.5 C 113.9 147.7, 215.2 221.0, 576.7 -4.4 S 810 -60, 890 -120"/><path d="M -105.2 50.9 C 106.5 158.1, 208.7 229.7, 579.6 2.3 S 810 -60, 890 -120"/><path d="M -101.3 65.2 C 99.1 168.5, 202.2 238.4, 582.4 9.1 S 810 -60, 890 -120"/><path d="M -97.4 79.6 C 91.7 179.0, 195.7 247.1, 585.2 15.8 S 810 -60, 890 -120"/><path d="M -93.5 93.9 C 84.3 189.4, 189.1 255.8, 588.0 22.6 S 810 -60, 890 -120"/><path d="M -89.6 108.3 C 77.0 199.8, 182.6 264.5, 590.9 29.3 S 810 -60, 890 -120"/><path d="M -85.7 122.6 C 69.6 210.3, 176.1 273.2, 593.7 36.0 S 810 -60, 890 -120"/><path d="M -81.7 137.0 C 62.2 220.7, 169.6 281.9, 596.5 42.8 S 810 -60, 890 -120"/><path d="M -77.8 151.3 C 54.8 231.1, 163.0 290.6, 599.3 49.5 S 810 -60, 890 -120"/><path d="M -73.9 165.7 C 47.4 241.6, 156.5 299.3, 602.2 56.3 S 810 -60, 890 -120"/><path d="M -70.0 180.0 C 40.0 252.0, 150.0 308.0, 605.0 63.0 S 810 -60, 890 -120"/></g></defs>
-<rect width="640" height="800" fill="url(#depth)"/>
-<use href="#current" xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#current" opacity=".5"/>
-<g transform="translate(640 800) rotate(180)" opacity=".42"><use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#current"/></g>
+  <defs>
+    <linearGradient id="glass" x2="1" y2="1">
+      <stop stop-color="#122434"/>
+      <stop offset=".50" stop-color="#091322"/>
+      <stop offset="1" stop-color="#17122b"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#24698b" stop-opacity=".58"/>
+      <stop offset=".54" stop-color="#153957" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#151b34" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="edge" x2="1" y2="1">
+      <stop stop-color="#98eaff" stop-opacity=".46"/>
+      <stop offset=".44" stop-color="#72a9da" stop-opacity=".07"/>
+      <stop offset="1" stop-color="#b796fb" stop-opacity=".27"/>
+    </linearGradient>
+    <linearGradient id="arc" x2="1" y2="1">
+      <stop stop-color="#51baca" stop-opacity="0"/>
+      <stop offset=".34" stop-color="#55b5cd" stop-opacity=".48"/>
+      <stop offset=".66" stop-color="#7e80ea" stop-opacity=".25"/>
+      <stop offset="1" stop-color="#9672eb" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="638" height="798" rx="38" fill="url(#glass)" stroke="url(#edge)" stroke-width="2"/>
+  <ellipse cx="320" cy="400" rx="309" ry="356" fill="url(#light)"/>
+  <g fill="none" stroke="url(#arc)" stroke-width="1.5">
+    <circle cx="320" cy="400" r="205"/>
+    <circle cx="320" cy="400" r="229"/>
+    <ellipse cx="320" cy="400" rx="264" ry="100" transform="rotate(-27 320 400)"/>
+    <ellipse cx="320" cy="400" rx="273" ry="113" transform="rotate(32 320 400)"/>
+  </g>
+  <path d="M66 174 A118 118 0 0 1 184 56 M456 744 A118 118 0 0 0 574 626"
+        fill="none" stroke="url(#edge)" stroke-width="2"/>
 </svg>

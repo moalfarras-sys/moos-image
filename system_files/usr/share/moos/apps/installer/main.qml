@@ -189,7 +189,7 @@ ApplicationWindow {
     readonly property int stepCount: 9
     readonly property var stageNames: [
         tr("لغة التثبيت", "Language"), tr("اكتشف MoOS", "Discover MoOS"),
-        tr("القرص", "Drive"), tr("طريقة التثبيت", "Install method"),
+        tr("اختيار القرص", "Choose a drive"), tr("خطة التخزين", "Storage plan"),
         tr("حساب المستخدم", "Account"), tr("المنطقة الزمنية", "Time zone"),
         tr("مراجعة الاختيارات", "Review"), tr("تثبيت النظام", "Installation"),
         tr("جاهز للإقلاع", "Ready to start")
@@ -369,7 +369,6 @@ ApplicationWindow {
     }
     property bool separateDisk: false
     onSeparateDiskChanged: targetNode = ""
-    property string method: "erase"     // the single MoOS install method (Erase & install)
 
     readonly property string disksPath: win.argValue("--disks=")
     readonly property string cacheDir:  win.argValue("--cache=")
@@ -733,7 +732,7 @@ ApplicationWindow {
                     source: "file:///usr/share/moos/moos-logo.png"
                     sourceSize.width: 34; sourceSize.height: 34
                     Layout.preferredWidth: win.fs(34); Layout.preferredHeight: win.fs(34)
-                    opacity: win.step === win.stepWelcome ? 0 : 1
+                    opacity: win.showRail || win.step === win.stepWelcome ? 0 : 1
                     Behavior on opacity { NumberAnimation { duration: win.motionEnabled ? design.motionGeometry : 0 } }
                 }
 
@@ -748,7 +747,7 @@ ApplicationWindow {
                 Item { Layout.fillWidth: true }
 
                 Row {
-                    visible: !win.showRail
+                    visible: !win.showRail && win.step !== win.stepWelcome && win.step !== win.stepSuccess
                     spacing: 9
                     Repeater {
                         model: win.stepCount
@@ -770,6 +769,7 @@ ApplicationWindow {
 
                 Item { Layout.fillWidth: true }
                 Text {
+                    visible: win.step !== win.stepWelcome && win.step !== win.stepSuccess
                     text: win.tr("خطوة %1 من %2", "Step %1 of %2").arg(win.step + 1).arg(win.stepCount)
                     color: win.txt2
                     font.family: win.uiFont; font.pixelSize: win.typePx(13)
@@ -792,19 +792,22 @@ ApplicationWindow {
                 Item {
                     id: identityPanel
                     visible: hero.wide
-                    width: Math.round(hero.width * 0.47)
+                    width: Math.round(hero.width * 0.45)
                     anchors.top: parent.top; anchors.bottom: parent.bottom
                     anchors.right: parent.right
+                    anchors.rightMargin: win.fs(28)
+                    anchors.bottomMargin: win.fs(22)
                     Image {
                         anchors.fill: parent
                         source: Qt.resolvedUrl("CurrentField.svg")
                         sourceSize: Qt.size(Math.round(width * Screen.devicePixelRatio),
                                             Math.round(height * Screen.devicePixelRatio))
-                        fillMode: Image.PreserveAspectCrop
+                        fillMode: Image.Stretch
+                        Accessible.ignored: true
                     }
                     InstallerMark {
                         anchors.centerIn: parent
-                        width: Math.min(parent.width * 0.76, parent.height * 0.68)
+                        width: Math.min(parent.width * 0.72, parent.height * 0.61)
                         height: width
                         motionAllowed: win.motionEnabled
                     }
@@ -824,7 +827,8 @@ ApplicationWindow {
                     Text {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
-                        text: win.tr("تثبيت MoOS", "Install MoOS")
+                        text: win.tr("مرحباً بك في MoOS", "Welcome to MoOS")
+                        wrapMode: Text.WordWrap
                         color: win.txt
                         font.family: win.uiFont; font.pixelSize: win.typePx(42); font.weight: Font.Bold
                     }
@@ -881,6 +885,7 @@ ApplicationWindow {
                     Rectangle {
                         Layout.alignment: Qt.AlignHCenter
                         Layout.preferredHeight: win.fs(52)
+                        Layout.minimumWidth: win.fs(188)
                         implicitWidth: beginRow.implicitWidth + 64
                         radius: height / 2
                         // The MoOS corner: a command's top-trailing corner is square.
@@ -1070,27 +1075,83 @@ ApplicationWindow {
                     }
                     Item { Layout.preferredHeight: win.fs(20) }
 
-                    RowLayout {
+                    GridLayout {
                         Layout.fillWidth: true
-                        Layout.bottomMargin: design.space2
-                        spacing: design.space2
+                        Layout.bottomMargin: design.space3
+                        columns: width >= win.fs(520) ? 2 : 1
+                        columnSpacing: design.space3
+                        rowSpacing: design.space2
+
                         Repeater {
-                            model: [win.tr("استخدام قرص كامل", "Use an entire drive"),
-                                    win.tr("الاحتفاظ بنظامي على قرص آخر", "Keep my system on another drive")]
+                            model: [
+                                { separate: false, icon: "disk",
+                                  title: win.tr("قرص كامل", "Entire drive"),
+                                  detail: win.tr("يمحو جميع أقسام القرص الذي ستختاره.",
+                                                 "Erases every partition on the drive you select.") },
+                                { separate: true, icon: "shield",
+                                  title: win.tr("بجانب نظامي", "Keep my current system"),
+                                  detail: win.tr("يثبّت MoOS على قرص فارغ منفصل.",
+                                                 "Installs MoOS on a separate blank drive.") }
+                            ]
                             delegate: RadioButton {
-                                required property int index
-                                required property string modelData
-                                objectName: index === 1 ? "installerSeparateDisk" : "installerEntireDisk"
+                                id: storageChoice
+                                required property var modelData
+                                objectName: modelData.separate ? "installerSeparateDisk" : "installerEntireDisk"
+                                text: modelData.title
+                                Accessible.description: modelData.detail
+                                checked: win.separateDisk === modelData.separate
+                                onClicked: win.separateDisk = modelData.separate
                                 Layout.fillWidth: true
-                                Layout.minimumHeight: Math.max(48, win.fs(48))
-                                checked: win.separateDisk === (index === 1)
-                                onClicked: win.separateDisk = index === 1
-                                text: modelData
-                                font.family: win.uiFont; font.pixelSize: win.typePx(15)
-                                palette.windowText: win.txt
-                                palette.text: win.txt
-                                palette.buttonText: win.txt
-                                palette.highlight: win.accent
+                                Layout.minimumWidth: 0
+                                Layout.preferredWidth: win.fs(280)
+                                padding: win.fs(14)
+                                spacing: design.space2
+                                indicator: null
+
+                                background: Rectangle {
+                                    radius: design.radiusCard
+                                    topLeftRadius: LayoutMirroring.enabled ? design.radiusSquare : radius
+                                    topRightRadius: LayoutMirroring.enabled ? radius : design.radiusSquare
+                                    color: storageChoice.checked || storageChoice.hovered ? win.surface : win.canvas
+                                    border.width: storageChoice.checked ? 2 : 1
+                                    border.color: storageChoice.checked ? win.accent : win.outline
+                                    Behavior on color { ColorAnimation { duration: win.motionEnabled ? design.motionFast : 0 } }
+                                }
+
+                                contentItem: RowLayout {
+                                    spacing: design.space2
+                                    Glyph {
+                                        Layout.preferredWidth: win.fs(23); Layout.preferredHeight: win.fs(23)
+                                        name: storageChoice.modelData.icon
+                                        tint: storageChoice.checked ? win.accent : win.txt
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        spacing: design.space1
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: storageChoice.text
+                                            color: win.txt
+                                            wrapMode: Text.WordWrap
+                                            font.family: win.uiFont; font.pixelSize: win.typePx(16); font.weight: Font.DemiBold
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: storageChoice.modelData.detail
+                                            color: win.txt2
+                                            wrapMode: Text.WordWrap
+                                            font.family: win.uiFont; font.pixelSize: win.typePx(13)
+                                        }
+                                    }
+                                    Glyph {
+                                        Layout.preferredWidth: win.fs(18); Layout.preferredHeight: win.fs(18)
+                                        opacity: storageChoice.checked ? 1 : 0
+                                        name: "check"
+                                        tint: win.accent
+                                    }
+                                }
+                                FocusRing { }
                             }
                         }
                     }
@@ -1400,137 +1461,90 @@ ApplicationWindow {
             // ════════ 3 · METHOD ════════
             Item {
                 id: methodPage
+                readonly property var drive: win.targetDisk()
                 ColumnLayout {
                     anchors.centerIn: parent
-                    width: Math.min(760, methodPage.width - 72)
-                    spacing: 0
+                    width: Math.min(640, methodPage.width - 72)
+                    spacing: design.space4
 
                     Text {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: win.tr("كيف نثبّت؟", "How should we install?")
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        text: win.tr("خطة التخزين", "Your storage plan")
                         color: win.txt
                         font.family: win.uiFont; font.pixelSize: win.typePx(30); font.weight: Font.Bold
                     }
-                    Item { Layout.preferredHeight: win.fs(8) }
-                    Text {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: win.tr("راجع طريقة تهيئة القرص قبل إعداد حسابك.", "Review how the drive will be prepared before creating your account.")
-                        color: win.txt2
-                        font.family: win.uiFont; font.pixelSize: win.typePx(14)
-                    }
-                    Item { Layout.preferredHeight: win.fs(26) }
 
-                    Repeater {
-                        model: [
-                            { id: "erase", glyph: "bolt",
-                              ar: win.separateDisk ? "ثبّت على القرص المنفصل" : "امسح وثبّت", en: win.separateDisk ? "Install on the separate drive" : "Erase & install",
-                              arDesc: win.separateDisk ? "سيُهيّأ القرص الفارغ. اختر النظام عند التشغيل من قائمة إقلاع الجهاز." : "ستُمحى جميع الأقسام والملفات على القرص المحدد.",
-                              enDesc: win.separateDisk ? "Formats the blank drive. Use the firmware boot menu to choose a system at startup." : "Erases every partition and file on the selected drive." }
-                        ]
-                        delegate: Rectangle {
-                            id: methodCard
-                            required property var modelData
-                            readonly property bool selected: win.method === methodCard.modelData.id
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: win.fs(118)
-                            Layout.bottomMargin: 16
-                            radius: design.radiusCard
-                            // The MoOS corner: the top-trailing corner is square.
-                            topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
-                            topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
-                            color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b,
-                                           methodHover.hovered || methodCard.selected ? 0.95 : 0.6)
-                            border.width: methodCard.selected ? 2 : 1
-                            border.color: methodCard.selected ? win.accent : win.outline
-                            Behavior on color { ColorAnimation { duration: win.motionEnabled ? design.motionPress : 0 } }
-                            Behavior on border.color { ColorAnimation { duration: win.motionEnabled ? design.motionPress : 0 } }
-                            HoverHandler { id: methodHover }
-                            TapHandler { onTapped: win.method = methodCard.modelData.id }
-                            activeFocusOnTab: true
-                            Accessible.role: Accessible.Button
-                            Accessible.name: win.tr(methodCard.modelData.ar, methodCard.modelData.en)
-                            Keys.onReturnPressed: win.method = methodCard.modelData.id
-                            Keys.onSpacePressed: win.method = methodCard.modelData.id
-                            FocusRing { }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: storagePlan.implicitHeight + win.fs(40)
+                        radius: design.radiusCard
+                        topLeftRadius: LayoutMirroring.enabled ? design.radiusSquare : radius
+                        topRightRadius: LayoutMirroring.enabled ? radius : design.radiusSquare
+                        border.width: 1
+                        border.color: win.outline
+                        color: win.surface
+
+                        ColumnLayout {
+                            id: storagePlan
+                            anchors.fill: parent
+                            anchors.margins: win.fs(20)
+                            spacing: design.space3
 
                             RowLayout {
-                                anchors.fill: parent
-                                anchors.margins: 18
-                                spacing: design.space4
-                                Rectangle {
-                                    Layout.preferredWidth: win.fs(56); Layout.preferredHeight: win.fs(56)
-                                    Layout.alignment: Qt.AlignTop
-                                    radius: design.radiusCard
-                                    // The MoOS corner: the top-trailing corner is square.
-                                    topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
-                                    topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
-                                    color: methodCard.selected
-                                           ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.18)
-                                           : Qt.rgba(win.raised.r, win.raised.g, win.raised.b, 0.9)
-                                    Glyph {
-                                        anchors.centerIn: parent
-                                        name: methodCard.modelData.glyph
-                                        tint: methodCard.selected ? win.accent : win.txt
-                                        width: 28; height: 28
-                                    }
+                                Layout.fillWidth: true
+                                spacing: design.space3
+                                Glyph {
+                                    Layout.preferredWidth: win.fs(36); Layout.preferredHeight: win.fs(36)
+                                    name: "disk"
+                                    tint: win.accent
                                 }
                                 ColumnLayout {
                                     Layout.fillWidth: true
-                                    spacing: design.space1
                                     Text {
-                                        text: win.tr(methodCard.modelData.ar, methodCard.modelData.en)
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                        horizontalAlignment: win.rtl ? Text.AlignRight : Text.AlignLeft
+                                        textFormat: Text.PlainText
+                                        text: methodPage.drive ? methodPage.drive.model || methodPage.drive.node : ""
                                         color: win.txt
-                                        font.family: win.uiFont; font.pixelSize: win.typePx(18); font.weight: Font.DemiBold
+                                        font.family: win.uiFont; font.pixelSize: win.typePx(20); font.weight: Font.Bold
                                     }
                                     Text {
                                         Layout.fillWidth: true
-                                        text: win.tr(methodCard.modelData.arDesc, methodCard.modelData.enDesc)
+                                        wrapMode: Text.Wrap
+                                        horizontalAlignment: win.rtl ? Text.AlignRight : Text.AlignLeft
+                                        textFormat: Text.PlainText
+                                        text: methodPage.drive ? methodPage.drive.node + "  ·  " + methodPage.drive.sizeH : ""
                                         color: win.txt2
-                                        font.family: win.uiFont; font.pixelSize: win.typePx(13); lineHeight: 1.3
-                                        wrapMode: Text.WordWrap
-                                    }
-                                }
-                                Rectangle {
-                                    Layout.preferredWidth: win.fs(26); Layout.preferredHeight: win.fs(26)
-                                    Layout.alignment: Qt.AlignVCenter
-                                    radius: height / 2
-                                    color: methodCard.selected ? win.accent : "transparent"
-                                    border.width: methodCard.selected ? 0 : 1
-                                    border.color: win.outline
-                                    Glyph {
-                                        visible: methodCard.selected
-                                        anchors.centerIn: parent
-                                        name: "check"; tint: win.accentText; width: 14; height: 14
+                                        font.family: win.uiFont; font.pixelSize: win.typePx(14)
                                     }
                                 }
                             }
-                        }
-                    }
-
-                    // plain "what happens" strip
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 4
-                        spacing: design.space2
-                        Repeater {
-                            model: [
-                                { g: "check",  ar: "يُمحى كامل القرص المختار.", en: "The selected disk is fully erased." },
-                                { g: "bolt",   ar: "يُنسخ MoOS ويُهيّأ للإقلاع.", en: "MoOS is copied and made bootable." },
-                                { g: "danger", ar: "بياناتك القديمة لا يمكن استرجاعها بعدها.", en: "Your old data can't be recovered afterward." }
-                            ]
-                            delegate: RowLayout {
-                                id: whatRow
-                                required property var modelData
+                            MoUI.Separator {
                                 Layout.fillWidth: true
-                                spacing: 10
-                                Glyph { name: whatRow.modelData.g
-                                        tint: whatRow.modelData.g === "danger" ? win.danger : win.txt2
-                                        width: 16; height: 16 }
+                                Layout.preferredHeight: design.borderHairline
+                                separatorColor: win.outline
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: design.space3
+                                Glyph {
+                                    Layout.preferredWidth: win.fs(20); Layout.preferredHeight: win.fs(20)
+                                    name: win.separateDisk ? "shield" : "danger"
+                                    tint: win.separateDisk ? win.accent : win.danger
+                                }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: win.tr(whatRow.modelData.ar, whatRow.modelData.en)
-                                    color: win.txt2
-                                    font.family: win.uiFont; font.pixelSize: win.typePx(13)
+                                    wrapMode: Text.WordWrap
+                                    text: win.separateDisk
+                                          ? win.tr("يُهيّأ القرص الفارغ وحده. يمكنك اختيار النظام من قائمة إقلاع الجهاز.",
+                                                   "Setup formats the blank drive. Choose a system from the firmware boot menu.")
+                                          : win.tr("ستُمحى جميع الأقسام والملفات على هذا القرص عند تأكيد التثبيت.",
+                                                   "All partitions and files on this drive are erased when you confirm installation.")
+                                    color: win.txt
+                                    font.family: win.uiFont; font.pixelSize: win.typePx(15)
                                 }
                             }
                         }
@@ -2587,6 +2601,14 @@ ApplicationWindow {
             Layout.preferredHeight: win.navPages ? 84 : 12
             Behavior on Layout.preferredHeight { NumberAnimation { duration: win.motionEnabled ? design.motionPress : 0 } }
 
+            Rectangle {
+                visible: win.navPages
+                anchors.top: parent.top
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.leftMargin: win.fs(28); anchors.rightMargin: win.fs(28)
+                height: 1
+                color: win.outline
+            }
             RowLayout {
                 visible: win.navPages
                 anchors.fill: parent
