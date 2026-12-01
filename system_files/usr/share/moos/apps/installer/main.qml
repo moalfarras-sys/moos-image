@@ -1038,6 +1038,14 @@ ApplicationWindow {
                         Layout.alignment: Qt.AlignHCenter
                         text: win.tr("احتفظ بنظامي وثبّت MoOS على قرص فارغ منفصل",
                                      "Keep my system and install MoOS on a separate blank drive")
+                        font.family: win.uiFont
+                        font.pixelSize: win.typePx(15)
+                        palette.windowText: win.txt
+                        palette.text: win.txt
+                        palette.base: win.surface
+                        palette.highlight: win.accent
+                        palette.buttonText: win.txt
+                        Layout.minimumHeight: win.fs(44)
                         checked: win.separateDisk
                         onToggled: win.separateDisk = checked
                     }

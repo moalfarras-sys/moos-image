@@ -2331,6 +2331,11 @@ ApplicationWindow {
                         Layout.minimumHeight: win.fs(44)
                         text: win.rtl ? "إعدادات ميرا" : "Mira settings"
                         icon.name: "configure"
+                        font.family: win.uiFont
+                        font.pixelSize: win.typePx(15)
+                        palette.button: win.surface
+                        palette.buttonText: win.txt
+                        palette.highlight: win.accent
                         onClicked: Qt.openUrlExternally("moos://settings/assistant")
                     }
 
