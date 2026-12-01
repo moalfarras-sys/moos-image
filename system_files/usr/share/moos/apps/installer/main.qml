@@ -958,6 +958,9 @@ ApplicationWindow {
                     Layout.preferredHeight: win.fs(36)
                     implicitWidth: tryRow.implicitWidth + win.fs(30)
                     radius: height / 2
+                    // The MoOS corner: a command's top-trailing corner is square.
+                    topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
+                    topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
                     color: tryHover.hovered ? Qt.alpha(win.txt, 0.14) : Qt.alpha(win.txt, 0.07)
                     border.width: 1; border.color: Qt.alpha(win.txt, 0.16)
                     HoverHandler { id: tryHover }
