@@ -74,6 +74,75 @@ def is_painted(item) -> bool:
     return True
 
 
+MOTION_SCENE = """
+import QtQuick
+Item {
+    width: 800; height: 600
+    LiquidBackdrop { objectName: "backdrop"; anchors.fill: parent; alive: true
+                     base: "#101820"; accent: "#3daee9"; second: "#9b6cf0"; third: "#2bd1c4" }
+    GlassMark { objectName: "mark"; width: 200; height: 200; motionAllowed: true; alive: true
+                accent: "#3daee9"; accent2: "#9b6cf0" }
+}
+"""
+
+
+def motion_rests(qml: Path, engine, app, pump) -> list[str]:
+    """The setup glass moves when woken, rests when its cycles end, wakes again on the next
+    interaction, keeps moving only while the install runs, and never moves with animations
+    off. A page left alone must do no animation work (tests/test_moos_app_visual_polish.py
+    holds the installer page itself to that; these are the components it now uses)."""
+    from PySide6.QtCore import QObject, QUrl
+    from PySide6.QtQml import QQmlComponent
+    problems = []
+    component = QQmlComponent(engine)
+    component.setData(MOTION_SCENE.encode(), QUrl.fromLocalFile(str(qml.parent / "motion-probe.qml")))
+    scene = component.create()
+    if scene is None:
+        return ["the glass components did not load: " + "; ".join(e.toString() for e in component.errors())]
+    pump(0.3)
+    backdrop = scene.findChild(QObject, "backdrop")
+    mark = scene.findChild(QObject, "mark")
+    drifts = backdrop.findChildren(QObject, "moosBackdropDrift")
+    glint = mark.findChild(QObject, "moosGlassGlint")
+    breath = mark.findChild(QObject, "moosGlassBreath")
+    if len(drifts) != 3 or glint is None or breath is None:
+        return [f"motion probe could not find the animations ({len(drifts)} drifts)"]
+    if not all(a.property("running") for a in drifts) or not glint.property("running"):
+        problems.append("woken glass does not move")
+    # The finite cycles end: everything rests. The mark's three glints are left to end on
+    # their own (about 14 s; Qt's complete() does not end a woken multi-loop group); the
+    # pools' single 46-52 s drift is completed.
+    for animation in drifts:
+        animation.complete()
+    import time as _time
+    started = _time.monotonic()
+    while glint.property("running") and _time.monotonic() - started < 20:
+        pump(0.25)
+    pump(0.2)
+    if any(a.property("running") for a in (*drifts, glint, breath)):
+        problems.append("the glass keeps animating after its cycles ended (a resting page does work)")
+    if mark.property("awake"):
+        problems.append("the mark did not come to rest")
+    # A person acts: one more cycle.
+    backdrop.metaObject().invokeMethod(backdrop, "wake")
+    mark.setProperty("alive", False); pump(0.05); mark.setProperty("alive", True)
+    pump(0.2)
+    if not all(a.property("running") for a in drifts) or not glint.property("running"):
+        problems.append("an interaction does not wake the glass again")
+    # The install runs: it keeps moving through any number of cycles.
+    backdrop.setProperty("sustain", True); mark.setProperty("sustain", True)
+    pump(0.2)
+    if glint.property("loops") != -1 or any(a.property("loops") != -1 for a in drifts):
+        problems.append("the glass does not keep moving while the install runs")
+    # Animations off: nothing moves at all.
+    mark.setProperty("motionAllowed", False)
+    pump(0.2)
+    if glint.property("running") or breath.property("running"):
+        problems.append("the mark moves with animations off")
+    scene.deleteLater()
+    return problems
+
+
 def probe(qml: Path, imports: list[str], language: str, disks: Path, output: Path | None) -> dict:
     from PySide6.QtCore import QEvent, QLocale, QRectF, qInstallMessageHandler
     from PySide6.QtGui import QGuiApplication
@@ -129,11 +198,26 @@ def probe(qml: Path, imports: list[str], language: str, disks: Path, output: Pat
                 assert window_rect.contains(page_rect.adjusted(1, 1, -1, -1)), \
                     f"step {step} page leaves the window at {width}x{height}"
 
-                def check(item, clip):
+                def check(item, clip, card=None):
                     if not item.isVisible() or item.opacity() <= 0.01:
                         return
                     rect = item.mapRectToScene(QRectF(0, 0, item.width(), item.height()))
                     shown = rect.intersected(clip) if clip is not None else rect
+                    names = []
+                    meta = item.metaObject()
+                    while meta is not None:
+                        names.append(meta.className()); meta = meta.superClass()
+                    # A fitting card can still clip its contents: text inside a painted card or
+                    # button must stay inside it (Dec 1: an Arabic sample line ran out of the
+                    # language card, Arabic lines being taller than the Latin ones it was sized for).
+                    if card is not None and "QQuickText" in names and is_painted(item) \
+                            and shown.width() > 1 and shown.height() > 1 \
+                            and not card[0].adjusted(-1, -1, 1, 1).contains(shown):
+                        report["violations"].append(
+                            {"size": f"{width}x{height}", "step": step,
+                             "item": "text leaves its card: " + str(item.property("text"))[:40],
+                             "rect": [round(shown.x()), round(shown.y()), round(shown.width()), round(shown.height())],
+                             "page": [round(card[0].x()), round(card[0].y()), round(card[0].width()), round(card[0].height())]})
                     if item is not page and is_painted(item) and shown.width() > 1 and shown.height() > 1:
                         report["checked"] += 1
                         if not page_rect.adjusted(-1, -1, 1, 1).contains(shown):
@@ -146,8 +230,12 @@ def probe(qml: Path, imports: list[str], language: str, disks: Path, output: Pat
                     child_clip = clip
                     if item.clip():
                         child_clip = rect if clip is None else rect.intersected(clip)
+                    child_card = card
+                    if "QQuickRectangle" in names and "QQuickText" not in names and is_painted(item) \
+                            and item.width() > 40 and item.height() > 24:
+                        child_card = (rect,)
                     for child in item.childItems():
-                        check(child, child_clip)
+                        check(child, child_clip, child_card)
 
                 check(page, None)
                 name = PRIMARY.get(step)
@@ -173,6 +261,7 @@ def probe(qml: Path, imports: list[str], language: str, disks: Path, output: Pat
                 if output is not None:
                     frame = root.grabWindow()
                     frame.save(str(output / f"fit-{language}-{width}x{height}-step{step}.png"))
+        report["motion"] = motion_rests(qml, engine, app, pump)
         faults = [w for w in warnings if any(word in w for word in
                   ("ReferenceError", "TypeError", "Binding loop", "binding loop", "Unable to assign"))]
         report["qml_faults"] = faults[:20]
@@ -230,7 +319,8 @@ def main() -> int:
             report = json.loads(report_path.read_text())
             print(json.dumps({"language": language, "painted_items_checked": report["checked"],
                               "violations": len(report["violations"]), "unreachable": len(report["unreachable"]),
-                              "qml_faults": len(report["qml_faults"])}, ensure_ascii=False))
+                              "qml_faults": len(report["qml_faults"]),
+                              "motion_problems": len(report.get("motion", [None]))}, ensure_ascii=False))
             if report["checked"] < 200:
                 failures.append(f"{language}: only {report['checked']} painted items were measured")
             for v in report["violations"][:25]:
@@ -240,13 +330,16 @@ def main() -> int:
                 failures.append(f"{language} {u['size']} step {u['step']}: {u['action']} unreachable")
             for fault in report["qml_faults"]:
                 failures.append(f"{language}: QML fault: {fault}")
+            for problem in report.get("motion", ["the motion probe did not run"]):
+                failures.append(f"{language}: motion: {problem}")
     if failures:
         print("MoOS installer fit gate failed:")
         for failure in failures:
             print(" - " + failure)
         return 1
     print("MoOS installer fit gate passed: 9 steps x 6 sizes x 2 languages, every painted item inside "
-          "its page or a scrolling area, every primary action reachable")
+          "its page or a scrolling area, every primary action reachable; the glass moves only when woken "
+          "or installing and rests otherwise")
     return 0
 
 
