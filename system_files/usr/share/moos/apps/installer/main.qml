@@ -789,30 +789,37 @@ ApplicationWindow {
             Item {
                 id: hero
                 readonly property bool wide: width >= 820
-                Image {
-                    id: devicePortrait
+                Item {
+                    id: identityPanel
                     visible: hero.wide
-                    source: visible ? Qt.resolvedUrl("workstation.jpg") : ""
-                    width: Math.round(hero.width * 0.46)
+                    width: Math.round(hero.width * 0.47)
                     anchors.top: parent.top; anchors.bottom: parent.bottom
                     anchors.right: parent.right
-                    fillMode: Image.PreserveAspectCrop
-                    smooth: true
-                    Accessible.ignored: true
+                    Image {
+                        anchors.fill: parent
+                        source: Qt.resolvedUrl("CurrentField.svg")
+                        sourceSize: Qt.size(Math.round(width * Screen.devicePixelRatio),
+                                            Math.round(height * Screen.devicePixelRatio))
+                        fillMode: Image.PreserveAspectCrop
+                    }
+                    InstallerMark {
+                        anchors.centerIn: parent
+                        width: Math.min(parent.width * 0.76, parent.height * 0.68)
+                        height: width
+                        motionAllowed: win.motionEnabled
+                    }
                 }
                 ColumnLayout {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     anchors.leftMargin: hero.wide ? win.fs(36) : (hero.width - width) / 2
                     spacing: 0
-                    width: hero.wide ? hero.width - devicePortrait.width - win.fs(72) : Math.min(540, hero.width - 48)
-                    Image {
+                    width: hero.wide ? hero.width - identityPanel.width - win.fs(72) : Math.min(540, hero.width - 48)
+                    InstallerMark {
+                        visible: !hero.wide
                         Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: win.fs(76); Layout.preferredHeight: win.fs(76)
-                        source: "file:///usr/share/moos/moos-logo.png"
-                        sourceSize: Qt.size(Math.round(width * Screen.devicePixelRatio),
-                                            Math.round(height * Screen.devicePixelRatio))
-                        mipmap: true
+                        Layout.preferredWidth: win.fs(112); Layout.preferredHeight: win.fs(112)
+                        motionAllowed: win.motionEnabled
                     }
                     Text {
                         Layout.fillWidth: true
@@ -1600,6 +1607,7 @@ ApplicationWindow {
                                 Accessible.name: win.tr("اسم المستخدم", "Username")
                                 onTextChanged: win.acctUser = text.toLowerCase()
                             }
+                            FocusRing { visible: userInput.activeFocus }
                             Text {
                                 visible: userInput.text === ""
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1648,6 +1656,7 @@ ApplicationWindow {
                                 Accessible.name: win.tr("الاسم الكامل (اختياري)", "Full name (optional)")
                                 onTextChanged: win.acctFull = text
                             }
+                            FocusRing { visible: fullInput.activeFocus }
                         }
                         Item { Layout.preferredHeight: win.fs(22) }
 
@@ -1675,6 +1684,7 @@ ApplicationWindow {
                                     Accessible.name: win.tr("كلمة السر", "Password")
                                     onTextChanged: win.acctPass = text
                                 }
+                                FocusRing { visible: passInput.activeFocus }
                                 Text {
                                     visible: passInput.text === ""
                                     anchors.verticalCenter: parent.verticalCenter
@@ -1705,6 +1715,7 @@ ApplicationWindow {
                                     Accessible.name: win.tr("أعد كلمة السر", "Repeat password")
                                     onTextChanged: win.acctPass2 = text
                                 }
+                                FocusRing { visible: pass2Input.activeFocus }
                                 Text {
                                     visible: pass2Input.text === ""
                                     anchors.verticalCenter: parent.verticalCenter

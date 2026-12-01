@@ -1504,7 +1504,8 @@ if inst_qml.is_file():
     require("moalfarras.space" in _iq,
             "the installer's finish screen does not carry the moalfarras.space signature")
 # The QR asset the finish screen shows must ship.
-require(Path("/usr/share/moos/apps/installer/workstation.jpg").is_file(),
+require(all(Path("/usr/share/moos", asset).is_file() for asset in (
+    "moos-logo.svg", "apps/installer/CurrentField.svg", "apps/installer/InstallerMark.qml")),
         "the installer welcome illustration is missing")
 require(Path("/usr/share/moos/apps/installer/qr-moalfarras.png").is_file(),
         "the installer QR code asset is missing")
