@@ -329,8 +329,13 @@ class FirstPartyKeyboardViewportTests(unittest.TestCase):
                 "settingsFlick", "searchList",
             ),
             "welcome": ("appsFlick", "installFlick"),
-            "installer": ("diskFlick", "accountFlick", "zoneList"),
+            # The installer's pages scroll through one FitPage component (Dec 1: a centred
+            # column slid under the header and buttons); the disk page is one of them.
+            "installer": ("fitPage", "accountFlick", "zoneList"),
         }
+        installer = app_source("installer")
+        self.assertRegex(installer, r"FitPage \{\s*\n\s*id: diskPage\b",
+                         "the disk page must scroll through the shared FitPage pane")
         for app, panes in expected_panes.items():
             source = app_source(app)
             with self.subTest(app=app):
