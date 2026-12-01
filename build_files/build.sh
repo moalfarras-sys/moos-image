@@ -2157,6 +2157,10 @@ unset -v _mira_home _mira_imports _mira_pages _mira_face _mira_rc _mira_pyc _lum
 # host it. Prove its actual shipped launcher/runtime in a private session.
 python3 /ctx/verify_community_client.py
 python3 /ctx/verify_installer_timezones.py --native
+# Every installer page fits between its header and its Back/Next row at the live-USB
+# sizes (640x400 upward), Arabic and English: centring once hid the erase warning and
+# the hold-to-erase button under the window's own chrome at 640x480.
+python3 /ctx/verify_installer_fit.py --native
 
 # The desktop's own sound, in the phone's tab — for EVERY edition, not just cloud.
 #
