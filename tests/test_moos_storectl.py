@@ -677,25 +677,51 @@ class InstallTests(StoreTestCase):
                 self.assertEqual(installs[0][-3:-2], ["-r"], installs[0])
                 pushes = [c for c in runner.commands if "push" in c]
                 self.assertEqual([c[-1] for c in pushes], [f"/sdcard/Android/obb/{package}/{obb}"], commands)
-                self.assertIn(["/usr/bin/adb", "-H", "127.0.0.1", "-P", "5037", "-s", "192.168.240.112:5555",
+                self.assertIn(["/usr/bin/adb", "-H", "localhost", "-P", "5037", "-s", "192.168.240.112:5555",
                                "shell", "mkdir", "-p", f"/sdcard/Android/obb/{package}"], runner.probes)
                 self.assertEqual(document["state"], "success" if case == "whole" else "failed", document)
+                # Android keeps the app even when its game data did not arrive whole: so does the
+                # Store, so the app can still be opened, updated or removed from MoOS.
+                self.assertTrue(MODULE.android_record_path(package).is_file(), case)
+                MODULE.android_record_path(package).unlink()
                 self.assertTrue(plan.path.is_file(), "the source file belongs to the person")
 
     def test_android_removal_is_what_android_reports_not_waydroids_exit(self):
         # Measured on the V3 (2026-12-01): `waydroid app remove` printed "Failed with code: -3"
         # for every file-installed app, exited 0, and the app stayed; `pm uninstall` removed it.
+        # Only Android's own list decides: never waydroid's or pm's exit, never an unreadable list.
         from unittest import mock
         package = "com.example.kept"
-        for adb_available in (True, False):
-            with self.subTest(adb=adb_available):
-                state = {"installed": True}
+        refused = MODULE.CommandResult(0, "[02:40:18] Failed with code: -3\n"
+                                          "[02:40:18] Failed to uninstall package: " + package)
+        cases = {
+            # case: (waydroid's answer, adb, list readable, pm exit, reads still listing it, removed?)
+            "waydroid refuses, pm removes": (refused, True, True, 0, 0, True),
+            "no debugging connection": (refused, False, True, 0, 0, False),
+            "pm exits non-zero, Android no longer lists it": (refused, True, True, 1, 0, True),
+            "Android publishes the removal late": (MODULE.CommandResult(0), True, True, 0, 3, True),
+            "the list cannot be read": (MODULE.CommandResult(0), True, False, 0, 0, False),
+        }
+        for case, (answer, adb_available, readable, pm_exit, late, removed) in cases.items():
+            with self.subTest(case=case):
+                state = {"installed": True, "late": late, "pm": 0}
 
                 class Android(FakeRunner):
+                    def run_cancellable(inner, argv, should_cancel):
+                        inner.commands.append(list(argv))
+                        if argv[1:3] == ["app", "remove"] and answer.returncode == 0 and "Failed" not in answer.reason:
+                            state["installed"] = False
+                        return answer
+
                     def capture(inner, argv, timeout=30):
                         inner.probes.append(list(argv))
                         tail = list(argv[1:])
                         if tail == ["app", "list"]:
+                            if not readable:
+                                return MODULE.CommandResult(1, output="")
+                            if not state["installed"] and state["late"]:
+                                state["late"] -= 1
+                                return MODULE.CommandResult(0, output=f"packageName: {package}\n")
                             return MODULE.CommandResult(0, output=f"packageName: {package}\n" if state["installed"] else "")
                         if tail == ["status"]:
                             return MODULE.CommandResult(0, output="Session:\tRUNNING\nIP address:\t192.168.240.112\n")
@@ -704,31 +730,93 @@ class InstallTests(StoreTestCase):
                         if "get-state" in argv:
                             return MODULE.CommandResult(0, output="device\n")
                         if argv[-3:-1] == ["pm", "uninstall"]:
+                            state["pm"] += 1
                             state["installed"] = False
-                            return MODULE.CommandResult(0, output="Success\n")
+                            return MODULE.CommandResult(pm_exit, output="Success\n" if pm_exit == 0
+                                                        else "Failure [DELETE_FAILED_INTERNAL_ERROR]\n")
                         return MODULE.CommandResult(0, output="Session:\tRUNNING\n")
 
-                runner = Android(MODULE.CommandResult(0, "[02:40:18] Failed with code: -3\n"
-                                                         "[02:40:18] Failed to uninstall package: " + package))
+                runner = Android(answer)
                 controller, _ = self.controller([], runner=runner)
                 record = MODULE.android_record_path(package)
                 record.parent.mkdir(parents=True, exist_ok=True)
                 record.write_text('{"schema": 1, "package": "%s"}' % package)
                 job = mock.MagicMock()
-                job.update_item = mock.MagicMock()
                 with mock.patch.object(controller, "_ensure_android_session"), \
+                        mock.patch.object(MODULE, "ANDROID_REMOVE_CONFIRM_SECONDS", 0.2), \
+                        mock.patch.object(MODULE, "ANDROID_ADB_READY_SECONDS", 0.05), \
+                        mock.patch.object(MODULE, "ANDROID_READBACK_STEP", 0.0), \
                         mock.patch("shutil.which", return_value="/usr/bin/adb" if adb_available else None), \
                         mock.patch.object(MODULE.Path, "is_file", lambda self: False if str(self) == "/usr/bin/adb" else MODULE.Path.exists(self)):
-                    if adb_available:
+                    if removed:
                         controller._remove_android_package(job, package, package)
-                        self.assertFalse(state["installed"])
                         self.assertFalse(record.exists(), "the record leaves only with the app")
-                        self.assertTrue(any(p[-3:] == ["pm", "uninstall", package] for p in runner.probes))
                     else:
                         with self.assertRaises(MODULE.StoreError):
                             controller._remove_android_package(job, package, package)
-                        self.assertTrue(state["installed"])
-                        self.assertTrue(record.exists(), "an app Android still lists keeps its record")
+                        self.assertTrue(record.exists(), "an app Android may still have keeps its record")
+                if case == "Android publishes the removal late":
+                    self.assertEqual(state["pm"], 0, "a removal published late is not removed twice")
+                if case == "the list cannot be read":
+                    self.assertEqual(state["pm"], 1, "pm is tried, and its Success alone is not believed")
+
+    def test_adb_reaches_only_local_android_and_waits_for_one_that_is_starting(self):
+        # adb starts its own server only for the name "localhost" (127.0.0.1 counts as remote),
+        # and a container that has just started has no address and no adbd for a few seconds.
+        from unittest import mock
+        device = "192.168.240.112:5555"
+        cases = {
+            # case: (reads without an address, reads with adbd offline, route device, outcome)
+            "ready": (0, 0, "waydroid0", "adb"),
+            "starting": (2, 2, "waydroid0", "adb"),
+            "never starts": (10 ** 6, 0, "waydroid0", "refused"),
+            "another network": (0, 0, "eth0", "refused at once"),
+        }
+        for case, (no_address, offline, dev, outcome) in cases.items():
+            with self.subTest(case=case):
+                state = {"no_address": no_address, "offline": offline}
+
+                class Android(FakeRunner):
+                    def capture(inner, argv, timeout=30):
+                        inner.probes.append(list(argv))
+                        if list(argv[1:]) == ["status"]:
+                            if state["no_address"]:
+                                state["no_address"] -= 1
+                                return MODULE.CommandResult(0, output="Session:\tRUNNING\n")
+                            return MODULE.CommandResult(0, output="Session:\tRUNNING\nIP address:\t192.168.240.112\n")
+                        if argv[0] == "/usr/bin/ip":
+                            return MODULE.CommandResult(0, output='[{"dst":"192.168.240.112","dev":"%s"}]' % dev)
+                        if "get-state" in argv:
+                            if state["offline"]:
+                                state["offline"] -= 1
+                                return MODULE.CommandResult(1, output="error: device offline\n")
+                            return MODULE.CommandResult(0, output="device\n")
+                        return MODULE.CommandResult(0, output="")
+
+                runner = Android()
+                controller, _ = self.controller([], runner=runner)
+                with mock.patch.object(MODULE, "ANDROID_ADB_READY_SECONDS", 0.3), \
+                        mock.patch.object(MODULE, "ANDROID_READBACK_STEP", 0.0), \
+                        mock.patch("shutil.which", return_value="/usr/bin/adb"), \
+                        mock.patch.object(MODULE.Path, "is_file", lambda self: False if str(self) == "/usr/bin/adb" else MODULE.Path.exists(self)):
+                    if outcome == "adb":
+                        self.assertEqual(controller._android_adb(),
+                                         ["/usr/bin/adb", "-H", "localhost", "-P", "5037", "-s", device])
+                        self.assertIn(["/usr/bin/adb", "-H", "localhost", "-P", "5037", "start-server"], runner.probes)
+                        self.assertFalse(any("127.0.0.1" in p for probe in runner.probes for p in probe),
+                                         "adb never starts a server for 127.0.0.1")
+                    else:
+                        with self.assertRaises(Exception) as caught:
+                            controller._android_adb()
+                        self.assertEqual(getattr(caught.exception, "code", None), "split_connection")
+                statuses = sum(1 for p in runner.probes if list(p[1:]) == ["status"])
+                if outcome == "refused at once":
+                    self.assertEqual(statuses, 1, "a route off the local bridge is never retried")
+                    self.assertFalse(any("connect" in p for p in runner.probes), "nothing is connected")
+                elif case == "starting":
+                    self.assertEqual(statuses, 5, "two reads without an address, two with adbd offline, one ready")
+                elif case == "never starts":
+                    self.assertGreater(statuses, 1, "a starting Android is waited for")
 
     def test_system_install_is_treated_as_installed_without_user_duplicate(self):
         adapter = FakeAdapter(system={"org.example.App"})

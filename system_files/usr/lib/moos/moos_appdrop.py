@@ -69,6 +69,7 @@ MAX_ASAR_HEADER_BYTES = 4 * 1024 ** 2
 MAX_ASAR_HEADER_ENTRIES = 50_000
 
 SUPPORTED = ("appimage", "archive", "flatpakref", "xapk")
+WAYDROID_BINARY = os.environ.get("MOOS_APPDROP_WAYDROID", "/usr/bin/waydroid")
 HANDOFF = {"rpm": "rpm", "windows": "foreign", "android": "foreign"}
 ARCHIVE_SUFFIXES = (".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2", ".tar.zst", ".tar", ".zip")
 MAIN_CATEGORIES = {"AudioVideo", "Audio", "Video", "Development", "Education", "Game", "Graphics",
@@ -278,6 +279,9 @@ def _plan(path: Path, kind: str, name: str, slug: str) -> Plan:
             raise DropError("name_taken", str(plan.target))
     elif not plan.handoff and not plan.supported:
         plan.refusal = {"deb": "deb_not_native", "flatpak": "bundle_unsupported"}.get(kind, "unknown_kind")
+    if kind == "xapk" and not Path(WAYDROID_BINARY).exists():
+        # Cloud and ARM ship no Android engine: say so before asking for consent.
+        plan.supported, plan.refusal = False, "android_unavailable"
     return plan
 
 
@@ -342,6 +346,7 @@ def _xapk_members(archive, *, data: bool = False):
         raise DropError("invalid_xapk")
     apks, obbs = [], []
     seen = set()
+    obb_names = set()
     declared = set()
     total = 0
     for member in members:
@@ -370,8 +375,11 @@ def _xapk_members(archive, *, data: bool = False):
         if member.is_dir():
             continue
         if name.endswith(".obb"):
-            if obb_package(PurePosixPath(member.filename).name) is None:
+            base = PurePosixPath(member.filename).name
+            # Every expansion file lands in one Android folder by its own name.
+            if obb_package(base) is None or base.casefold() in obb_names:
                 raise DropError("invalid_xapk")
+            obb_names.add(base.casefold())
             target = obbs
         elif name.endswith(".apk"):
             target = apks

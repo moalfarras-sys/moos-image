@@ -108,6 +108,10 @@ VENDOR_CHECK_SECONDS = 45
 ANDROID_READBACK_SECONDS = 5.0
 ANDROID_INSTALL_CONFIRM_SECONDS = 15.0
 ANDROID_READBACK_STEP = 0.25
+# A container that has just started needs a few seconds for its address and adbd.
+ANDROID_ADB_READY_SECONDS = 30.0
+# PackageManager may publish a removal a moment after waydroid returns.
+ANDROID_REMOVE_CONFIRM_SECONDS = 3.0
 
 # moos_vendor_rpm's stable failure codes, each with the key the window says it in (jobPhrases holds
 # the Arabic and English words). tests/test_store_job_language.py holds this table to the module's
@@ -3862,19 +3866,27 @@ class Controller:
         # `pm uninstall` over the local debugging connection removed the same app. So a
         # package still listed is removed once more that way, and only an app Android no
         # longer lists loses its record.
-        if not refused and package not in (self._android_packages(timeout=10) or set()):
-            android_record_path(package).unlink(missing_ok=True)
-        else:
+        def gone(seconds: float) -> bool:
+            # PackageManager may publish a removal a moment late; an unreadable list is not "gone".
+            deadline = time.monotonic() + seconds
+            while True:
+                listed = self._android_packages(timeout=10)
+                if listed is not None and package not in listed:
+                    return True
+                if time.monotonic() >= deadline:
+                    return False
+                time.sleep(ANDROID_READBACK_STEP)
+
+        if not (not refused and gone(ANDROID_REMOVE_CONFIRM_SECONDS)):
             try:
                 adb = self._android_adb()
             except Exception:
                 raise StoreError(result.reason or "Could not remove the application") from None
             answer = self.runner.capture([*adb, "shell", "pm", "uninstall", package], timeout=60)
-            listed = self._android_packages(timeout=10)
-            if answer.returncode or listed is None or package in listed:
+            if not gone(ANDROID_REMOVE_CONFIRM_SECONDS):
                 raise StoreError((answer.output or "").strip() or result.reason
                                  or "Could not remove the application")
-            android_record_path(package).unlink(missing_ok=True)
+        android_record_path(package).unlink(missing_ok=True)
         # Android deletes an app's own data when the app is removed.
         if delete_data:
             job.update_item(item_id, state="done", progress=100, message="Removed with its data",
@@ -4146,29 +4158,40 @@ class Controller:
         finally:
             snapshot.unlink(missing_ok=True)
 
-    def _android_adb(self):
+    def _android_adb(self, *, wait: float | None = None):
         """adb to the LOCAL Android only: Waydroid's own address, reached on its waydroid0
-        bridge without a gateway, through the local adb server; anything else is refused."""
+        bridge without a gateway, through the adb server on this computer; anything else
+        is refused. adb starts that server itself only for "localhost" (127.0.0.1 counts as
+        a remote host), and a container that has just started needs a few seconds for its
+        address and adbd, so the whole check is retried until a bounded deadline."""
         appdrop = self._appdrop()
-        status = self.runner.capture([WAYDROID, "status"], timeout=4)
-        match = re.search(r"^IP address:\s*([0-9.]+)[ \t]*$", status.output, re.M)
-        if status.returncode or not match:
-            raise appdrop.DropError("split_connection")
-        address = str(ipaddress.IPv4Address(match[1]))
-        route = self.runner.capture(["/usr/bin/ip", "-j", "route", "get", address], timeout=4)
-        routes = json.loads(route.output) if not route.returncode else []
-        if len(routes) != 1 or routes[0].get("dev") != "waydroid0" or routes[0].get("gateway"):
-            raise appdrop.DropError("split_connection")
         executable = "/usr/bin/adb" if Path("/usr/bin/adb").is_file() else shutil.which("adb")
         if not executable:
             raise appdrop.DropError("split_connection")
-        adb = [executable, "-H", "127.0.0.1", "-P", "5037"]
-        device = address + ":5555"
-        connection = self.runner.capture([*adb, "connect", device], timeout=8)
-        ready = self.runner.capture([*adb, "-s", device, "get-state"], timeout=5)
-        if connection.returncode or ready.returncode or ready.output.strip() != "device":
-            raise appdrop.DropError("split_connection")
-        return [*adb, "-s", device]
+        adb = [executable, "-H", "localhost", "-P", "5037"]
+        deadline = time.monotonic() + (ANDROID_ADB_READY_SECONDS if wait is None else wait)
+        while True:
+            try:
+                status = self.runner.capture([WAYDROID, "status"], timeout=4)
+                match = re.search(r"^IP address:\s*([0-9.]+)[ \t]*$", status.output, re.M)
+                if status.returncode or not match:
+                    raise ValueError("no Android address yet")
+                address = str(ipaddress.IPv4Address(match[1]))
+                route = self.runner.capture(["/usr/bin/ip", "-j", "route", "get", address], timeout=4)
+                routes = json.loads(route.output) if not route.returncode else []
+                if len(routes) != 1 or routes[0].get("dev") != "waydroid0" or routes[0].get("gateway"):
+                    raise appdrop.DropError("split_connection")  # not the local bridge: never retried
+                device = address + ":5555"
+                self.runner.capture([*adb, "start-server"], timeout=10)
+                connection = self.runner.capture([*adb, "connect", device], timeout=8)
+                ready = self.runner.capture([*adb, "-s", device, "get-state"], timeout=5)
+                if connection.returncode or ready.returncode or ready.output.strip() != "device":
+                    raise ValueError("adbd not ready")
+                return [*adb, "-s", device]
+            except ValueError:
+                if time.monotonic() >= deadline:
+                    raise appdrop.DropError("split_connection") from None
+                time.sleep(ANDROID_READBACK_STEP)
 
     def _push_android_data(self, job, adb, package, data):
         """Copy a game's expansion data where Android looks for it, then read every size back."""
@@ -4223,13 +4246,15 @@ class Controller:
         pin = PinnedArtifact("", facts.sha256, base.stat().st_size)
         if not self._confirm_android_install(job, plan.slug, facts.package, pin):
             raise appdrop.DropError("failed", "Android did not accept this APK; its existing record was kept")
-        if data:
-            self._push_android_data(job, adb, facts.package, data)
         version = facts.version_name or ""
         if version and not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+_~+-]{0,63}", version):
             version = ""
+        # Android keeps the app now: so does the Store, even if its game data fails below,
+        # so the app can still be opened, updated or removed from MoOS.
         self._write_android_record(facts.package, sha256=facts.sha256, source="file",
                                    version=version, file_name=plan.path.name[:255])
+        if data:
+            self._push_android_data(job, adb, facts.package, data)
 
     def remove_file(self, slug: str) -> tuple[int, dict[str, Any]]:
         appdrop = self._appdrop()

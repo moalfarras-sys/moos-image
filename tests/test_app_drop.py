@@ -1612,6 +1612,80 @@ class TheDialogHalf(unittest.TestCase):
                     appdrop.sniff(path)
                 self.assertEqual(caught.exception.code, code)
 
+    def test_two_expansion_files_with_one_android_name_are_refused(self):
+        # Every OBB lands in /sdcard/Android/obb/<package>/ by its own name: two members that
+        # share it would silently overwrite each other there, in any folder and in any case
+        # (Android's emulated storage ignores case).
+        with tempfile.TemporaryDirectory() as raw:
+            path = Path(raw) / "game.xapk"
+            for first in ("other/main.7.com.example.game.obb", "Android/obb/x/main.7.com.Example.game.obb"):
+                with self.subTest(first=first), zipfile.ZipFile(path, "w") as archive:
+                    archive.writestr("base.apk", b"x")
+                    archive.writestr(first, b"one")
+                    archive.writestr("Android/obb/com.example.game/main.7.com.example.game.obb", b"two")
+                with self.assertRaises(appdrop.DropError) as caught:
+                    appdrop.sniff(path)
+                self.assertEqual(caught.exception.code, "invalid_xapk")
+            with zipfile.ZipFile(path, "w") as archive:      # control: main and patch are two files
+                archive.writestr("base.apk", b"x")
+                archive.writestr("main.7.com.example.game.obb", b"one")
+                archive.writestr("patch.7.com.example.game.obb", b"two")
+            self.assertEqual(appdrop.sniff(path), "xapk")
+
+    def cli(self):
+        import runpy
+        return runpy.run_path(str(ROOT / "system_files/usr/bin/moos-app-drop"))["handle"].__globals__
+
+    def test_an_edition_without_android_refuses_xapk_before_consent(self):
+        namespace = self.cli()
+        with tempfile.TemporaryDirectory() as raw:
+            path = Path(raw) / "game.xapk"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("base.apk", b"x")
+            for engine, asked in (("/nonexistent/waydroid", False), (sys.executable, True)):
+                with self.subTest(engine=engine), \
+                        mock.patch.object(appdrop, "WAYDROID_BINARY", engine), \
+                        mock.patch.object(appdrop, "check_source", return_value=path), \
+                        mock.patch.dict(namespace, {"ask": mock.Mock(return_value=False), "tell": mock.Mock(),
+                                                    "storectl": mock.Mock()}):
+                    plan = appdrop.inspect(str(path))
+                    self.assertEqual((plan.supported, plan.refusal),
+                                     (True, "") if asked else (False, "android_unavailable"))
+                    self.assertEqual(namespace["handle"](str(path)), 0 if asked else 2)
+                    self.assertEqual(namespace["ask"].called, asked)
+                    namespace["storectl"].assert_not_called()
+                    if not asked:
+                        namespace["tell"].assert_called_once_with(namespace["words"]("android_unavailable"), error=True)
+
+    def test_a_broken_xapk_in_applications_is_explained_once_and_the_scan_goes_on(self):
+        namespace = self.cli()
+        with tempfile.TemporaryDirectory() as raw:
+            home = Path(raw)
+            apps = home / "Applications"
+            apps.mkdir()
+            (apps / "a-broken.xapk").write_bytes(b"PK\x03\x04not-a-zip")
+            (apps / "b-notes.txt").write_text("a document someone keeps here")
+            with zipfile.ZipFile(apps / "c-game.xapk", "w") as archive:
+                archive.writestr("base.apk", b"x")
+            environment = {k: v for k, v in os.environ.items() if k != "XDG_DATA_HOME"}
+            environment["HOME"] = str(home)
+            with mock.patch.dict(os.environ, environment, clear=True), \
+                    mock.patch.object(appdrop, "WAYDROID_BINARY", sys.executable), \
+                    mock.patch.object(namespace["time"], "sleep"), \
+                    mock.patch.dict(namespace, {"ask": mock.Mock(return_value=False), "tell": mock.Mock(),
+                                                "storectl": mock.Mock()}):
+                self.assertEqual(namespace["scan"](), 2, "the refusal is the scan's status")
+                namespace["tell"].assert_called_once_with(namespace["words"]("invalid_xapk"), error=True)
+                self.assertEqual(namespace["ask"].call_count, 1, "the next app file is still offered")
+                namespace["storectl"].assert_not_called()
+                namespace["tell"].reset_mock()
+                namespace["ask"].reset_mock()
+                self.assertEqual(namespace["scan"](), 0)
+                namespace["tell"].assert_not_called()
+                namespace["ask"].assert_not_called()
+            remembered = json.loads((home / ".local/share/moos/appdrop/declined.json").read_text())
+            self.assertEqual(sorted(stamp.split(":")[0] for stamp in remembered), ["a-broken.xapk", "c-game.xapk"])
+
     def test_malformed_split_bundles_are_refused_before_consent(self):
         import runpy
         from unittest import mock
