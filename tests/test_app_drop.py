@@ -1579,7 +1579,30 @@ class ThroughTheStore(Home):
 
 
 class TheDialogHalf(unittest.TestCase):
-    def test_split_android_bundles_are_refused_before_consent(self):
+    def test_xapk_extracts_only_private_names_and_refuses_missing_game_data(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            path = root / "example.XAPK"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("app/base.apk", b"fixture-base")
+                archive.writestr("config.en.apk", b"fixture-language")
+            self.assertEqual(appdrop.sniff(path), "xapk")
+            parts = appdrop.unpack_xapk(path, root, lambda: False)
+            self.assertEqual([(n, f.name, f.read_bytes()) for n, f in parts],
+                             [("base.apk", "part-0.apk", b"fixture-base"),
+                              ("config.en.apk", "part-1.apk", b"fixture-language")])
+            for name, data, code in [
+                    ("../unexpected.apk", b"x", "unsafe_archive"),
+                    ("Android/obb/game/main.obb", b"x", "xapk_expansion"),
+                    ("manifest.json", b'{"expansions":[{"file":"missing.obb"}]}', "xapk_expansion")]:
+                with self.subTest(name=name), zipfile.ZipFile(path, "w") as archive:
+                    archive.writestr("base.apk", b"x")
+                    archive.writestr(name, data)
+                with self.assertRaises(appdrop.DropError) as caught:
+                    appdrop.sniff(path)
+                self.assertEqual(caught.exception.code, code)
+
+    def test_malformed_split_bundles_are_refused_before_consent(self):
         import runpy
         from unittest import mock
         cli = runpy.run_path(str(ROOT / "system_files/usr/bin/moos-app-drop"))

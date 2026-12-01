@@ -1718,6 +1718,7 @@ python3 /ctx/verify_memory_policy.py --root /
 bash /ctx/verify_wallet_preference.sh
 bash /ctx/verify_flatpak_transaction.sh
 python3 /ctx/verify_app_updates.py --root /
+update-mime-database /usr/share/mime
 python3 /ctx/android_session_policy.py verify --edition "$MOOS_EDITION"
 
 

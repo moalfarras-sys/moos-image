@@ -49,7 +49,7 @@
         "en": "Android apps"
       },
       "claims": {
-        "extensions": ["apk"],
+        "extensions": ["apk", "xapk"],
         "mime": ["application/vnd.android.package-archive"]
       },
       "runtimes": [

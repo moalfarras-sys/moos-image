@@ -68,7 +68,7 @@ MAX_ICON_BYTES = 4 * 1024 ** 2
 MAX_ASAR_HEADER_BYTES = 4 * 1024 ** 2
 MAX_ASAR_HEADER_ENTRIES = 50_000
 
-SUPPORTED = ("appimage", "archive", "flatpakref")
+SUPPORTED = ("appimage", "archive", "flatpakref", "xapk")
 HANDOFF = {"rpm": "rpm", "windows": "foreign", "android": "foreign"}
 ARCHIVE_SUFFIXES = (".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2", ".tar.zst", ".tar", ".zip")
 MAIN_CATEGORIES = {"AudioVideo", "Audio", "Video", "Development", "Education", "Game", "Graphics",
@@ -158,7 +158,11 @@ def sniff(path: Path) -> str:
     if lower.endswith(".flatpak"):
         return "flatpak"
     if head[:4] == b"PK\x03\x04":
-        if lower.endswith((".xapk", ".apks")):
+        if lower.endswith(".xapk"):
+            with _xapk_archive(path) as archive:
+                _xapk_members(archive)
+            return "xapk"
+        if lower.endswith(".apks"):
             raise DropError("split_android_unsupported", path.name)
         return "android" if lower.endswith(".apk") else "archive"
     if (head[:2] == b"\x1f\x8b" or head[:6] == b"\xfd7zXZ\x00" or head[:3] == b"BZh"
@@ -172,7 +176,7 @@ def sniff(path: Path) -> str:
 def display_name(file_name: str) -> str:
     """`Obsidian-1.8.9-x86_64.AppImage` -> `Obsidian`; `blender-4.3.2-linux-x64.tar.xz` -> `Blender`."""
     stem = file_name
-    for suffix in (".appimage", ".flatpakref", *ARCHIVE_SUFFIXES):
+    for suffix in (".appimage", ".flatpakref", ".xapk", *ARCHIVE_SUFFIXES):
         if stem.lower().endswith(suffix):
             stem = stem[: -len(suffix)]
             break
@@ -272,7 +276,7 @@ def _plan(path: Path, kind: str, name: str, slug: str) -> Plan:
         if plan.target.is_symlink() or (plan.target.exists() and not plan.replaces):
             # A folder the person made themselves is never overwritten or adopted.
             raise DropError("name_taken", str(plan.target))
-    elif not plan.handoff:
+    elif not plan.handoff and not plan.supported:
         plan.refusal = {"deb": "deb_not_native", "flatpak": "bundle_unsupported"}.get(kind, "unknown_kind")
     return plan
 
@@ -306,6 +310,67 @@ def _member_rel(name: str) -> PurePosixPath:
     if pure.is_absolute() or ".." in pure.parts or not pure.parts:
         raise DropError("unsafe_archive", f"path leaves the archive: {name!r}")
     return pure
+
+
+@contextlib.contextmanager
+def _xapk_archive(path: Path):
+    try:
+        with zipfile.ZipFile(path) as archive:
+            yield archive
+    except (zipfile.BadZipFile, NotImplementedError, RuntimeError) as error:
+        raise DropError("invalid_xapk") from error
+
+
+def _xapk_members(archive):
+    members = archive.infolist()
+    if not members or len(members) > 1024:
+        raise DropError("invalid_xapk")
+    apks = []
+    seen = set()
+    total = 0
+    for member in members:
+        rel = _member_rel(member.filename)
+        name = str(rel).casefold()
+        if name in seen or member.flag_bits & 1 or stat.S_ISLNK(member.external_attr >> 16):
+            raise DropError("unsafe_archive")
+        seen.add(name)
+        if name == "manifest.json":
+            if member.file_size > 1024 * 1024:
+                raise DropError("invalid_xapk")
+            try:
+                metadata = json.loads(archive.read(member))
+            except (ValueError, UnicodeError) as error:
+                raise DropError("invalid_xapk") from error
+            if not isinstance(metadata, dict):
+                raise DropError("invalid_xapk")
+            if metadata.get("expansions"):
+                raise DropError("xapk_expansion")
+        if name.endswith(".obb") or name.startswith("android/obb/"):
+            raise DropError("xapk_expansion")
+        if not member.is_dir() and name.endswith(".apk"):
+            total += member.file_size
+            if (not member.file_size or total > MAX_SOURCE_BYTES or len(apks) >= 128
+                    or member.file_size > MAX_RATIO * max(1, member.compress_size)):
+                raise DropError("archive_bomb")
+            apks.append(member)
+    if not apks:
+        raise DropError("invalid_xapk")
+    return apks
+
+
+def unpack_xapk(path: Path, directory: Path, cancelled):
+    paths = []
+    with _xapk_archive(path) as archive:
+        for index, member in enumerate(_xapk_members(archive)):
+            # Local names are entirely ours. No archive path reaches the filesystem.
+            target = directory / f"part-{index}.apk"
+            with archive.open(member) as source, target.open("xb") as output:
+                for block in iter(lambda: source.read(1024 * 1024), b""):
+                    if cancelled():
+                        raise DropError("cancelled")
+                    output.write(block)
+            paths.append((PurePosixPath(member.filename).name, target))
+    return paths
 
 
 def _safe_member_path(root: Path, name: str) -> Path:

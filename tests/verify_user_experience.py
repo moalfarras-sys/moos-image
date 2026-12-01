@@ -6253,7 +6253,7 @@ require("/var/lib/waydroid" in read(_waydroid_tmpfiles),
         "waydroid tmpfiles must create its canonical writable /var/lib/waydroid home")
 require("waydroid_data_t" in read(_waydroid_tmpfiles),
         "waydroid tmpfiles must restore the SELinux waydroid_data_t label")
-require("_core_power+=(waydroid gamemode mangohud steam-devices)" in build_sh,
+require("_core_power+=(waydroid android-tools gamemode mangohud steam-devices)" in build_sh,
         "build.sh must install Waydroid on desktop editions")
 require("_core_power+=(wine)" in build_sh,
         "build.sh must install wine system-wide so Windows .exe files actually run")
@@ -6995,7 +6995,7 @@ require('moos|moos-nvidia|moos-cloud)' in _build_sh_raw,
 require("if is_desktop; then\n    dnf5 -y install gamescope" in _build_sh_raw,
         "the gaming host stack must be desktop-only — a headless VPS has no display "
         "and no controller to justify it")
-require("_core_power+=(waydroid gamemode mangohud steam-devices)" in _build_sh_raw,
+require("_core_power+=(waydroid android-tools gamemode mangohud steam-devices)" in _build_sh_raw,
         "waydroid and the gamepad/VR udev rules must be desktop-only in the Core "
         "Power list")
 for _cloud_promise, _why in (
