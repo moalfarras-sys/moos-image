@@ -1195,11 +1195,10 @@ ApplicationWindow {
                                 // The MoOS corner: a command's top-trailing corner is square.
                                 topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
                                 topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
-                                gradient: Gradient {
-                                    orientation: Gradient.Horizontal
-                                    GradientStop { position: 0.0; color: beginHover.hovered ? Qt.lighter(win.accent, 1.12) : win.accent }
-                                    GradientStop { position: 1.0; color: Qt.lighter(win.accent, beginHover.hovered ? 1.25 : 1.12) }
-                                }
+                                // Keep the theme's measured selection foreground/background pair.
+                                color: win.accent
+                                border.width: beginHover.hovered ? design.focusWidth : 0
+                                border.color: Qt.alpha(win.accentText, 0.4)
                                 HoverHandler { id: beginHover }
                                 TapHandler { onTapped: win.goNext() }
                                 activeFocusOnTab: true
@@ -1326,8 +1325,9 @@ ApplicationWindow {
                         // The MoOS corner: a command's top-trailing corner is square.
                         topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
                         topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
-                        color: sellNextHover.hovered ? Qt.lighter(win.accent, 1.08) : win.accent
-                        Behavior on color { ColorAnimation { duration: win.motionEnabled ? design.motionFast : 0 } }
+                        color: win.accent
+                        border.width: sellNextHover.hovered ? design.focusWidth : 0
+                        border.color: Qt.alpha(win.accentText, 0.4)
                         HoverHandler { id: sellNextHover }
                         TapHandler { onTapped: win.goNext() }
                         activeFocusOnTab: true
@@ -2718,7 +2718,9 @@ ApplicationWindow {
                                 // The MoOS corner: a command's top-trailing corner is square.
                                 topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
                                 topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
-                                color: retryHover.hovered ? Qt.lighter(win.accent, 1.08) : win.accent
+                                color: win.accent
+                                border.width: retryHover.hovered ? design.focusWidth : 0
+                                border.color: Qt.alpha(win.accentText, 0.4)
                                 HoverHandler { id: retryHover }
                                 TapHandler { onTapped: win.startInstall() }
                                 activeFocusOnTab: true
@@ -2820,7 +2822,9 @@ ApplicationWindow {
                             // The MoOS corner: a command's top-trailing corner is square.
                             topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
                             topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
-                            color: rebootHover.hovered ? Qt.lighter(win.accent, 1.08) : win.accent
+                            color: win.accent
+                            border.width: rebootHover.hovered ? design.focusWidth : 0
+                            border.color: Qt.alpha(win.accentText, 0.4)
                             HoverHandler { id: rebootHover }
                             TapHandler { onTapped: Qt.openUrlExternally("moos://installer/reboot") }
                             activeFocusOnTab: true
@@ -3015,7 +3019,9 @@ ApplicationWindow {
                         implicitWidth: nextRow.implicitWidth + 52
                         radius: height / 2
                         opacity: ready ? 1 : 0.45
-                        color: nextHover.hovered ? Qt.lighter(win.accent, 1.08) : win.accent
+                        color: win.accent
+                        border.width: nextHover.hovered ? design.focusWidth : 0
+                        border.color: Qt.alpha(win.accentText, 0.4)
                         enabled: installerNavNext.ready
                         HoverHandler { id: nextHover; enabled: parent.ready }
                         TapHandler {
