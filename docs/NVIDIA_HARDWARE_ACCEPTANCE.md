@@ -35,7 +35,12 @@ After login, correlate the selected DRM device and splash plugin in the local
 `/var/log/plymouth-debug.log` (when available) with monotonic startup and
 handoff times from `journalctl -b -o short-monotonic -u plymouth-start.service -u plymouth-quit.service -u display-manager.service`.
 Keep the trace private. Film the monitor from the first MoOS frame through the
-greeter. The theme animates for 45 refreshes at 25 Hz and then rests. A late
+greeter. The theme's entrance takes 45 refreshes at 25 Hz (1.8 s); after that the
+glass keeps moving until handoff (a glint along the rim every 3.2 s and a slow
+sheen breath), so a frame that stays identical for several seconds is a stalled
+renderer or a firmware/console picture, not the theme resting. Dec1 native X11
+pixels: the old theme was identical from 2.0 s to 6.6 s; the new theme changes
+3,400–5,000 pixels inside the mark in every 0.6 s interval. A late
 first visible frame, an early quit and a static renderer need different fixes.
 A photo, a successful login or a virtual renderer alone cannot distinguish them.
 
