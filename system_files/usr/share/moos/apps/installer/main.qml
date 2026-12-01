@@ -684,7 +684,7 @@ ApplicationWindow {
                     layoutDirection: win.rtl ? Qt.RightToLeft : Qt.LeftToRight
                     spacing: design.space2
                     Glyph {
-                        Layout.preferredWidth: 18; Layout.preferredHeight: 18
+                        Layout.preferredWidth: win.fs(18); Layout.preferredHeight: win.fs(18)
                         name: railStep.index === win.step ? "pin" : "check"
                         visible: railStep.index <= win.step
                         tint: win.accent
