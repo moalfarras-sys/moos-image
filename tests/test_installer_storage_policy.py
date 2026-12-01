@@ -270,9 +270,8 @@ def installer_function(name: str, text: str | None = None) -> str:
 class FirmwareEntriesAndRetries(unittest.TestCase):
     """The separate-drive path's two follow-ups, run on the real functions with stubs.
 
-    A firmware entry labelled MoOS is removed only when its GPT partition is on no current
-    disk: the old rule deleted MoOS on another disk, and keeping every entry piled a dead one
-    up per reinstall. A separate drive is checked blank once; a retry after the umount race
+    A firmware entry labelled MoOS is removed only when its GPT partition was observed
+    on the target and disappeared. Entries for disconnected disks stay. A separate drive is checked blank once; a retry after the umount race
     must find this run's own partitions acceptable on the same disk, not "target-in-use".
     """
 
@@ -284,7 +283,7 @@ class FirmwareEntriesAndRetries(unittest.TestCase):
         return subprocess.run(["/usr/bin/bash", "-c", "set -uo pipefail\n" + script],
                               env=env, capture_output=True, text=True, timeout=30)
 
-    def firmware(self, partuuids: str | None, text: str | None = None) -> list[str]:
+    def firmware(self, partuuids: str | None, previous: str | None = None) -> list[str]:
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)
             bindir = tmp / "bin"; bindir.mkdir()
@@ -307,16 +306,19 @@ class FirmwareEntriesAndRetries(unittest.TestCase):
                 (bindir / "lsblk").write_text("#!/usr/bin/bash\nprintf '%s\\n' \"" + partuuids + "\"\n")
             for tool in ("efibootmgr", "lsblk"):
                 (bindir / tool).chmod(0o755)
-            env = {"PATH": f"{bindir}:/usr/bin:/bin", "LOG": str(tmp / "log"), "LANG": "C.UTF-8"}
-            result = self.run_bash(installer_function("remove_dead_moos_entries", text)
+            env = {"PATH": f"{bindir}:/usr/bin:/bin", "LOG": str(tmp / "log"), "LANG": "C.UTF-8",
+                   "TARGET_PREVIOUS_PARTUUIDS": self.DEAD if previous is None else previous}
+            result = self.run_bash(installer_function("remove_dead_moos_entries")
                                    + "\nremove_dead_moos_entries\n", env)
             self.assertEqual(result.returncode, 0, result.stderr)
             return calls.read_text().splitlines() if calls.exists() else []
 
     def test_only_dead_moos_entries_are_removed(self):
         removed = self.firmware(f"\n{self.LIVE}\n0e1f2a3b-0000-4000-8000-000000000000\n")
-        self.assertEqual(removed, ["-b 0002 -B", "-b 0003 -B"],
-                         "dead MoOS entries go; MoOS on another disk, Windows and 'MoOS Recovery' stay")
+        self.assertEqual(removed, ["-b 0002 -B"],
+                         "preserve a MoOS entry for a disconnected disk as well as other live entries")
+        self.assertEqual(self.firmware(f"{self.LIVE}\n{self.DEAD}"), [])
+        self.assertEqual(self.firmware(self.LIVE, previous=""), [])
 
     def test_an_unreadable_partition_list_removes_nothing(self):
         self.assertEqual(self.firmware(None), [])

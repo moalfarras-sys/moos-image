@@ -392,8 +392,9 @@ target_ready_for_attempt() {
     free_target || echo "free_target: $NODE still busy before attempt $1" >>"$LOG"
 }
 
+TARGET_PREVIOUS_PARTUUIDS=""
 prepare_target() {
-    local i root_id
+    local attempt="$1" i root_id
     cleanup_target
 
     # Match bootc's proven generic layout: BIOS boot + ESP + a Linux x86-64
@@ -401,6 +402,14 @@ prepare_target() {
     if [ "$STORAGE_MODE" = separate ] && [ "$SEPARATE_CLAIMED" = 0 ]; then
         unused_target || fail "target-in-use"
         SEPARATE_CLAIMED=1
+    fi
+    if [ -n "$DISK_SEQUENCE" ]; then
+        same_disk || fail "no-node"
+    fi
+    if [ "$attempt" -eq 1 ]; then
+        # Remember only partitions actually on the disk we are about to replace.
+        TARGET_PREVIOUS_PARTUUIDS="$(lsblk -nr -o PARTUUID "$NODE" 2>>"$LOG" | tr 'A-F' 'a-f')" \
+            || TARGET_PREVIOUS_PARTUUIDS=""
     fi
     wipefs -a "$NODE" >>"$LOG" 2>&1 || return 1
     sfdisk --wipe always --wipe-partitions always "$NODE" >>"$LOG" 2>&1 <<'EOF' || return 1
@@ -522,7 +531,7 @@ rc=1
 for _try in 1 2 3; do
     target_ready_for_attempt "$_try"
     phase partition; raise 22
-    if ! prepare_target; then
+    if ! prepare_target "$_try"; then
         rc=1
         echo "target preparation failed on attempt $_try" >>"$LOG"
         cleanup_target
@@ -791,14 +800,12 @@ finalize_target_filesystem() {
 # — this was the actual "it won't install on the real PC" symptom. Create the entry
 # ourselves, pointed at the target ESP's shim (Secure-Boot friendly), first in
 # BootOrder. Best-effort: never fail the install over it, but log loudly.
-# A firmware entry labelled MoOS stays while the GPT partition it boots still exists: it may
-# be MoOS on ANOTHER disk (the separate-drive path keeps that one). An entry whose partition
-# GUID is on no current disk is dead -- the previous install on the disk this run just
-# repartitioned -- and goes, so reinstalling does not pile up dead "MoOS" boot entries.
-# Membership is a `case` on text: `printf ... | grep -q` under pipefail can report a found
-# GUID as missing (SIGPIPE), which here would delete a LIVE entry.
+# Retire entries only for GPT partitions we observed and replaced on this
+# target. A drive disconnected during installation might still boot elsewhere.
 remove_dead_moos_entries() {
-    local ids live entry guid
+    local ids live entry guid previous
+    [ -n "${TARGET_PREVIOUS_PARTUUIDS//[[:space:]]/}" ] || return 0
+    previous=$'\n'"$TARGET_PREVIOUS_PARTUUIDS"$'\n'
     # No partition list, no verdict: an unreadable inventory would call every entry dead.
     ids="$(lsblk -nro PARTUUID 2>/dev/null)" || return 0
     [ -n "${ids//[[:space:]]/}" ] || return 0
@@ -807,6 +814,10 @@ remove_dead_moos_entries() {
         | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\}[[:space:]]\{1,\}MoOS[[:space:]]\{1,\}HD([0-9]\{1,\},GPT,\([0-9A-Fa-f-]\{36\}\),.*/\1 \2/p' \
         | while read -r entry guid; do
             guid="$(printf '%s' "$guid" | tr 'A-F' 'a-f')"
+            case "$previous" in
+                *$'\n'"$guid"$'\n'*) ;;
+                *) continue ;;
+            esac
             case "$live" in
                 *$'\n'"$guid"$'\n'*) echo "uefi: kept live MoOS entry $entry ($guid)" >>"$LOG" ;;
                 *) efibootmgr -b "$entry" -B >>"$LOG" 2>&1 \
@@ -838,8 +849,8 @@ register_uefi_boot() {
         umount "$mnt" 2>>"$LOG" || true
     fi
 
-    remove_dead_moos_entries
     if efibootmgr -c -d "$disk" -p "$pnum" -L "MoOS" -l "$loader" >>"$LOG" 2>&1; then
+        remove_dead_moos_entries
         echo "uefi: registered MoOS -> $disk part $pnum $loader (first in BootOrder)" >>"$LOG"
         return 0
     fi
