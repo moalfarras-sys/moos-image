@@ -264,14 +264,22 @@ class BootSplashTests(unittest.TestCase):
         self.assertIn("finished = 1", quit_body)
         self.assertNotIn(".Scale(", quit_body)
 
-    def test_entrance_finishes_without_perpetual_motion(self) -> None:
+    def test_entrance_is_finite_and_the_resting_glass_breathes_until_handoff(self) -> None:
+        # Owner 2026-12-01: "the boot is still a static image". The scene stays short (at
+        # most two seconds at 25 Hz); after it the glass stays quietly alive until handoff,
+        # and quit (also the start of password entry) stops it on the resting frame.
         text = script_text()
         refresh = text.split("fun refresh()", 1)[1].split("Plymouth.SetRefreshFunction", 1)[0]
         self.assertNotIn(".Scale(", refresh)
-        # A short scene, never a loop: at 25 Hz this is at most two seconds.
         self.assertLessEqual(scalar("ENTRANCE_TICKS"), 50)
         self.assertIn("tick >= ENTRANCE_TICKS", refresh)
         self.assertIn("finished = 1", refresh)
+        self.assertIn("} else if (alive == 1) {", refresh)
+        self.assertGreaterEqual(scalar("IDLE_PERIOD"), 50, "a calm cycle, not a spinner")
+        quit_body = text.split("fun quit_callback()", 1)[1].split("}", 1)[0]
+        self.assertIn("alive = 0;", quit_body)
+        password = text.split("fun display_password(", 1)[1].split("}", 1)[0]
+        self.assertIn("quit_callback();", password, "password entry starts from the resting frame")
         self.assertEqual(len(intro_frames()), 1)
 
     @unittest.skipUnless(shutil.which('node'), 'callback evaluation needs Node')
@@ -312,6 +320,17 @@ function check(source, mode) {
       for(let i=38;i<context.ENTRANCE_TICKS;i++) context.refreshCallback();
       if(context.letter_sprite.some((letter,k)=>letter.image!==context.letter_image[k]))
         throw Error('wordmark kept its last blended pixels');
+      // The resting glass breathes until handoff, then stops on its resting frame.
+      let glint=false, low=1, high=0;
+      for(let i=0;i<2*context.IDLE_PERIOD;i++){ context.refreshCallback();
+        if(context.glint_sprite.opacity>0) glint=true;
+        low=Math.min(low,context.sheen_sprite.opacity); high=Math.max(high,context.sheen_sprite.opacity); }
+      if(!glint || high-low<0.05) throw Error('the resting glass stays still');
+      context.quitCallback();
+      const still=[context.glint_sprite.opacity,context.sheen_sprite.opacity,context.intro_sprite.y].join();
+      for(let i=0;i<20;i++) context.refreshCallback();
+      if([context.glint_sprite.opacity,context.sheen_sprite.opacity,context.intro_sprite.y].join()!==still)
+        throw Error('handoff kept moving');
     } else {
       context.refreshCallback(); context.refreshCallback(); context.refreshCallback();
       context.quitCallback();

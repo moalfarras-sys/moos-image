@@ -23,9 +23,26 @@ offline-ISO install and NVIDIA reboot. Unrun rows remain open.
 - The machine's previous deployment must be bootable. `rpm-ostree status` should
   list two deployments; do not start if it lists one.
 - Record the digest you are testing, so the result names an image:
-  `rpm-ostree status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["deployments"][0]["container-image-reference"])'`
+  `rpm-ostree status --json | python3 -c 'import json,sys; print(next(d for d in json.load(sys.stdin)["deployments"] if d.get("booted") is True)["container-image-reference"])'`
 - If any step fails, stop and record the failure. `bootc rollback` (or the
   previous GRUB entry) returns the machine to the working deployment.
+
+## When the logo appears but stays still
+
+For one diagnostic boot on the NVIDIA station, append `plymouth.debug` in the
+boot menu editor for that entry only. Keep the existing renderer and rollback.
+After login, correlate the selected DRM device and splash plugin in the local
+`/var/log/plymouth-debug.log` (when available) with monotonic startup and
+handoff times from `journalctl -b -o short-monotonic -u plymouth-start.service -u plymouth-quit.service -u display-manager.service`.
+Keep the trace private. Film the monitor from the first MoOS frame through the
+greeter. The theme's entrance takes 45 refreshes at 25 Hz (1.8 s); after that the
+glass keeps moving until handoff (a glint along the rim every 3.2 s and a slow
+sheen breath), so a frame that stays identical for several seconds is a stalled
+renderer or a firmware/console picture, not the theme resting. Dec1 native X11
+pixels: the old theme was identical from 2.0 s to 6.6 s; the new theme changes
+3,400–5,000 pixels inside the mark in every 0.6 s interval. A late
+first visible frame, an early quit and a static renderer need different fixes.
+A photo, a successful login or a virtual renderer alone cannot distinguish them.
 
 ## The checklist
 

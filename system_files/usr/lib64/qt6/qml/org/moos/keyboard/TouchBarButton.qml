@@ -21,6 +21,9 @@ Item {
     property bool selected: false
     property bool rightToLeft: false
     property bool repeats: false
+    // Liquid Glass: a fully round face (pills and circles) instead of the key corner.
+    property bool round: false
+    readonly property bool hovered: hover.hovered
     property string accessibleName: glyph
     readonly property bool pressed: tap.pressed
 
@@ -37,12 +40,12 @@ Item {
         id: face
         anchors.fill: parent
         anchors.margins: Math.max(2, Math.round(control.height * 0.07))
-        visible: control.filled || control.accent || control.selected || tap.pressed
+        visible: control.filled || control.accent || control.selected || tap.pressed || hover.hovered
         readonly property real round: control.theme ? control.theme.buttonRadius : height / 3
         readonly property real square: control.theme ? control.theme.squareRadius : 2
-        radius: round
-        topLeftRadius: control.rightToLeft ? square : round
-        topRightRadius: control.rightToLeft ? round : square
+        radius: control.round ? height / 2 : round
+        topLeftRadius: control.round ? height / 2 : (control.rightToLeft ? square : round)
+        topRightRadius: control.round ? height / 2 : (control.rightToLeft ? round : square)
         color: {
             if (control.accent || control.selected)
                 return Kirigami.Theme.highlightColor
@@ -50,22 +53,31 @@ Item {
                 return Kirigami.Theme.backgroundColor
             if (tap.pressed)
                 return control.theme.normalKeyPressedBackgroundColor
+            if (!control.filled && hover.hovered)
+                return Qt.rgba(control.ink.r, control.ink.g, control.ink.b, control.theme.darkGround ? 0.10 : 0.08)
             return control.filled ? control.theme.highlightedKeyBackgroundColor : "transparent"
         }
         border.width: 1
         border.color: control.theme ? Qt.rgba(control.theme.glassInk.r, control.theme.glassInk.g,
                                               control.theme.glassInk.b, control.theme.darkGround ? 0.10 : 0.12)
                                     : "transparent"
-        scale: tap.pressed ? 0.92 : 1
-        Behavior on scale { NumberAnimation { duration: Kirigami.Units.shortDuration; easing.type: Easing.OutCubic } }
+        // A press sinks the glass; the release springs it back past its rest and settles.
+        scale: tap.pressed ? 0.9 : 1
+        Behavior on scale {
+            NumberAnimation {
+                duration: Kirigami.Units.longDuration
+                easing.type: tap.pressed ? Easing.OutCubic : Easing.OutBack
+                easing.overshoot: 2.2
+            }
+        }
         Behavior on color { ColorAnimation { duration: Kirigami.Units.shortDuration } }
 
         // Glass, lit along its top edge.
         Rectangle {
             anchors.top: parent.top
             anchors.topMargin: 1
-            x: control.rightToLeft ? face.square + 1 : face.round * 0.7
-            width: Math.max(0, parent.width - face.round * 0.7 - face.square - 1)
+            x: control.round ? face.height * 0.35 : (control.rightToLeft ? face.square + 1 : face.round * 0.7)
+            width: Math.max(0, parent.width - (control.round ? face.height * 0.7 : face.round * 0.7 + face.square + 1))
             height: 1
             color: Qt.rgba(1, 1, 1, control.accent || control.selected ? 0.32
                                                      : (control.theme && control.theme.darkGround ? 0.10 : 0.8))
@@ -95,6 +107,11 @@ Item {
         source: control.iconName
         isMask: true
         color: control.ink
+    }
+
+    HoverHandler {
+        id: hover
+        enabled: control.enabled
     }
 
     TapHandler {

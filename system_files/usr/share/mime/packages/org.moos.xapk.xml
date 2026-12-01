@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-moos-xapk">
+    <comment>Android application bundle</comment>
+    <comment xml:lang="ar">حزمة تطبيق أندرويد</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.xapk"/>
+  </mime-type>
+</mime-info>

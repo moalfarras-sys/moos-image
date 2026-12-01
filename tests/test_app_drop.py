@@ -1579,7 +1579,114 @@ class ThroughTheStore(Home):
 
 
 class TheDialogHalf(unittest.TestCase):
-    def test_split_android_bundles_are_refused_before_consent(self):
+    def test_xapk_extracts_only_private_names_and_refuses_missing_game_data(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            path = root / "example.XAPK"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("app/base.apk", b"fixture-base")
+                archive.writestr("config.en.apk", b"fixture-language")
+            self.assertEqual(appdrop.sniff(path), "xapk")
+            parts = appdrop.unpack_xapk(path, root, lambda: False)
+            self.assertEqual([(n, f.name, f.read_bytes()) for n, f in parts],
+                             [("base.apk", "part-0.apk", b"fixture-base"),
+                              ("config.en.apk", "part-1.apk", b"fixture-language")])
+            # Game data under Android's own expansion name travels with the package.
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("base.apk", b"fixture-base")
+                archive.writestr("manifest.json", b'{"expansions":[{"file":"Android/obb/com.example.game/main.7.com.example.game.obb"}]}')
+                archive.writestr("Android/obb/com.example.game/main.7.com.example.game.obb", b"game-data")
+            self.assertEqual(appdrop.sniff(path), "xapk")
+            data = appdrop.unpack_xapk_data(path, root / "data", lambda: False) if (root / "data").mkdir() is None else None
+            self.assertEqual([(n, f.name, f.read_bytes()) for n, f in data],
+                             [("main.7.com.example.game.obb", "data-0.obb", b"game-data")])
+            self.assertEqual(appdrop.obb_package("main.7.com.example.game.obb"), "com.example.game")
+            for name, data, code in [
+                    ("../unexpected.apk", b"x", "unsafe_archive"),
+                    ("Android/obb/game/main.obb", b"x", "invalid_xapk"),
+                    ("manifest.json", b'{"expansions":[{"file":"missing.obb"}]}', "xapk_expansion")]:
+                with self.subTest(name=name), zipfile.ZipFile(path, "w") as archive:
+                    archive.writestr("base.apk", b"x")
+                    archive.writestr(name, data)
+                with self.assertRaises(appdrop.DropError) as caught:
+                    appdrop.sniff(path)
+                self.assertEqual(caught.exception.code, code)
+
+    def test_two_expansion_files_with_one_android_name_are_refused(self):
+        # Every OBB lands in /sdcard/Android/obb/<package>/ by its own name: two members that
+        # share it would silently overwrite each other there, in any folder and in any case
+        # (Android's emulated storage ignores case).
+        with tempfile.TemporaryDirectory() as raw:
+            path = Path(raw) / "game.xapk"
+            for first in ("other/main.7.com.example.game.obb", "Android/obb/x/main.7.com.Example.game.obb"):
+                with self.subTest(first=first), zipfile.ZipFile(path, "w") as archive:
+                    archive.writestr("base.apk", b"x")
+                    archive.writestr(first, b"one")
+                    archive.writestr("Android/obb/com.example.game/main.7.com.example.game.obb", b"two")
+                with self.assertRaises(appdrop.DropError) as caught:
+                    appdrop.sniff(path)
+                self.assertEqual(caught.exception.code, "invalid_xapk")
+            with zipfile.ZipFile(path, "w") as archive:      # control: main and patch are two files
+                archive.writestr("base.apk", b"x")
+                archive.writestr("main.7.com.example.game.obb", b"one")
+                archive.writestr("patch.7.com.example.game.obb", b"two")
+            self.assertEqual(appdrop.sniff(path), "xapk")
+
+    def cli(self):
+        import runpy
+        return runpy.run_path(str(ROOT / "system_files/usr/bin/moos-app-drop"))["handle"].__globals__
+
+    def test_an_edition_without_android_refuses_xapk_before_consent(self):
+        namespace = self.cli()
+        with tempfile.TemporaryDirectory() as raw:
+            path = Path(raw) / "game.xapk"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("base.apk", b"x")
+            for engine, asked in (("/nonexistent/waydroid", False), (sys.executable, True)):
+                with self.subTest(engine=engine), \
+                        mock.patch.object(appdrop, "WAYDROID_BINARY", engine), \
+                        mock.patch.object(appdrop, "check_source", return_value=path), \
+                        mock.patch.dict(namespace, {"ask": mock.Mock(return_value=False), "tell": mock.Mock(),
+                                                    "storectl": mock.Mock()}):
+                    plan = appdrop.inspect(str(path))
+                    self.assertEqual((plan.supported, plan.refusal),
+                                     (True, "") if asked else (False, "android_unavailable"))
+                    self.assertEqual(namespace["handle"](str(path)), 0 if asked else 2)
+                    self.assertEqual(namespace["ask"].called, asked)
+                    namespace["storectl"].assert_not_called()
+                    if not asked:
+                        namespace["tell"].assert_called_once_with(namespace["words"]("android_unavailable"), error=True)
+
+    def test_a_broken_xapk_in_applications_is_explained_once_and_the_scan_goes_on(self):
+        namespace = self.cli()
+        with tempfile.TemporaryDirectory() as raw:
+            home = Path(raw)
+            apps = home / "Applications"
+            apps.mkdir()
+            (apps / "a-broken.xapk").write_bytes(b"PK\x03\x04not-a-zip")
+            (apps / "b-notes.txt").write_text("a document someone keeps here")
+            with zipfile.ZipFile(apps / "c-game.xapk", "w") as archive:
+                archive.writestr("base.apk", b"x")
+            environment = {k: v for k, v in os.environ.items() if k != "XDG_DATA_HOME"}
+            environment["HOME"] = str(home)
+            with mock.patch.dict(os.environ, environment, clear=True), \
+                    mock.patch.object(appdrop, "WAYDROID_BINARY", sys.executable), \
+                    mock.patch.object(namespace["time"], "sleep"), \
+                    mock.patch.dict(namespace, {"ask": mock.Mock(return_value=False), "tell": mock.Mock(),
+                                                "storectl": mock.Mock()}):
+                self.assertEqual(namespace["scan"](), 2, "the refusal is the scan's status")
+                namespace["tell"].assert_called_once_with(namespace["words"]("invalid_xapk"), error=True)
+                self.assertEqual(namespace["ask"].call_count, 1, "the next app file is still offered")
+                namespace["storectl"].assert_not_called()
+                namespace["tell"].reset_mock()
+                namespace["ask"].reset_mock()
+                self.assertEqual(namespace["scan"](), 0)
+                namespace["tell"].assert_not_called()
+                namespace["ask"].assert_not_called()
+            remembered = json.loads((home / ".local/share/moos/appdrop/declined.json").read_text())
+            self.assertEqual(sorted(stamp.split(":")[0] for stamp in remembered), ["a-broken.xapk", "c-game.xapk"])
+
+    def test_malformed_split_bundles_are_refused_before_consent(self):
         import runpy
         from unittest import mock
         cli = runpy.run_path(str(ROOT / "system_files/usr/bin/moos-app-drop"))

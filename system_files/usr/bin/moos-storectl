@@ -21,6 +21,7 @@ SHA-256 from the signed catalogue, every redirect hop HTTPS, saved on disk under
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import configparser
 import contextlib
 import dataclasses
@@ -107,6 +108,10 @@ VENDOR_CHECK_SECONDS = 45
 ANDROID_READBACK_SECONDS = 5.0
 ANDROID_INSTALL_CONFIRM_SECONDS = 15.0
 ANDROID_READBACK_STEP = 0.25
+# A container that has just started needs a few seconds for its address and adbd.
+ANDROID_ADB_READY_SECONDS = 30.0
+# PackageManager may publish a removal a moment after waydroid returns.
+ANDROID_REMOVE_CONFIRM_SECONDS = 3.0
 
 # moos_vendor_rpm's stable failure codes, each with the key the window says it in (jobPhrases holds
 # the Arabic and English words). tests/test_store_job_language.py holds this table to the module's
@@ -3850,12 +3855,37 @@ class Controller:
         )
         if result.cancelled:
             raise CancelledError("Cancelled")
-        if result.returncode or re.search(
+        refused = bool(result.returncode or re.search(
             r"\b(?:error|failed)\b|session is stopped",
             result.reason,
             re.IGNORECASE,
-        ):
-            raise StoreError(result.reason or "Could not remove the application")
+        ))
+        # Android decides, not waydroid's exit status. On the V3 (Waydroid 1.6, 2026-12-01)
+        # `waydroid app remove` answered "Failed with code: -3" (DELETE_FAILED_USER_RESTRICTED)
+        # for every file-installed app and still exited 0, while Android's own
+        # `pm uninstall` over the local debugging connection removed the same app. So a
+        # package still listed is removed once more that way, and only an app Android no
+        # longer lists loses its record.
+        def gone(seconds: float) -> bool:
+            # PackageManager may publish a removal a moment late; an unreadable list is not "gone".
+            deadline = time.monotonic() + seconds
+            while True:
+                listed = self._android_packages(timeout=10)
+                if listed is not None and package not in listed:
+                    return True
+                if time.monotonic() >= deadline:
+                    return False
+                time.sleep(ANDROID_READBACK_STEP)
+
+        if not (not refused and gone(ANDROID_REMOVE_CONFIRM_SECONDS)):
+            try:
+                adb = self._android_adb()
+            except Exception:
+                raise StoreError(result.reason or "Could not remove the application") from None
+            answer = self.runner.capture([*adb, "shell", "pm", "uninstall", package], timeout=60)
+            if not gone(ANDROID_REMOVE_CONFIRM_SECONDS):
+                raise StoreError((answer.output or "").strip() or result.reason
+                                 or "Could not remove the application")
         android_record_path(package).unlink(missing_ok=True)
         # Android deletes an app's own data when the app is removed.
         if delete_data:
@@ -4062,7 +4092,7 @@ class Controller:
             code = ""
             try:
                 progress = self._appdrop_progress(job, plan.slug)
-                if plan.kind == "android":
+                if plan.kind in ("android", "xapk"):
                     self._install_android_file(job, plan, progress)
                 else:
                     appdrop.install(plan, progress=progress, cancelled=lambda: self._cancelled(job))
@@ -4119,28 +4149,112 @@ class Controller:
                     if (total != before.st_size or before.st_mtime_ns != after.st_mtime_ns
                             or before.st_ctime_ns != after.st_ctime_ns):
                         raise appdrop.DropError("failed", "The APK changed while it was copied")
-            facts = self._android_apk().read_apk(snapshot, unsized_limit=appdrop.MAX_SOURCE_BYTES)
-            if (facts is None or not facts.package or not _ANDROID_PACKAGE_RE.fullmatch(facts.package)
-                    or facts.version_code is None or not facts.sha256):
-                raise appdrop.DropError("failed", "The file has no readable Android package manifest")
-            self._ensure_android_session(job)
-            progress("integrating_app", None)
-            result = self.runner.run_cancellable(
-                ["/usr/bin/waydroid", "app", "install", str(snapshot)], lambda: self._cancelled(job))
-            if result.cancelled:
-                raise appdrop.DropError("cancelled")
-            if result.returncode or re.search(r"\b(?:error|failed)\b", result.reason, re.IGNORECASE):
-                raise appdrop.DropError("failed", result.reason or "Android installation failed")
-            pin = PinnedArtifact("", facts.sha256, snapshot.stat().st_size)
-            if not self._confirm_android_install(job, plan.slug, facts.package, pin):
-                raise appdrop.DropError("failed", "Android did not accept this APK; its existing record was kept")
-            version = facts.version_name or ""
-            if version and not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+_~+-]{0,63}", version):
-                version = ""
-            self._write_android_record(facts.package, sha256=facts.sha256, source="file",
-                                       version=version, file_name=plan.path.name[:255])
+            with tempfile.TemporaryDirectory(dir=directory, prefix="android-parts-") as private:
+                parts = (appdrop.unpack_xapk(snapshot, Path(private), lambda: self._cancelled(job))
+                         if plan.kind == "xapk" else [(snapshot.name, snapshot)])
+                data = (appdrop.unpack_xapk_data(snapshot, Path(private), lambda: self._cancelled(job))
+                        if plan.kind == "xapk" else [])
+                self._install_android_parts(job, plan, progress, parts, data)
         finally:
             snapshot.unlink(missing_ok=True)
+
+    def _android_adb(self, *, wait: float | None = None):
+        """adb to the LOCAL Android only: Waydroid's own address, reached on its waydroid0
+        bridge without a gateway, through the adb server on this computer; anything else
+        is refused. adb starts that server itself only for "localhost" (127.0.0.1 counts as
+        a remote host), and a container that has just started needs a few seconds for its
+        address and adbd, so the whole check is retried until a bounded deadline."""
+        appdrop = self._appdrop()
+        executable = "/usr/bin/adb" if Path("/usr/bin/adb").is_file() else shutil.which("adb")
+        if not executable:
+            raise appdrop.DropError("split_connection")
+        adb = [executable, "-H", "localhost", "-P", "5037"]
+        deadline = time.monotonic() + (ANDROID_ADB_READY_SECONDS if wait is None else wait)
+        while True:
+            try:
+                status = self.runner.capture([WAYDROID, "status"], timeout=4)
+                match = re.search(r"^IP address:\s*([0-9.]+)[ \t]*$", status.output, re.M)
+                if status.returncode or not match:
+                    raise ValueError("no Android address yet")
+                address = str(ipaddress.IPv4Address(match[1]))
+                route = self.runner.capture(["/usr/bin/ip", "-j", "route", "get", address], timeout=4)
+                routes = json.loads(route.output) if not route.returncode else []
+                if len(routes) != 1 or routes[0].get("dev") != "waydroid0" or routes[0].get("gateway"):
+                    raise appdrop.DropError("split_connection")  # not the local bridge: never retried
+                device = address + ":5555"
+                self.runner.capture([*adb, "start-server"], timeout=10)
+                connection = self.runner.capture([*adb, "connect", device], timeout=8)
+                ready = self.runner.capture([*adb, "-s", device, "get-state"], timeout=5)
+                if connection.returncode or ready.returncode or ready.output.strip() != "device":
+                    raise ValueError("adbd not ready")
+                return [*adb, "-s", device]
+            except ValueError:
+                if time.monotonic() >= deadline:
+                    raise appdrop.DropError("split_connection") from None
+                time.sleep(ANDROID_READBACK_STEP)
+
+    def _push_android_data(self, job, adb, package, data):
+        """Copy a game's expansion data where Android looks for it, then read every size back."""
+        appdrop = self._appdrop()
+        folder = f"/sdcard/Android/obb/{package}"
+        made = self.runner.capture([*adb, "shell", "mkdir", "-p", folder], timeout=15)
+        if made.returncode:
+            raise appdrop.DropError("failed", "Android installed the app but refused its game data folder")
+        for name, local in data:
+            remote = f"{folder}/{name}"
+            result = self.runner.run_cancellable([*adb, "push", str(local), remote], lambda: self._cancelled(job))
+            if result.cancelled:
+                raise appdrop.DropError("cancelled")
+            size = self.runner.capture([*adb, "shell", "stat", "-c", "%s", remote], timeout=15)
+            if result.returncode or size.returncode or size.output.strip() != str(local.stat().st_size):
+                raise appdrop.DropError("failed", "Android installed the app but its game data did not arrive whole")
+
+    def _install_android_parts(self, job, plan, progress, parts, data=()):
+        appdrop = self._appdrop()
+        files = []
+        for label, path in parts:
+            facts = self._android_apk().read_apk(path, unsized_limit=appdrop.MAX_SOURCE_BYTES)
+            if (not facts or not facts.package or not _ANDROID_PACKAGE_RE.fullmatch(facts.package)
+                    or facts.version_code is None or not facts.sha256):
+                raise appdrop.DropError("failed", "Unreadable Android package manifest")
+            files.append((label, path, facts))
+        if len({(f.package, f.version_code, f.signer) for _, _, f in files}) != 1:
+            raise appdrop.DropError("failed", "Android components differ in package, version or signer")
+        split_ids = [self._android_apk().split_name(path) for _, path, _ in files]
+        if None in split_ids or len(set(split_ids)) != len(split_ids):
+            raise appdrop.DropError("invalid_xapk")
+        base_files = [(path, f) for split_id, (_, path, f) in zip(split_ids, files) if split_id == ""]
+        if len(base_files) != 1:
+            raise appdrop.DropError("invalid_xapk")
+        base, facts = base_files[0]
+        # Game data belongs to THIS package or the package is not what it claims.
+        if any(appdrop.obb_package(name) != facts.package for name, _local in data):
+            raise appdrop.DropError("invalid_xapk")
+        self._ensure_android_session(job)
+        progress("integrating_app", None)
+        adb = self._android_adb() if len(files) > 1 or data else None
+        if len(files) == 1:
+            argv = ["/usr/bin/waydroid", "app", "install", str(base)]
+        else:
+            argv = [*adb, "install-multiple", "-r", str(base),
+                    *(str(path) for _, path, _ in files if path != base)]
+        result = self.runner.run_cancellable(argv, lambda: self._cancelled(job))
+        if result.cancelled:
+            raise appdrop.DropError("cancelled")
+        if result.returncode or re.search(r"\b(?:error|failed)\b", result.reason, re.IGNORECASE):
+            raise appdrop.DropError("failed", result.reason or "Android installation failed")
+        pin = PinnedArtifact("", facts.sha256, base.stat().st_size)
+        if not self._confirm_android_install(job, plan.slug, facts.package, pin):
+            raise appdrop.DropError("failed", "Android did not accept this APK; its existing record was kept")
+        version = facts.version_name or ""
+        if version and not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+_~+-]{0,63}", version):
+            version = ""
+        # Android keeps the app now: so does the Store, even if its game data fails below,
+        # so the app can still be opened, updated or removed from MoOS.
+        self._write_android_record(facts.package, sha256=facts.sha256, source="file",
+                                   version=version, file_name=plan.path.name[:255])
+        if data:
+            self._push_android_data(job, adb, facts.package, data)
 
     def remove_file(self, slug: str) -> tuple[int, dict[str, Any]]:
         appdrop = self._appdrop()

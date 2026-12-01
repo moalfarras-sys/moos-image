@@ -132,6 +132,12 @@ moos-arrangeEnabled=true
 moos-nasaqEnabled=true
 moos-glideEnabled=true
 
+# --- MoOS Touch Bar context (a KWin SCRIPT) -------------------------------
+# usr/share/kwin/scripts/moos-touchbar-context: on each window activation it hands
+# the focused program's desktop-file name (never a title) to moos-keyboard-policy,
+# which the on-screen keyboard's Touch Bar reads to offer that program's helpers.
+moos-touchbar-contextEnabled=true
+
 # --- Heavy / conflicting effects pinned OFF -------------------------------
 # translucency has NO EnabledByDefault key -> off by default; pinned off because
 # live per-window blending is expensive and un-macOS. (Verified

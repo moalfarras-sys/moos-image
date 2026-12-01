@@ -14,4 +14,4 @@ NoDisplay=true
 # AppImage and Flathub refs open here by default (mimeapps.list). Archives do NOT: a
 # .tar.gz is usually not an application, so Ark keeps the double-click and this is offered
 # under Open With and in the file manager's menu.
-MimeType=application/vnd.appimage;application/x-iso9660-appimage;application/vnd.flatpak.ref;application/x-compressed-tar;application/x-xz-compressed-tar;application/x-bzip-compressed-tar;application/x-bzip2-compressed-tar;application/x-zstd-compressed-tar;application/x-tar;application/zip;
+MimeType=application/x-moos-xapk;application/vnd.appimage;application/x-iso9660-appimage;application/vnd.flatpak.ref;application/x-compressed-tar;application/x-xz-compressed-tar;application/x-bzip-compressed-tar;application/x-bzip2-compressed-tar;application/x-zstd-compressed-tar;application/x-tar;application/zip;

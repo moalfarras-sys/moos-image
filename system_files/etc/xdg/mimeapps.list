@@ -15,6 +15,7 @@
 # Viewers installed in build_files/build.sh section (c8): gwenview, haruna.
 
 [Default Applications]
+application/x-moos-xapk=org.moos.appdrop.desktop;
 x-scheme-handler/moos=org.moos.urlhandler.desktop
 # Every "Uninstall or Manage Add-ons…" in the launcher and every appstream:// link opens the
 # app's page in Mo Store. Discover's url handler claims the same type and is hidden (build.sh

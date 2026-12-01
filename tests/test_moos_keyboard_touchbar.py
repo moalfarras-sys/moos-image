@@ -106,6 +106,7 @@ Window {
         return [p.x, p.y]
     }
     function clearText() { ctx.surroundingText = ""; ctx.cursorPosition = 0 }
+    function setSelection(text) { ctx.selectedText = text }
 
     QtObject {
         id: engine
@@ -137,6 +138,7 @@ Window {
         property string surroundingText: ""
         property int cursorPosition: 0
         property int inputMethodHints: 0
+        property string selectedText: ""
         property string locale: "ar_EG"
         function commit(text, replaceFrom, replaceLength) {
             const from = replaceFrom === undefined ? 0 : replaceFrom
@@ -164,15 +166,25 @@ Window {
         property color popupBackgroundColor: "#2d2738"
         property color popupBorderColor: "#4a4358"
     }
+    // Plasma's clipboard service, recorded: it answers with fixed text.
+    QtObject {
+        id: clipboard
+        property bool available: true
+        function read(done) { done("نص منسوخ") }
+        function write(text) { win.record({ kind: "clipboard", text: text }) }
+    }
     MoOSKeyboard.TouchBar {
         id: bar
         objectName: "touchBar"
         anchors.fill: parent
         inputContext: ctx
         theme: theme
+        clipboard: clipboard
+        activeApp: ""
         barHeight: 50
         bandHeight: 60
         rightToLeft: true
+        onHideRequested: win.record({ kind: "hide", text: "" })
     }
 }
 '''
@@ -181,7 +193,7 @@ Window {
 def probe() -> int:
     """Runs in a private child: real Qt objects, real dispatched input."""
     from PySide6.QtCore import QPoint, QPointF, Qt, QUrl, QSettings, qInstallMessageHandler
-    from PySide6.QtCore import QObject, Slot
+    from PySide6.QtCore import QObject, Slot, QMetaObject, Q_ARG
     from PySide6.QtGui import QDesktopServices, QGuiApplication
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuick import QQuickItem
@@ -464,6 +476,146 @@ def probe() -> int:
     check(json.loads(settings.value("TouchBar/learnedWords", "{}")) == {}
           and json.loads(settings.value("TouchBar/recentEmoji", "[]")) == [], "forgetting and clearing reach the config")
 
+    # ── Where the person types: helpers for the program and the field ────────────────
+    call("clearText")
+    bar.setProperty("activeApp", "org.kde.konsole")
+    QTest.qWait(300)
+    check(value("context")["kind"] == "terminal", "Konsole is recognised as a terminal")
+    check(named_point("moosTouchBarContext") is not None, "the bar names the program it recognised")
+    n = len(events())
+    tap(named_point("moosTouchBarAction-tab"), by_touch=True)
+    tap(named_point("moosTouchBarAction-pipe"))
+    check([(e["kind"], e.get("key"), e.get("text"), e.get("modifiers")) for e in events()[n:]]
+          == [("key", 0x01000001, "", 0), ("commit", None, "|", None)],
+          "a terminal helper sends Tab as one plain key and commits the pipe as text")
+    bar.setProperty("activeApp", "code")
+    QTest.qWait(300)
+    n = len(events())
+    tap(named_point("moosTouchBarAction-paren"))
+    check([(e["kind"], e.get("text"), e.get("key")) for e in events()[n:]] == [("commit", "()", None), ("key", "", int(Qt.Key_Left))],
+          "a code pair commits both marks and puts the cursor between them")
+    # « » go back against the paragraph's own direction, not the keyboard's language.
+    bar.setProperty("activeApp", "libreoffice-writer")
+    call("clearText")
+    call("type", "مرحبا ")
+    QTest.qWait(250)
+    n = len(events())
+    tap(named_point("moosTouchBarAction-guillemets"))
+    check([(e["kind"], e.get("text"), e.get("key")) for e in events()[n:]] == [("commit", "«»", None), ("key", "", int(Qt.Key_Right))],
+          "in an Arabic paragraph « » close with the cursor back to the right")
+    call("clearText")
+    call("type", "Hello ")
+    QTest.qWait(250)
+    n = len(events())
+    tap(named_point("moosTouchBarAction-guillemets"))
+    check([(e["kind"], e.get("text"), e.get("key")) for e in events()[n:]] == [("commit", "«»", None), ("key", "", int(Qt.Key_Left))],
+          "in a left-to-right paragraph the same pair steps back to the left")
+    call("clearText")
+    call("setHints", Qt.ImhEmailCharactersOnly.value)
+    QTest.qWait(250)
+    check(value("context")["kind"] == "email", "an e-mail field outranks the program")
+    n = len(events())
+    tap(named_point("moosTouchBarAction-gmail"), by_touch=True)
+    check([(e["kind"], e["text"]) for e in events()[n:]] == [("commit", "@gmail.com")], "an address helper commits its text")
+    check(not scrubber.isVisible(), "an e-mail field gets no emoji")
+    call("setHints", Qt.ImhHiddenText.value | Qt.ImhSensitiveData.value)
+    QTest.qWait(250)
+    check(named_point("moosTouchBarAction-tab") is None and named_point("moosTouchBarAction-gmail") is None,
+          "a password field gets no helpers")
+    check(named_point("moosTouchBarPaste") is None and named_point("moosTouchBarCopy") is None,
+          "a password field gets no clipboard")
+    call("setHints", 0)
+    bar.setProperty("activeApp", "")
+    call("clearText")
+    QTest.qWait(250)
+
+    # Paste and copy through Plasma's clipboard service.
+    n = len(events())
+    tap(named_point("moosTouchBarPaste"), by_touch=True)
+    check([(e["kind"], e["text"]) for e in events()[n:]] == [("commit", "نص منسوخ")], "📋 pastes the clipboard's text")
+    check(named_point("moosTouchBarCopy") is None, "nothing selected: no copy")
+    QMetaObject.invokeMethod(win, "setSelection", Qt.DirectConnection, Q_ARG("QVariant", "مرحبا"))
+    QTest.qWait(250)
+    n = len(events())
+    tap(named_point("moosTouchBarCopy"))
+    check([(e["kind"], e["text"]) for e in events()[n:]] == [("clipboard", "مرحبا")], "⎘ copies the selection")
+    QMetaObject.invokeMethod(win, "setSelection", Qt.DirectConnection, Q_ARG("QVariant", ""))
+
+    # A word written on a real keyboard (the field grows by its space) is learned too.
+    call("clearText")
+    call("type", "مدرسة")
+    call("type", " ")
+    call("type", "مد")
+    check(value("suggestions") == ["مدرسة"], "a word finished on a real keyboard is learned")
+    call("clearText")
+
+    # A locked screen is like the login screen: nothing of the person's, nothing learned.
+    bar.setProperty("activeApp", "org.kde.konsole")
+    bar.setProperty("locked", True)
+    call("type", "مد")
+    QTest.qWait(250)
+    check(value("suggestions") == [] and not scrubber.isVisible(), "a locked screen shows no words and no emoji")
+    check(named_point("moosTouchBarPaste") is None and named_point("moosTouchBarAction-tab") is None
+          and named_point("moosTouchBarSettings") is None, "a locked screen offers no clipboard, helpers or settings")
+    call("clearText")
+    call("type", "سرية")
+    call("type", " ")
+    bar.setProperty("locked", False)
+    bar.setProperty("activeApp", "")
+    call("clearText")
+    call("type", "سر")
+    check("سرية" not in (value("suggestions") or []), "a word typed on a locked screen was not learned")
+    call("clearText")
+
+    # The desktop capsule: ⌄ hides it, idle rests it as a pill, a tap opens it again.
+    bar.setProperty("capsule", True)
+    bar.setProperty("capsuleLift", 12)
+    bar.setProperty("capsuleSide", 12)
+    QTest.qWait(600)
+    check(named_point("moosTouchBarSystem") is None and named_point("moosTouchBarLeft") is None,
+          "the desktop bar carries no tablet tools")
+    n = len(events())
+    tap(named_point("moosTouchBarHide"), by_touch=True)
+    check([e["kind"] for e in events()[n:]] == ["hide"], "⌄ asks the keyboard to hide")
+    bar.setProperty("idleInterval", 300)
+    QTest.mouseMove(win, QPoint(5, 5))
+    for _ in range(60):
+        if bar.property("regionCompact"):
+            break
+        QTest.qWait(50)
+    check(bar.property("collapsed") and bar.property("regionCompact"), "an idle desktop bar rests as a pill and gives back its room")
+    pill = win.findChild(QQuickItem, "moosTouchBarPill")
+    QTest.mouseMove(win, centre(pill))
+    tap(pill)
+    check(not bar.property("collapsed") and not bar.property("regionCompact"), "a tap opens the pill again")
+    QTest.mouseMove(win, centre(pill))
+    QTest.qWait(900)
+    check(not bar.property("collapsed"), "an opened bar never folds again under the pointer")
+    QTest.mouseMove(win, QPoint(5, 5))
+    win.hide()
+    QTest.qWait(900)
+    check(not bar.property("collapsed"), "a hidden bar does not fold in the background")
+    win.show()
+    QTest.qWaitForWindowExposed(win, 5000)
+    bar.setProperty("idleInterval", 60000)
+    bar.setProperty("capsule", False)
+    QTest.qWait(300)
+
+    # The bar's own two choices reach the person's config.
+    tap(named_point("moosTouchBarSettings"))
+    QTest.qWait(400)
+    scroller = win.findChild(QQuickItem, "moosKeyboardSettingsScroller")
+    scroller.setProperty("contentY", max(0, scroller.property("contentHeight") - scroller.height()))
+    QTest.qWait(200)
+    tap(named_point("moosKeyboardDesktopBar"))
+    QTest.qWait(1200)
+    settings.sync()
+    check(str(settings.value("TouchBar/desktopBar")).lower() == "true", "the opt-in desktop bar choice persists")
+    tap(named_point("moosKeyboardDesktopBar"))
+    QTest.qWait(1200)
+    settings.sync()
+    check(str(settings.value("TouchBar/desktopBar")).lower() == "false", "and returns to the Island")
+
     errors = [m for m in messages if re.search(r"(Error|TypeError|ReferenceError|Cannot|Unable|not defined)", m)]
     check(not errors, "no QML errors: " + json.dumps(errors[:3], ensure_ascii=False))
     print("TOUCHBAR_PROBE_OK " + json.dumps({"steps": steps}, ensure_ascii=False), flush=True)
@@ -521,8 +673,24 @@ class SourceContract(unittest.TestCase):
         block = style[style.index("MoOSKeyboard.TouchBar {"):]
         block = block[:block.index("\n        }\n")]
         for needle in ("parent: panelFace.parent", "inputContext: InputContext", "z: 2",
-                       "barHeight: currentStyle.touchBarHeight", "Vibration.vibrate"):
+                       "barHeight: currentStyle.barOnly ? currentStyle.capsuleHeight : currentStyle.touchBarHeight",
+                       "capsule: currentStyle.barOnly", "capsuleLift: currentStyle.capsuleLift",
+                       "onRegionCompactChanged: currentStyle.barCompact = regionCompact",
+                       "onHideRequested: InputContext.priv.hideInputPanel()", "Vibration.vibrate"):
             self.assertIn(needle, block)
+        # Alone on the desktop: a capsule region (shadow room on every side) that KWin
+        # centres above the dock, shrinking to the pill; the native sheet stays clear.
+        self.assertIn("return (capsuleWidth + 2 * capsuleLift) / targetKeyboardHeight;", style)
+        self.assertIn("readonly property real touchBarBand: barOnly ? capsuleLift + capsuleHeight + capsuleGap", style)
+        self.assertIn('value: currentStyle.sessionInputPanel && currentStyle.barOnly', style)
+        # With a real keyboard a protected field hides the panel (never the keys).
+        self.assertIn("onKeyboardProtectedChanged: if (keyboardProtected) Qt.callLater(() => InputContext.priv.hideInputPanel())",
+                      style)
+        self.assertIn("readonly property bool desktopBar: (followTextFocus && MoOSKeyboard.PanelState.desktopPosture) || keyboardProtected",
+                      style)
+        constants = (STYLE.parents[4] / "org/kde/plasma/keyboard/lib/BreezeConstants.qml").read_text(encoding="utf-8")
+        self.assertIn('property color keyboardBackgroundColor: MoOSKeyboard.PanelState.ownsSurface ? "transparent" : glassSheetColor',
+                      constants)
         self.assertIn("selectionListHeight: 0", style)
         # The keys keep upstream's height; the band is added above them.
         self.assertIn("readonly property real keysHeight: Math.max(150, Math.round(Screen.height * MoOSKeyboard.PanelState.heightPercent / 100))", style)

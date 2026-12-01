@@ -3149,7 +3149,7 @@ require("http://127.0.0.1:11434/api/tags" in moai_do_code
 # The versioned migration is what makes the redesign visible to existing users.
 apply_theme = read("system_files/usr/bin/moos-apply-theme")
 apply_theme_code = code(apply_theme)
-require("THEME_REV=202" in apply_theme_code,
+require("THEME_REV=204" in apply_theme_code,
         "MoOS visual schema must purge the cached compile of the retired lock-screen fork (it "
         "asks for a MoOSClock that no longer ships) and of the stock session screen, and "
         "migrate existing users to the Island that hosts Search itself "
@@ -5851,14 +5851,16 @@ for launcher in ("moai-do", "moos-open"):
 require('writeConfig("launchers", out.join(","))' in bar_apply
         and "org.kde.plasma.icontasks" in code(bar_conf)
         and "applications:org.moos.moplayer.desktop" in code(bar_conf)
-        and "applications:org.moos.remote.desktop" in code(bar_conf)
+        and "applications:org.moos.remote.desktop" not in code(bar_conf)
         and "conf tasks.defaultLaunchers" in bar_apply
         and "SHIPPED" in bar_apply
         and "isMoOS" in bar_apply,
         "moos-bar-apply must put MoOS's own apps back into an EXISTING user's dock "
         "from the moos-bar.conf defaultLaunchers seed — the layout template only ever "
         "runs for a user who has no panel, so every upgraded user keeps a dock with no "
-        "MoPlayer and no Mo PC Remote in it")
+        "MoPlayer in it. Mawj (org.moos.remote.desktop) is deliberately NOT seeded: the "
+        "owner asked on 2026-11-30 to keep it in the image but off the bar, and the reconcile "
+        "re-adds every seeded MoOS app")
 # The dock belongs to the user. The reconcile may ADD a missing MoOS app; it may not rewrite
 # the dock to the shipped list, or it would silently unpin whatever the user pinned and
 # re-pin whatever they deliberately removed — every single upgrade. That property lives in
@@ -6251,7 +6253,7 @@ require("/var/lib/waydroid" in read(_waydroid_tmpfiles),
         "waydroid tmpfiles must create its canonical writable /var/lib/waydroid home")
 require("waydroid_data_t" in read(_waydroid_tmpfiles),
         "waydroid tmpfiles must restore the SELinux waydroid_data_t label")
-require("_core_power+=(waydroid gamemode mangohud steam-devices)" in build_sh,
+require("_core_power+=(waydroid android-tools gamemode mangohud steam-devices)" in build_sh,
         "build.sh must install Waydroid on desktop editions")
 require("_core_power+=(wine)" in build_sh,
         "build.sh must install wine system-wide so Windows .exe files actually run")
@@ -6993,7 +6995,7 @@ require('moos|moos-nvidia|moos-cloud)' in _build_sh_raw,
 require("if is_desktop; then\n    dnf5 -y install gamescope" in _build_sh_raw,
         "the gaming host stack must be desktop-only — a headless VPS has no display "
         "and no controller to justify it")
-require("_core_power+=(waydroid gamemode mangohud steam-devices)" in _build_sh_raw,
+require("_core_power+=(waydroid android-tools gamemode mangohud steam-devices)" in _build_sh_raw,
         "waydroid and the gamepad/VR udev rules must be desktop-only in the Core "
         "Power list")
 for _cloud_promise, _why in (

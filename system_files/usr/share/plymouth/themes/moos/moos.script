@@ -3,9 +3,12 @@
 // inside it, a sheen and a glint run over the glass, and the Meyar wordmark and
 // Arabic welcome settle below. Every layer is a Blender render
 // (artwork/blender/moos_boot_glass.py) decoded and scaled once during setup;
-// refresh() only moves and fades sprites for ENTRANCE_TICKS at 25 Hz (1.8 s),
-// then nothing changes. No minimum display time, fake percentage, perpetual
-// orbit or full-screen blur. Shutdown, quit and password entry show the rest.
+// refresh() moves and fades sprites for ENTRANCE_TICKS at 25 Hz (1.8 s); then the
+// glass stays quietly alive until handoff: every IDLE_PERIOD ticks one glint
+// sweeps the upper rim and the sheen breathes. Owner 2026-12-01: "the boot is
+// still a static image" (the NVIDIA start showed the still frame for seconds).
+// No minimum display time, fake percentage, orbit or full-screen blur. Quit and
+// password entry stop on the resting composition.
 Window.SetBackgroundTopColor(0.039, 0.063, 0.106);      // fixed #0A101B brand ground
 Window.SetBackgroundBottomColor(0.039, 0.063, 0.106);   // flat fallback, no seam
 
@@ -194,6 +197,12 @@ fun settle_glass() {
 // keep the resting composition during password entry and handoff.
 ENTRANCE_TICKS = 45;
 MARK_GHOST = 0.22;
+// The resting glass breathes: a 3.2 s cycle, the glint's sweep in its first 16 ticks,
+// the sheen 10 % dimmer at the cycle's middle. Only refresh() runs it; quit ends it.
+IDLE_PERIOD = 80;
+IDLE_SWEEP = 16;
+alive = 1;
+idle_tick = 0;
 tick = 0;
 finished = 0;
 mode = Plymouth.GetMode();
@@ -201,6 +210,7 @@ greeting_at_rest = 1;
 if (mode == "shutdown" || mode == "reboot") {
     greeting_at_rest = 0;
     finished = 1;
+    alive = 0;           // the farewell is a still frame
     settle_glass();
 }
 if (finished == 0) {
@@ -283,14 +293,32 @@ fun refresh() {
                 k++;
             }
             finished = 1;
-            // Keep input/status redraws responsive. Everything is now still;
-            // sprite refresh draws only damaged regions, not a new movie frame.
+            // Keep input/status redraws responsive: the idle cycle moves two
+            // small sprites, and sprite refresh draws only damaged regions.
         }
+    } else if (alive == 1) {
+        idle_tick++;
+        if (idle_tick >= IDLE_PERIOD) { idle_tick = 0; }
+        g = idle_tick / IDLE_SWEEP;
+        if (g < 1) {
+            angle = 1.05 + 1.60 * smooth(g);
+            glint_sprite.SetX(cx + glint_radius * Math.Cos(angle) - glint_half);
+            glint_sprite.SetY(cy - glint_radius * Math.Sin(angle) - glint_half);
+            glint_sprite.SetOpacity(0.85 * smooth(g / 0.3) * (1 - smooth((g - 0.55) / 0.45)));
+            glint_live = 1;
+        }
+        if (g >= 1 && glint_live == 1) {
+            glint_sprite.SetOpacity(0);
+            glint_live = 2;
+        }
+        breath = 0.5 - 0.5 * Math.Cos(6.28318 * idle_tick / IDLE_PERIOD);
+        sheen_sprite.SetOpacity(SHEEN_REST - 0.10 * breath);
     }
 }
 Plymouth.SetRefreshFunction(refresh);
 fun quit_callback() {
     finished = 1;
+    alive = 0;
     intro_sprite.SetImage(hero);
     intro_sprite.SetY(stage_y);
     intro_sprite.SetOpacity(1);

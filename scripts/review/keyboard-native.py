@@ -37,6 +37,7 @@ LOOKS = {
     "org.moos.ui2.light": ("MoOSUI2Light", "MoOSUI2Light"),
     "org.moos.ui2.aurora": ("MoOSUI2Aurora", "MoOSUI2Aurora"),
     "org.moos.ui2.midnight.light": ("MoOSUI2Daylight", "MoOSUI2Daylight"),
+    "org.moos.ui2.amethyst": ("MoOSUI2Amethyst", "MoOSUI2Amethyst"),
 }
 CLIENT = r'''
 import sys
@@ -108,6 +109,9 @@ def main() -> int:
         f"[KDE]\nLookAndFeelPackage={args.look}\n[Icons]\nTheme={icons}\n", encoding="utf-8")
     # Exercise the same published KWin state as the detachable cover, inside
     # this private compositor only. Pointer focus can open the compact panel.
+    if args.exercise_posture:
+        # This journey explicitly exercises the optional floating bar.
+        (cfg / "moos-keyboardrc").write_text("[TouchBar]\ndesktopBar=true\n")
     posture = "off" if args.exercise_posture and not args.initial_tablet else "on"
     visibility_mode = {"never": 0, "touch": 1, "any": 2}[args.pointer_mode]
     (cfg / "kwinrc").write_text(f"[Input]\nTabletMode={posture}\n[Wayland]\nVirtualKeyboardMode={visibility_mode}\n")
@@ -171,7 +175,9 @@ def main() -> int:
         # The live launcher is a bwrap itself (a nested one cannot map its user inside the
         # review's read-only one). KWin's environment is already this review's private
         # bus, runtime and XDG directories.
-        wrapper.write_text(f"#!/bin/sh\nexec {command} \"$@\" >>'{base}/keyboard.log' 2>&1\n", encoding="utf-8")
+        # The posture journey reads the input region from the client's own Wayland log.
+        debug = "env WAYLAND_DEBUG=client " if args.exercise_posture else ""
+        wrapper.write_text(f"#!/bin/sh\nexec {debug}{command} \"$@\" >>'{base}/keyboard.log' 2>&1\n", encoding="utf-8")
     else:
         wrapper.write_text("#!/bin/sh\nexec env " + tree_env + "bwrap --die-with-parent --unshare-net " +
                            " ".join(f"'{b}'" for b in binds) + f" {command} \"$@\" "
@@ -326,28 +332,50 @@ def main() -> int:
             keys = max(150, round(lh * 0.3))
             bar = max(44, round(keys * 0.15))
             band = bar + max(8, round(keys * 0.03))
+            # Alone on the desktop the bar is a centred capsule (style.qml "capsule*").
+            cap = max(52, bar)
+            lift = max(12, round(cap * 0.28))
+            gap = max(10, round(cap * 0.2))
+            cap_w = min(lw - 2 * lift - 16, max(560, min(880, round(lw * 0.52))))
+            cap_band = lift + cap + gap
+            cap_region = cap_w + 2 * lift
+            cap_left = (lw - cap_region) / 2
             regions = []
-            def wait_region(label, height):
+            def wait_region(label, height, width=None):
                 # The input panel sends KWin this exact mask, including the area
                 # it reserves from the editor. A cropped screenshot cannot prove it.
-                pattern = r"wl_region#\d+\.add\(0, (\d+), " + str(lw) + r", (\d+)\)"
+                width = lw if width is None else width
                 last = []
                 for _ in range(60):
-                    last = re.findall(pattern, (base / "keyboard.log").read_text(errors="replace"))
-                    if last and tuple(map(int, last[-1])) == (lh - height, height):
-                        break
+                    # Only the region the surface installs as its INPUT region counts: the
+                    # client may add others (an opaque region) in the same frame.
+                    adds, inputs = {}, []
+                    for line in (base / "keyboard.log").read_text(errors="replace").splitlines():
+                        added = re.search(r"wl_region#(\d+)\.add\((\d+), (\d+), (\d+), (\d+)\)", line)
+                        if added:
+                            adds.setdefault(added.group(1), []).append(tuple(map(int, added.groups()[1:])))
+                        installed = re.search(r"\.set_input_region\(wl_region#(\d+)\)", line)
+                        if installed and adds.get(installed.group(1)):
+                            inputs.append(adds[installed.group(1)][-1])
+                    last = inputs
+                    if inputs:
+                        x, y, w, h = inputs[-1]
+                        if (y, h) == (lh - height, height) and abs(w - width) <= 1 and abs(x - (lw - width) / 2) <= 1:
+                            break
                     time.sleep(0.1)
                 else:
-                    raise RuntimeError(f"{label} expected a {height}-pixel input region, last {last[-3:]}")
+                    raise RuntimeError(f"{label} expected a {width}x{height} input region, last {last[-3:]}")
                 # KWin animates the actual panel after it receives its final
                 # mask. Wait for the left glass control to paint and settle
                 # before sending another click to that position.
                 previous = None
+                capsule = width != lw
                 for _ in range(25):
                     frame = capture()
-                    y = round((lh - height + band / 2) / lh * frame.height())
-                    row = tuple(frame.pixelColor(round(frame.width() * fx), y).rgb()
-                                for fx in (.006, .011, .019, .026, .032, .039, .045))
+                    y = round(((lh - gap - cap / 2) if capsule else (lh - height + band / 2)) / lh * frame.height())
+                    xs = ([(cap_left + lift + cap * k) / lw for k in (0.3, 0.6, 0.9, 1.2, 1.5, 1.8, 2.1)] if capsule
+                          else (.006, .011, .019, .026, .032, .039, .045))
+                    row = tuple(frame.pixelColor(round(frame.width() * fx), y).rgb() for fx in xs)
                     if len(set(row)) > 1 and row == previous:
                         regions.append((label, height))
                         return
@@ -364,17 +392,24 @@ def main() -> int:
                         return
                     time.sleep(0.05)
                 raise RuntimeError(f"KWin did not publish test posture {value!r}")
-            def tool_x(button):
-                # Arabic input places settings, then the desktop keys button, on the left.
+            def tool_x(button, capsule):
+                # Arabic input mirrors the bar: on the capsule hide, settings, then the keys
+                # button sit at the left end; over the keys, settings then keys.
+                if capsule:
+                    order = ("hide", "settings", "keys")
+                    left = cap_left + lift + round(cap * 0.14)
+                    step = cap + round(cap * 0.08)
+                    return (left + order.index(button) * step + cap / 2) / lw
                 edge = 6 * keys / (800 if lw < 500 else 600 if lw < 1200 else 700)
-                x = edge + (bar * 1.15 / 2 if button == "settings" else bar * 1.15 + round(bar * 0.1) + bar / 2)
-                return x / lw
-            def bar_y(height):
-                return (lh - height + band / 2) / lh
+                left = edge + round(bar * 0.08) + round(bar * 0.14)
+                step = bar + round(bar * 0.08)
+                return (left + ("settings", "keys").index(button) * step + bar / 2) / lw
+            def bar_y(height, capsule):
+                return ((lh - gap - cap / 2) if capsule else (lh - height + band / 2)) / lh
             if args.initial_tablet:
                 wait_region("initially detached", keys + band)
                 change_posture("off")
-            wait_region("attached", band)
+            wait_region("attached", cap_band, cap_region)
             capture("attached.png")
             ready_input()
             for down in (1, 0):
@@ -383,22 +418,31 @@ def main() -> int:
             capture("after-hardware-key.png")
             if not vk.Get("org.kde.kwin.VirtualKeyboard", "visible"):
                 raise RuntimeError("the physical keystroke hid the Touch Bar")
-            click(tool_x("keys"), bar_y(band))
+            click(tool_x("keys", True), bar_y(cap_band, True))
             capture("after-manual-keys.png")
             wait_region("keys opened by hand", keys + band)
-            click(tool_x("keys"), bar_y(keys + band))
-            wait_region("keys closed by hand", band)
-            click(tool_x("settings"), bar_y(band))
+            click(tool_x("keys", False), bar_y(keys + band, False))
+            wait_region("keys closed by hand", cap_band, cap_region)
+            click(tool_x("settings", True), bar_y(cap_band, True))
             wait_region("settings from compact bar", keys + band)
             capture("desktop-settings.png")
-            click(tool_x("settings"), bar_y(keys + band))
-            wait_region("settings closed", band)
+            click(tool_x("settings", False), bar_y(keys + band, False))
+            wait_region("settings closed", cap_band, cap_region)
             change_posture("on")
             wait_region("detached", keys + band)
             capture("tablet-keys.png")
             change_posture("off")
-            wait_region("reattached", band)
+            wait_region("reattached", cap_band, cap_region)
             capture("reattached.png")
+            # ⌄ hides the desktop bar for this field (Qt Virtual Keyboard's HideInputPanel).
+            click(tool_x("hide", True), bar_y(cap_band, True))
+            for _ in range(40):
+                if not vk.Get("org.kde.kwin.VirtualKeyboard", "visible"):
+                    break
+                time.sleep(0.1)
+            else:
+                raise RuntimeError("⌄ did not hide the desktop Touch Bar")
+            capture("hidden.png")
             typed = [json.loads(line.partition("MOOS_REVIEW_INPUT ")[2])
                      for line in (base / "client.log").read_text().splitlines() if "MOOS_REVIEW_INPUT " in line]
             if typed != ["ش"]:

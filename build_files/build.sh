@@ -1745,7 +1745,7 @@ if is_desktop; then
     _core_power+=(wine)
 fi
 if is_desktop; then
-    _core_power+=(waydroid gamemode mangohud steam-devices)
+    _core_power+=(waydroid android-tools gamemode mangohud steam-devices)
 fi
 dnf5 -y install "${_core_power[@]}"
 if is_desktop; then
@@ -4993,6 +4993,7 @@ python3 /ctx/verify_memory_policy.py --root /
 bash /ctx/verify_wallet_preference.sh
 bash /ctx/verify_flatpak_transaction.sh
 python3 /ctx/verify_app_updates.py --root /
+update-mime-database /usr/share/mime
 python3 /ctx/android_session_policy.py verify --edition "$MOOS_EDITION"
 # The local greeter must use authselect's biometric-capable local stack.
 # Remote/password-only PAM services and native authentication backends stay untouched.

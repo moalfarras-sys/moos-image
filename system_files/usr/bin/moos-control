@@ -465,19 +465,30 @@ def night_light_state(timeout=5):
     return state
 
 
+def kconfig_notify(file, group, keys):
+    """Send KConfig's own change notification for fixed keys through a sender that flushes.
+
+    KConfig 6.32 notifyClients/Watcher uses QHash<QString, QByteArrayList>
+    (a{saay}) at /<file>. kwriteconfig6 --notify emits exactly this signal and then
+    exits without flushing its D-Bus connection: under CPU load 3 of 300 never
+    reached a private bus, while busctl delivered 300 of 300 of the byte-identical
+    signal (kf6-kconfig 6.32, 2026-11-30). Callers pass fixed file, group and key
+    names only; no caller-controlled bytes reach the signal.
+    """
+    signal = ["busctl", "--user", "emit", "/" + file, "org.kde.kconfig.notify",
+              "ConfigChanged", "a{saay}", "1", group, str(len(keys))]
+    for key in keys:
+        data = key.encode("ascii")
+        signal.extend([str(len(data)), *(str(byte) for byte in data)])
+    run(signal)
+
+
 def night_light_notify():
     """Replay only NightColor's native KConfig notification, including no-op writes.
 
-    KConfig 6.32 notifyClients/Watcher uses QHash<QString, QByteArrayList>
-    (a{saay}) at /kwinrc. The fixed keys contain no caller-controlled bytes.
-    KWin 6.8 NightLightManager reloads through that existing watcher.
+    KWin 6.8 NightLightManager reloads through its existing KConfig watcher.
     """
-    keys = (b"Active", b"Mode")
-    signal = ["busctl", "--user", "emit", "/kwinrc", "org.kde.kconfig.notify",
-              "ConfigChanged", "a{saay}", "1", "NightColor", str(len(keys))]
-    for key in keys:
-        signal.extend([str(len(key)), *(str(byte) for byte in key)])
-    run(signal)
+    kconfig_notify("kwinrc", "NightColor", ("Active", "Mode"))
 
 
 def night_light(value):
@@ -1149,6 +1160,16 @@ def write_setting(file, group, key, value, kind=None):
     read = run(["kreadconfig6", "--file", file, "--group", group, "--key", key]).strip()
     if read != value:
         raise Unavailable(f"{key} reads back as {read or 'nothing'}, not {value}")
+    # The running desktop learns of the change only from KConfig's notification, and the
+    # one kwriteconfig6 sends can be lost at its exit. Send it again through a flushing
+    # sender; a second identical notification only makes a watcher re-read the same value.
+    # Best effort, like kwriteconfig6 itself: a sender that reaches no session bus has no
+    # desktop to tell, and must not turn a verified write into a failure or stop a caller
+    # between two of its writes.
+    try:
+        kconfig_notify(file, group, (key,))
+    except Unavailable:
+        pass
 
 
 def animations(value):

@@ -313,6 +313,7 @@ fi"""
             self.assertNotIn(stale, tray, "moos-bar.conf is the tray's only definition")
 
 
+PINS_MARKER = "moos-dock-retired-pins.v1"          # moos-apply-theme's one-time dock pin retirement
 RETIRED = ("org.moos.heroclock", "org.moos.search", "org.moos.nova.deskclock",
            "org.moos.ui2.dashboard")
 
@@ -335,7 +336,7 @@ class TheRetiredAdviceWorksOnTheSpot(unittest.TestCase):
                   "kquitapp6", "kstart", "kstart6", "dbus-send", "fc-cache", "notify-send",
                   "qdbus", "xdg-open", "flatpak")
 
-    def run_apply(self, lookandfeel_known: bool, *, personal: bool = False,
+    def run_apply(self, lookandfeel_known: bool, *, personal: bool = False, pins_retired: bool = False,
                   resume_code: int = 0, font_code: int = 0) -> tuple[subprocess.CompletedProcess, Path, str]:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -364,6 +365,8 @@ class TheRetiredAdviceWorksOnTheSpot(unittest.TestCase):
         state = Path(env["XDG_STATE_HOME"])
         state.mkdir(parents=True)
         (state / f"moos-ui2-theme-applied.v{rev}").touch()
+        if pins_retired:
+            (state / PINS_MARKER).touch()
         share = Path(env["XDG_DATA_HOME"])
         for plugin in RETIRED + ("com.example.weather",):
             (share / "plasma/plasmoids" / plugin / "contents").mkdir(parents=True)
@@ -388,14 +391,33 @@ class TheRetiredAdviceWorksOnTheSpot(unittest.TestCase):
                               log)
         self.assertTrue((share / "plasma/plasmoids/com.example.weather/metadata.json").exists(),
                         "a widget the person installed is theirs")
+        # Every stub records one line that begins with its own name: a tool ran when a line
+        # starts with it (a D-Bus destination such as org.kde.plasmashell is not the program).
         for tool in ("plasmashell", "systemctl", "kquitapp6", "kbuildsycoca6", "busctl"):
-            self.assertNotIn(f"{tool} ", calls, f"the fast path must not run {tool}")
+            self.assertNotRegex(calls, rf"(?m)^{tool} ", f"the fast path must not run {tool}")
+        # Its one contact with the running shell is the one-time retirement of dock pins MoOS
+        # no longer seeds (owner, 2026-11-30: Mawj off the bar), through Plasma's own scripting
+        # API; unanswered here, it leaves no marker and is retried at the next login.
+        shell = [line for line in calls.splitlines() if line.startswith("gdbus ")]
+        self.assertEqual(len(shell), 1, calls)
+        self.assertIn("-d org.kde.plasmashell -o /PlasmaShell -m org.kde.PlasmaShell.evaluateScript", shell[0])
+        self.assertIn('var RETIRED = "applications:org.moos.remote.desktop"', calls)
+        self.assertFalse((share.parent / "state" / PINS_MARKER).exists(),
+                         "an unanswered retirement must be retried at the next login")
 
     def test_the_verified_fast_path_removes_retired_copies(self):
         self.check(True, "moos-theme settle-lnf org.moos.ui2")
 
     def test_the_cannot_tell_fast_path_removes_retired_copies(self):
         self.check(False, "kreadconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage")
+
+    def test_once_the_pins_are_retired_the_fast_path_leaves_the_shell_alone(self):
+        self.assertIn(f'retired_pins_marker="${{state_dir}}/{PINS_MARKER}"', APPLY.read_text(encoding="utf-8"))
+        result, _, calls = self.run_apply(True, pins_retired=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("moos-theme settle-lnf org.moos.ui2", calls)
+        self.assertNotIn("org.kde.plasmashell", calls, "no contact with the shell once its pins are retired")
+        self.assertNotRegex(calls, r"(?m)^(gdbus|plasmashell|systemctl|kquitapp6|kbuildsycoca6|busctl) ")
 
     def test_font_failure_cannot_pass_the_revision_fast_path(self):
         result, _, calls = self.run_apply(True, font_code=1)

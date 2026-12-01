@@ -9,3 +9,5 @@ EmojiCell 1.0 EmojiCell.qml
 TouchBarLogic 1.0 TouchBarLogic.js
 EmojiData 1.0 EmojiData.js
 SystemStrip 1.0 SystemStrip.qml
+LiquidGlass 1.0 LiquidGlass.qml
+KlipperClipboard 1.0 KlipperClipboard.qml

@@ -5,9 +5,9 @@
   "node": "24.22.2",
   "java_home": "/usr/lib/jvm/java-25-openjdk",
   "rea": {
-    "version": "6.10.1",
-    "url": "https://registry.npmjs.org/rea-agents/-/rea-agents-6.10.1.tgz",
-    "integrity": "sha512-3AWrfFEXppvC98FWhZR2Tzulnqs5xJQrSKmAub6+QME/I58Pr3h8pHqqwM30z2DvlnIx/8Hsu8woMngfi4SNyg=="
+    "version": "7.0.0",
+    "url": "https://registry.npmjs.org/rea-agents/-/rea-agents-7.0.0.tgz",
+    "integrity": "sha512-aIQx6EVG94lYF0B6CR9LZY0Su+rfhekljIgEdCrAvB/YwIeL9heJYgDDXvKn/2XIbuggNLAs512JmWmAodGMng=="
   },
   "ghidra": {
     "version": "12.2",
@@ -16,5 +16,5 @@
     "sha256": "2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67",
     "bytes": 569712708
   },
-  "package_lock_sha256": "8e0478b2605561f7b13cb78c9f0d478478f06dbabe7efbfdda567c6eaf79b90b"
+  "package_lock_sha256": "d2e3af0c1725b4232777b42b8301b6220ae47c2e744c296979908801fc1c4cb7"
 }

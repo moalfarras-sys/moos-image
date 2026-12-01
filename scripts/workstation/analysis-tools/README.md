@@ -1,6 +1,6 @@
 # Optional MoOS analysis workstation profile
 
-REA6.10.1 and Ghidra12.2 are user applications. This profile reuses the existing
+REA 7.0.0 and Ghidra12.2 are user applications. This profile reuses the existing
 Node24.22.2 runtime and `moos-dev` Toolbx JDK25; it installs no host RPM or kernel
 and changes no provider account or MCP client configuration. It supports this
 x86_64 workstation profile, not every architecture.
@@ -12,7 +12,7 @@ then run from the repository:
 ```sh
 python3 scripts/setup-analysis-tools.py --install \
   --ghidra-archive /path/to/ghidra_12.2_PUBLIC_20261016.zip \
-  --rea-tarball /path/to/rea-agents-6.10.1.tgz
+  --rea-tarball /path/to/rea-agents-7.0.0.tgz
 python3 scripts/setup-analysis-tools.py --check
 ```
 

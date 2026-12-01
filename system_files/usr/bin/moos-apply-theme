@@ -449,7 +449,9 @@ set -uo pipefail
 # 201: Nasaq releases the previous layout's windows before building a new one.
 # 202: Nasaq re-applies a group only for the window that brings a program back, forgets an
 #      unfinished Snap Assist, and its drag strip follows the screen under the cursor.
-THEME_REV=202
+# 203: the Liquid Glass Touch Bar: a capsule floating above the dock while typing on a real
+#      keyboard, helpers for the field and the program, clipboard, resting pill.
+THEME_REV=204
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}"
 mkdir -p "$state_dir" 2>/dev/null || true
 marker="${state_dir}/moos-ui2-theme-applied.v${THEME_REV}"
@@ -659,6 +661,15 @@ remove_retired_moos_packages() {
 }
 remove_retired_moos_packages
 
+# Dock pins MoOS retired from its seed leave every existing dock ONCE (moos-bar-apply
+# retire-pins: today Mawj, owner 2026-11-30). Before the fast path, retried at each login
+# until plasmashell confirms; the marker then keeps a pin the person adds back.
+retired_pins_marker="${state_dir}/moos-dock-retired-pins.v1"
+if [ ! -e "$retired_pins_marker" ] && command -v moos-bar-apply >/dev/null 2>&1; then
+    if moos-bar-apply retire-pins >>"$log" 2>&1; then
+        touch "$retired_pins_marker" 2>/dev/null || true
+    fi
+fi
 
 native_appearance=0
 if command -v moos-theme >/dev/null 2>&1 \

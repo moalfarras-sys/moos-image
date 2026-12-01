@@ -214,19 +214,23 @@ def read_apk(path: Path, pin_size: int | None = None, *, unsized_limit: int = UN
 
 
 def _manifest(handle: Any) -> tuple[str | None, int | None, str | None]:
-    nothing = (None, None, None)
+    data = _manifest_bytes(handle)
+    return manifest_facts(data)
+
+
+def _manifest_bytes(handle: Any) -> bytes:
     try:
         handle.seek(0)
         with zipfile.ZipFile(handle) as archive:
             info = archive.getinfo(MANIFEST)
             if info.file_size > MANIFEST_LIMIT:
-                return nothing
+                return b""
             with archive.open(info) as member:
                 data = member.read(MANIFEST_LIMIT + 1)
     except (zipfile.BadZipFile, KeyError, ValueError, NotImplementedError, RuntimeError,
             EOFError, zlib.error, struct.error):
-        return nothing
-    return manifest_facts(data) if len(data) <= MANIFEST_LIMIT else nothing
+        return b""
+    return data if len(data) <= MANIFEST_LIMIT else b""
 
 
 class _Strings:
@@ -276,7 +280,17 @@ def manifest_facts(data: bytes) -> tuple[str | None, int | None, str | None]:
     each version attribute by its android.R.attr id (or, without one, its name in the android
     namespace), a version code only when it is an integer. A None for what it does not say.
     """
-    nothing = (None, None, None)
+    return _manifest_fields(data)[:3]
+
+
+def split_name(path: Path) -> str | None:
+    """The actual Android split ID, empty for a base and None for an invalid manifest."""
+    with path.open("rb") as handle:
+        return _manifest_fields(_manifest_bytes(handle))[3]
+
+
+def _manifest_fields(data: bytes):
+    nothing = (None, None, None, None)
     try:
         kind, header, total = struct.unpack_from("<HHI", data, 0)
         if kind != XML or header < 8 or not header <= total <= len(data):
@@ -303,11 +317,11 @@ def manifest_facts(data: bytes) -> tuple[str | None, int | None, str | None]:
 
 
 def _manifest_element(data: bytes, offset: int, header: int, size: int, strings: _Strings,
-                      ids: tuple[int, ...]) -> tuple[str | None, int | None, str | None]:
+                      ids: tuple[int, ...]) -> tuple[str | None, int | None, str | None, str | None]:
     _namespace, name, start, width, count = struct.unpack_from("<IIHHH", data, offset + header)
     first = offset + header + start
     if strings.get(name) != "manifest" or width < 20 or first + count * width > offset + size:
-        return None, None, None
+        return None, None, None, None
     words = {VERSION_CODE: "versionCode", VERSION_CODE_MAJOR: "versionCodeMajor",
              VERSION_NAME: "versionName"}
     found: dict[int | str, tuple[int, int, int]] = {}
@@ -323,8 +337,8 @@ def _manifest_element(data: bytes, offset: int, header: int, size: int, strings:
             for attribute, word in words.items():
                 if label == word:
                     found.setdefault(attribute, (raw, value_type, value))
-        elif namespace == NO_INDEX and label == "package":
-            found.setdefault("package", (raw, value_type, value))
+        elif namespace == NO_INDEX and label in ("package", "split"):
+            found.setdefault(label, (raw, value_type, value))
 
     def integer(attribute: int) -> int | None:
         _raw, value_type, value = found.get(attribute, (NO_INDEX, 0, 0))
@@ -338,7 +352,7 @@ def _manifest_element(data: bytes, offset: int, header: int, size: int, strings:
 
     code, major = integer(VERSION_CODE), integer(VERSION_CODE_MAJOR)
     version_code = None if code is None else ((major or 0) << 32) | code
-    return text("package"), version_code, text(VERSION_NAME)
+    return text("package"), version_code, text(VERSION_NAME), text("split") if "split" in found else ""
 
 
 def _prefixed(buffer: bytes) -> tuple[bytes, bytes]:
