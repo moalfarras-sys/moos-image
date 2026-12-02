@@ -1503,7 +1503,15 @@ if inst_qml.is_file():
             "the installer must not expose an automatic-sign-in choice")
     require("moalfarras.space" in _iq,
             "the installer's finish screen does not carry the moalfarras.space signature")
-# The QR asset the finish screen shows must ship.
+# The welcome's living glass mark and canvas must ship with the page that uses them.
+require(all(Path("/usr/share/moos", asset).is_file() for asset in (
+    "moos-logo.svg", "apps/installer/InstallerMark.qml", "apps/installer/GlassMark.qml",
+    "apps/installer/LiquidBackdrop.qml")),
+        "the installer welcome illustration is missing")
+if Path("/usr/share/moos/apps/installer/main.qml").is_file():
+    _welcome_page = text("/usr/share/moos/apps/installer/main.qml")
+    require("GlassMark {" in _welcome_page and "LiquidBackdrop {" in _welcome_page,
+            "the installer ships its glass mark and canvas but its pages no longer use them")
 require(Path("/usr/share/moos/apps/installer/qr-moalfarras.png").is_file(),
         "the installer QR code asset is missing")
 

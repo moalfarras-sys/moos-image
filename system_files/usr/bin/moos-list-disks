@@ -11,6 +11,7 @@
 # not need root to enumerate block devices and read partition fstypes/labels, so
 # OS/data detection here is best-effort from partition metadata (no mounting,
 # no os-prober) — enough to warn "this disk has Windows / has data" honestly.
+from pathlib import Path
 import json
 import subprocess
 import sys
@@ -140,6 +141,12 @@ def main():
         friendly = {"live": "Boot drive (USB)",
                     "removable": "Removable drive",
                     "internal": "Internal drive"}[kind]
+        # DISKSEQ changes if a device name is reused after unplugging a disk.
+        try:
+            sequence = (Path("/sys/class/block") / name / "diskseq").read_text().strip()
+        except OSError:
+            sequence = ""
+        layout = run(["lsblk", "-nr", "-o", "TYPE,PTTYPE,FSTYPE", node]).strip()
         disks.append({
             "node": node,
             "kind": kind,
@@ -150,6 +157,8 @@ def main():
             "removable": removable,
             "isLive": is_live,
             "tooSmall": size < MIN_BYTES,
+            "diskSequence": sequence,
+            "unusedCandidate": layout == "disk" and sequence.isdecimal(),
             "hasOS": has_os,
             "osName": os_name,
             "hasData": has_data,

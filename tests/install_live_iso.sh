@@ -20,7 +20,7 @@ evidence="${3:-}"
 [[ "$expected_ref" =~ ^ghcr\.io/moalfarras-sys/(moos|moos-nvidia)@sha256:[0-9a-f]{64}$ ]] \
     || { echo "ISO INSTALL FATAL: expected image ref is not an exact official digest" >&2; exit 2; }
 [ -n "$evidence" ] || { echo "ISO INSTALL FATAL: evidence directory is required" >&2; exit 2; }
-for tool in qemu-img qemu-system-x86_64 sha256sum socat python3 ssh ssh-keygen; do
+for tool in sfdisk qemu-img qemu-system-x86_64 sha256sum socat python3 ssh ssh-keygen; do
     command -v "$tool" >/dev/null \
         || { echo "ISO INSTALL FATAL: missing host tool: $tool" >&2; exit 2; }
 done
@@ -106,6 +106,12 @@ printf 'iso=%s\nsha256=%s\nimage=%s\novmf=%s\ntarget-size=36G\nnetwork-during-in
     "$iso" "$before_sha" "$expected_ref" "$ovmf_code" > "$evidence/manifest.txt"
 
 qemu-img create -q -f qcow2 "$work/installed.qcow2" 36G
+# A second writable drive contains an existing partition. Hash the whole
+# fixture before and after the install, including its partition table.
+truncate -s 32M "$work/neighbour.raw"
+printf 'label: gpt\nsize=8MiB, name="Keep my files"\n' | sfdisk "$work/neighbour.raw" >/dev/null
+printf 'MoOS neighbouring disk preservation proof' | dd of="$work/neighbour.raw" bs=1 seek=1048576 conv=notrunc status=none
+neighbour_sha="$(sha256sum "$work/neighbour.raw" | cut -d' ' -f1)"
 moos_start_virgl_display "$work" "$evidence"
 
 start_qemu() {
@@ -209,6 +215,7 @@ PY
 # but NetworkManager is stopped before the installer starts. Success therefore
 # proves the exact embedded containers-storage image, not a registry fallback.
 start_qemu live-install install-2d \
+    -drive "file=$work/neighbour.raw,format=raw,if=virtio" \
     -drive "file=$iso,media=cdrom,format=raw,readonly=on" -boot order=d
 
 python3 - "$qga" "$qemu_pid" "$expected_ref" "$test_password" "$evidence" \
@@ -345,20 +352,26 @@ node=/dev/vda
 [ -b "$node" ]
 cache=/var/home/liveuser/.cache/moos-installer
 install -d -m0700 -o liveuser -g liveuser "$cache"
+/usr/bin/moos-list-disks > "$cache/disks.json"
+python3 - "$cache/disks.json" <<'INNER'
+import json, sys
+drives = {d["node"]: d for d in json.load(open(sys.argv[1]))["disks"]}
+assert drives["/dev/vda"]["unusedCandidate"] and not drives["/dev/vda"]["isLive"]
+assert not drives["/dev/vdb"]["unusedCandidate"]
+INNER
 python3 - "$cache/recipe.json" "$password" <<'INNER'
 import json, os, sys
 path, password = sys.argv[1:]
 with open(path, "w", encoding="utf-8") as stream:
     json.dump({
         "node": "/dev/vda", "username": "moosci", "fullname": "MoOS ISO Gate",
+        "storageMode": "separate", "diskSequence": open("/sys/class/block/vda/diskseq").read().strip(),
         "password": password, "keymap": "us", "xkblayout": "us",
         "locale": "en_US.UTF-8", "timezone": "UTC",
     }, stream)
 os.chmod(path, 0o600)
 INNER
 chown liveuser:liveuser "$cache/recipe.json"
-printf '{"liveNode":"/dev/sr0","disks":[{"node":"/dev/vda","isLive":false}]}\n' \
-    > "$cache/disks.json"
 chown liveuser:liveuser "$cache/disks.json"
 offline_ref="$(tr -d '\r\n' < /usr/lib/moos/install-imageref)"
 podman image exists "$offline_ref"
@@ -1628,6 +1641,9 @@ PY
 done
 
 qemu-img check "$work/installed.qcow2" | tee "$evidence/installed-qcow2-check.txt"
+[ "$(sha256sum "$work/neighbour.raw" | cut -d' ' -f1)" = "$neighbour_sha" ] \
+    || { echo "ISO INSTALL FATAL: neighbouring disk changed" >&2; exit 1; }
+printf '%s\n' "$neighbour_sha" > "$evidence/preserved-neighbour.sha256"
 after_sha="$(sha256sum "$iso" | awk '{print $1}')"
 [ "$after_sha" = "$before_sha" ] \
     || { echo "ISO INSTALL FATAL: final ISO changed during install proof" >&2; exit 1; }

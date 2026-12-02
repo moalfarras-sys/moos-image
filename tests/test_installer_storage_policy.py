@@ -186,6 +186,32 @@ class StoragePolicy(unittest.TestCase):
         self.assertTrue(entry["hasData"])
 
     # ── the installer's own policy ───────────────────────────────────────────
+    def test_dedicated_drive_requires_same_kernel_device_and_no_signatures(self):
+        # Exercise the privileged preflight alone. Every command is read-only
+        # and mocked, including the diskseq read from sysfs.
+        policy = INSTALLER.read_text().split("unused_target() {", 1)[1].split("\n}", 1)[0]
+        script = """
+cat() { echo 4711; }
+lsblk() { printf '%s' "$LAYOUT"; return "$LAYOUT_RC"; }
+wipefs() { printf '%s' "$SIGNATURES"; return "$SIGNATURE_RC"; }
+NODE=/dev/test
+unused_target() {
+""" + policy + "\n}\nunused_target"
+        for seq, layout, sig, ls_rc, sig_rc, accepted in [
+            ("4711", "disk  ", "", 0, 0, True),
+            ("4712", "disk", "", 0, 0, False),
+            ("", "disk", "", 0, 0, False),
+            ("4711", "disk gpt\npart", "", 0, 0, False),
+            ("4711", "disk", "iso9660", 0, 0, False),
+            ("4711", "disk", "", 1, 0, False),
+            ("4711", "disk", "", 0, 1, False),
+        ]:
+            with self.subTest(seq=seq, layout=layout, sig=sig, ls_rc=ls_rc, sig_rc=sig_rc):
+                env = os.environ | dict(DISK_SEQUENCE=seq, LAYOUT=layout, SIGNATURES=sig,
+                                        LAYOUT_RC=str(ls_rc), SIGNATURE_RC=str(sig_rc))
+                self.assertEqual(subprocess.run(["bash", "-c", script], env=env).returncode == 0,
+                                 accepted)
+
     def test_every_destructive_command_names_only_the_chosen_target(self):
         source = INSTALLER.read_text(encoding="utf-8")
         code = "\n".join(line for line in source.splitlines()
@@ -232,7 +258,129 @@ class StoragePolicy(unittest.TestCase):
                       "an installer that does not encrypt must say so and say why")
 
 
+def installer_function(name: str, text: str | None = None) -> str:
+    """The exact shell function from moos-install-to-disk, for a fixture to run."""
+    import re
+    source = INSTALLER.read_text(encoding="utf-8") if text is None else text
+    match = re.search(r"(?ms)^" + re.escape(name) + r"\(\) \{\n.*?^\}\n", source)
+    assert match, f"{name} not found in moos-install-to-disk"
+    return match.group(0)
+
+
+class FirmwareEntriesAndRetries(unittest.TestCase):
+    """The separate-drive path's two follow-ups, run on the real functions with stubs.
+
+    A firmware entry labelled MoOS is removed only when its GPT partition was observed
+    on the target and disappeared. Entries for disconnected disks stay. A separate drive is checked blank once; a retry after the umount race
+    must find this run's own partitions acceptable on the same disk, not "target-in-use".
+    """
+
+    LIVE = "aaaaaaaa-1111-4222-8333-444444444444"
+    DEAD = "bbbbbbbb-1111-4222-8333-444444444444"
+    GONE = "cccccccc-1111-4222-8333-444444444444"
+
+    def run_bash(self, script: str, env: dict) -> subprocess.CompletedProcess:
+        return subprocess.run(["/usr/bin/bash", "-c", "set -uo pipefail\n" + script],
+                              env=env, capture_output=True, text=True, timeout=30)
+
+    def firmware(self, partuuids: str | None, previous: str | None = None) -> list[str]:
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            bindir = tmp / "bin"; bindir.mkdir()
+            calls = tmp / "calls"
+            listing = "\n".join([
+                "BootCurrent: 0001", "BootOrder: 0001,0002,0003,0000,0004",
+                f"Boot0000* Windows Boot Manager\tHD(1,GPT,{self.GONE},0x800,0x32000)/File(\\EFI\\Microsoft\\Boot\\bootmgfw.efi)",
+                f"Boot0001* MoOS\tHD(2,GPT,{self.LIVE},0x1000,0x100000)/\\EFI\\fedora\\shimx64.efi",
+                f"Boot0002* MoOS\tHD(2,GPT,{self.DEAD.upper()},0x1000,0x100000)/File(\\EFI\\fedora\\shimx64.efi)",
+                f"Boot0003  MoOS HD(2,GPT,{self.GONE},0x1000,0x100000)/File(\\EFI\\fedora\\shimx64.efi)",
+                f"Boot0004* MoOS Recovery\tHD(3,GPT,{self.GONE},0x1000,0x100000)/File(\\EFI\\BOOT\\BOOTAA64.EFI)",
+            ])
+            (bindir / "efibootmgr").write_text(
+                "#!/usr/bin/bash\n"
+                f'if [ "$1" = -v ]; then printf "%s\\n" "{listing}"; exit 0; fi\n'
+                f'echo "$*" >> "{calls}"\n')
+            if partuuids is None:
+                (bindir / "lsblk").write_text("#!/usr/bin/bash\nexit 1\n")
+            else:
+                (bindir / "lsblk").write_text("#!/usr/bin/bash\nprintf '%s\\n' \"" + partuuids + "\"\n")
+            for tool in ("efibootmgr", "lsblk"):
+                (bindir / tool).chmod(0o755)
+            env = {"PATH": f"{bindir}:/usr/bin:/bin", "LOG": str(tmp / "log"), "LANG": "C.UTF-8",
+                   "TARGET_PREVIOUS_PARTUUIDS": self.DEAD if previous is None else previous}
+            result = self.run_bash(installer_function("remove_dead_moos_entries")
+                                   + "\nremove_dead_moos_entries\n", env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return calls.read_text().splitlines() if calls.exists() else []
+
+    def test_only_dead_moos_entries_are_removed(self):
+        removed = self.firmware(f"\n{self.LIVE}\n0e1f2a3b-0000-4000-8000-000000000000\n")
+        self.assertEqual(removed, ["-b 0002 -B"],
+                         "preserve a MoOS entry for a disconnected disk as well as other live entries")
+        self.assertEqual(self.firmware(f"{self.LIVE}\n{self.DEAD}"), [])
+        self.assertEqual(self.firmware(self.LIVE, previous=""), [])
+
+    def test_an_unreadable_partition_list_removes_nothing(self):
+        self.assertEqual(self.firmware(None), [])
+        self.assertEqual(self.firmware("\n\n"), [])
+
+    def test_a_grep_pipeline_membership_is_refused(self):
+        # Control: membership by `printf | grep -q` under pipefail is the documented trap;
+        # this gate must keep the `case` form.
+        body = installer_function("remove_dead_moos_entries")
+        self.assertIn('case "$live" in', body)
+        self.assertNotIn("grep -q", body)
+
+    def readiness(self, *, mode: str, claimed: int, layout: str, signatures: str = "",
+                  sequence: str = "7", chosen: str = "7", text: str | None = None) -> tuple[int, str, str]:
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            bindir = tmp / "bin"; bindir.mkdir()
+            sysfs = tmp / "sys"; (sysfs / "sdb").mkdir(parents=True)
+            (sysfs / "sdb" / "diskseq").write_text(sequence + "\n")
+            (bindir / "lsblk").write_text("#!/usr/bin/bash\nprintf '%b\\n' \"" + layout + "\"\n")
+            (bindir / "wipefs").write_text("#!/usr/bin/bash\nprintf '%s' \"" + signatures + "\"\n")
+            for tool in ("lsblk", "wipefs"):
+                (bindir / tool).chmod(0o755)
+            functions = "".join(installer_function(name, text).replace("/sys/class/block", str(sysfs))
+                                for name in ("unused_target", "same_disk", "target_ready_for_attempt"))
+            script = (f'NODE=/dev/sdb; STORAGE_MODE={mode}; SEPARATE_CLAIMED={claimed}; DISK_SEQUENCE={chosen}\n'
+                      'fail() { echo "FAIL $1"; exit 1; }\nfree_target() { echo freed; }\n'
+                      + functions + '\ntarget_ready_for_attempt 2\necho ready\n')
+            env = {"PATH": f"{bindir}:/usr/bin:/bin", "LOG": str(tmp / "log"), "LANG": "C.UTF-8"}
+            result = self.run_bash(script, env)
+            return result.returncode, result.stdout, result.stderr
+
+    def test_a_separate_drive_is_checked_blank_once_then_by_identity(self):
+        code, out, err = self.readiness(mode="separate", claimed=0, layout="disk  ")
+        self.assertEqual((code, out.split()), (0, ["ready"]), err)
+        code, out, _ = self.readiness(mode="separate", claimed=0, layout="disk gpt ")
+        self.assertIn("FAIL target-in-use", out, "a drive that is not blank is refused before the wipe")
+        code, out, _ = self.readiness(mode="separate", claimed=0, layout="disk  ", signatures="ntfs")
+        self.assertIn("FAIL target-in-use", out)
+        # After this run partitioned the drive, a retry on the SAME disk is freed, not refused.
+        code, out, err = self.readiness(mode="separate", claimed=1, layout="disk gpt \\npart gpt vfat")
+        self.assertEqual((code, out.split()), (0, ["freed", "ready"]), err)
+        code, out, _ = self.readiness(mode="separate", claimed=1, layout="disk gpt ", sequence="8")
+        self.assertIn("FAIL no-node", out, "another disk behind the same name is never touched")
+        code, out, err = self.readiness(mode="erase", claimed=0, layout="disk gpt ")
+        self.assertEqual((code, out.split()), (0, ["freed", "ready"]), err)
+
+    def test_the_old_always_blank_retry_fails_this_gate(self):
+        # Control: the PR355 loop re-ran unused_target before every attempt, so a retry after
+        # its own partitioning reported target-in-use. That behaviour must fail here.
+        mutant = INSTALLER.read_text(encoding="utf-8").replace(
+            '    if [ "$SEPARATE_CLAIMED" = 0 ]; then\n        unused_target || fail "target-in-use"\n        return 0\n    fi\n'
+            '    same_disk || fail "no-node"\n',
+            '    unused_target || fail "target-in-use"\n    return 0\n')
+        self.assertNotEqual(mutant, INSTALLER.read_text(encoding="utf-8"))
+        _, out, _ = self.readiness(mode="separate", claimed=1, layout="disk gpt \\npart gpt vfat", text=mutant)
+        self.assertIn("FAIL target-in-use", out)
+
+
 if __name__ == "__main__":
-    result = unittest.TextTestRunner(verbosity=1).run(
-        unittest.defaultTestLoader.loadTestsFromTestCase(StoragePolicy))
+    suite = unittest.TestSuite()
+    for case in (StoragePolicy, FirmwareEntriesAndRetries):
+        suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(case))
+    result = unittest.TextTestRunner(verbosity=1).run(suite)
     sys.exit(0 if result.wasSuccessful() else 1)

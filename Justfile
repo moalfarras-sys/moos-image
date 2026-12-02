@@ -657,6 +657,7 @@ check:
     python3 tests/test_migration_ledger.py
     python3 tests/test_boot_assessment.py
     python3 tests/test_installer_storage_policy.py
+    python3 tests/test_installer_fit_gate.py
     python3 tests/test_moos_horizon2_surfaces.py
     python3 tests/test_island_jobs_privacy.py
     # Producer and consumer of the Island's presence tokens, executed for real.

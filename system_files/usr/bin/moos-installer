@@ -81,7 +81,7 @@ fi
 if [ -x /usr/bin/moos-qml-shell ]; then
     exec /usr/bin/moos-qml-shell \
         --app-id org.moos.installer --icon moos-logo --qml "$QML" \
-        -- --cache="$CACHEDIR" --disks="$DISKS"
+        -- --cache="$CACHEDIR" --disks="$DISKS" --fullscreen
 fi
 
 # Fallback: bare runtime (wrong icon beats no window).

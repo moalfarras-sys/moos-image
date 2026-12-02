@@ -58,6 +58,84 @@ ApplicationWindow {
     // The same focus ring as Mo Store and Welcome. One focus treatment across MoOS, not three.
     component FocusRing: MoUI.FocusRing { }
 
+    // A page column that is centred while it fits and scrolls inside its own page when it does
+    // not. `anchors.centerIn: parent` pushed a taller column under the header and the Back/Next
+    // row at 640x480; build_files/verify_installer_fit.py measures every page at small sizes.
+    // The keyboard viewport (onActiveFocusItemChanged above) reveals focus inside it.
+    // A page's emblem: one large symbol in a small glass disc above the question, the way a
+    // new device's setup marks each step. Decorative only (the title carries the meaning),
+    // and left out on a short screen, where the question itself needs the room.
+    component PageEmblem: Item {
+        id: emblem
+        property string icon: "spark"
+        property color tint: win.accent
+        visible: win.height >= 600
+        Layout.alignment: Qt.AlignHCenter
+        Layout.preferredWidth: win.fs(72)
+        Layout.preferredHeight: win.fs(72)
+        // The halo reaches a fifth of the disc beyond its edge; the margin keeps it on the page.
+        Layout.topMargin: win.fs(16)
+        Layout.bottomMargin: win.fs(18)
+        Accessible.ignored: true
+        Rectangle {
+            anchors.centerIn: parent
+            width: parent.width * 1.4; height: width; radius: width / 2
+            color: Qt.alpha(emblem.tint, 0.08)
+        }
+        Rectangle {
+            anchors.fill: parent
+            radius: width / 2
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.alpha(Qt.lighter(win.surface, 1.55), 0.95) }
+                GradientStop { position: 1.0; color: Qt.alpha(win.surface, 0.85) }
+            }
+            border.width: Math.max(1, Math.round(width * 0.025))
+            border.color: Qt.alpha(emblem.tint, 0.55)
+        }
+        Glyph {
+            anchors.centerIn: parent
+            width: parent.width * 0.46; height: width
+            name: emblem.icon
+            tint: emblem.tint
+        }
+    }
+
+    component FitPage: Flickable {
+        id: fitPage
+        default property alias content: fitColumn.data
+        property alias column: fitColumn
+        property real columnWidth: 640
+        property real padding: 36
+        clip: true
+        contentWidth: width
+        contentHeight: Math.max(height, fitColumn.implicitHeight + 2 * win.fs(12))
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
+        interactive: contentHeight > height + 1
+        // Shown whenever the page scrolls: a hidden-until-hovered bar hid that there was more.
+        ScrollBar.vertical: ScrollBar { policy: fitPage.interactive ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+        Keys.onPressed: (event) => MoUI.KeyboardViewport.pageScrollKeys(fitPage, event)
+        // The cut edge fades into the canvas while more of the page is below it.
+        Rectangle {
+            parent: fitPage
+            z: 1
+            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+            height: win.fs(28)
+            visible: fitPage.interactive && !fitPage.atYEnd
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.rgba(win.canvas.r, win.canvas.g, win.canvas.b, 0) }
+                GradientStop { position: 1.0; color: win.canvas }
+            }
+        }
+        ColumnLayout {
+            id: fitColumn
+            width: Math.min(fitPage.columnWidth, fitPage.width - 2 * fitPage.padding)
+            x: Math.round((fitPage.width - width) / 2)
+            y: Math.round(Math.max(win.fs(12), (fitPage.height - implicitHeight) / 2))
+            spacing: 0
+        }
+    }
+
     // Keep the keyboard cursor and the viewport together. The disk, account and timezone
     // pages all clip overflowing content; previously Tab could focus an off-screen control and
     // Page Up/Down did nothing. Resolve every Flickable/ListView ancestor so this also covers
@@ -79,8 +157,15 @@ ApplicationWindow {
     // fs() remains for geometry that grows with the user's font setting. Text goes
     // through typePx(), which snaps the old ad-hoc values to the reviewed
     // 11/13/14/15/20/24/32 role ramp and keeps 11 px as the functional minimum.
-    readonly property real fontScale: Qt.application.font.pointSize > 0
-                                      ? Qt.application.font.pointSize / 10 : 1
+    readonly property real fontScale: (Qt.application.font.pointSize > 0
+                                       ? Qt.application.font.pointSize / 10 : 1) * win.viewScale
+    // Full-screen setup on a large display is a stage, not a window: the whole composition
+    // grows with the screen (1.0 at ~1200x780, up to 1.5x), on top of the person's own font
+    // size, so a 1080p or 4K first start is not a small card adrift in an empty field.
+    // A live USB on an old 4:3 screen (640x480, 800x600): the full-bleed scenes tighten so
+    // their primary action shows without scrolling.
+    readonly property bool shortScreen: win.height < 600
+    readonly property real viewScale: Math.max(1, Math.min(1.5, Math.min(win.width / 1200, win.height / 780)))
     function fs(px) { return Math.round(px * win.fontScale) }
     function typePx(px) { return design.typeSize(px, win.fontScale) }
     readonly property var design: MoUI.Tokens
@@ -136,14 +221,9 @@ ApplicationWindow {
     readonly property color cyan:     Kirigami.Theme.linkColor
     readonly property color violet:   Kirigami.Theme.visitedLinkColor
     readonly property color txt:      Kirigami.Theme.textColor
-    // Secondary text is text a person READS — a description, a label, a hint — so it is the
-    // primary ink at 72%, exactly as MoOS Settings' mutedColor. It used to be
-    // Kirigami.Theme.disabledTextColor, the DISABLED role: KColorScheme fades that 65% toward
-    // the background and tints it, which measures 1.6:1 on the light schemes and 2.4:1 on the
-    // dark ones. 72% measures 4.8-5.1:1 (light) and 8.4-9.9:1 (dark).
-    // tests/test_secondary_text_contrast.py computes it for every shipped scheme.
+    // Readable guidance and control labels share a high-contrast ink across palettes.
     readonly property color txt2:     Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g,
-                                              Kirigami.Theme.textColor.b, 0.72)
+                                              Kirigami.Theme.textColor.b, 0.89)
     readonly property color accentText: Kirigami.Theme.highlightedTextColor
     readonly property color accent: Kirigami.Theme.highlightColor  // ONE accent for the OS: the theme's highlight,
                                       // the same teal the selection ring and the window
@@ -169,7 +249,10 @@ ApplicationWindow {
     readonly property bool rtl: win.lang === "ar"
     function tr(ar, en) { return win.rtl ? ar : en }
 
+    // True once a person picks a language: the welcome then stops alternating its greeting.
+    property bool langChosen: false
     function chooseLang(which) {
+        win.langChosen = true
         if (win.lang === which) return
         win.lang = which
         Qt.openUrlExternally("moos://lang/" + which)
@@ -192,6 +275,50 @@ ApplicationWindow {
     readonly property int stepProgress: 7
     readonly property int stepSuccess:  8
     readonly property int stepCount: 9
+    readonly property var stageNames: [
+        tr("لغة التثبيت", "Language"), tr("اكتشف MoOS", "Discover MoOS"),
+        tr("اختيار القرص", "Choose a drive"), tr("خطة التخزين", "Storage plan"),
+        tr("حساب المستخدم", "Account"), tr("المنطقة الزمنية", "Time zone"),
+        tr("مراجعة الاختيارات", "Review"), tr("تثبيت النظام", "Installation"),
+        tr("جاهز للإقلاع", "Ready to start")
+    ]
+    // Setup takes the whole screen on the live USB, like a new device's first start; the
+    // launcher passes --fullscreen. "Try MoOS first" closes it back to the live desktop
+    // (its Install MoOS icon reopens it) until the point of no return.
+    readonly property bool fullScreenSetup: Qt.application.arguments.indexOf("--fullscreen") >= 0
+    readonly property bool canLeave: win.step < win.stepConfirm || win.instState === "fail"
+                                     || win.step === win.stepSuccess
+    onClosing: (close) => {
+        // The install helper keeps writing the disk without this window; closing it would
+        // leave a person with no progress and no way to know when power is safe to cut.
+        if (win.step === win.stepProgress && win.instState !== "fail")
+            close.accepted = false
+    }
+    // The glass sheet carries the questions (steps 1-6) on a wide screen; welcome,
+    // progress and success are full-bleed scenes over the canvas.
+    readonly property bool sheetShown: win.width >= 900 && win.height >= 600
+                                       && win.step >= win.stepSell && win.step <= win.stepConfirm
+    property int previousStep: stepWelcome
+    property real pageReveal: 1
+    property int travelDirection: 1
+    onStepChanged: {
+        travelDirection = (step >= previousStep ? 1 : -1) * (rtl ? -1 : 1)
+        previousStep = step
+        if (pageEntrance && motionEnabled) pageEntrance.restart()
+        backdrop.wake()
+    }
+    onMotionEnabledChanged: if (!motionEnabled && pageEntrance) {
+        pageEntrance.stop()
+        pageReveal = 1
+    }
+    NumberAnimation {
+        id: pageEntrance
+        target: win; property: "pageReveal"
+        from: 0; to: 1
+        duration: win.motionEnabled ? design.motionPage : 0
+        easing.type: Easing.OutCubic
+    }
+
     // Footer Back/Next lives on the reversible choice pages (disk, method, account, zone).
     // Confirm has its own inline back + hold-commit; progress/success are committed.
     readonly property bool navPages: win.step === win.stepDisk || win.step === win.stepMethod
@@ -340,7 +467,13 @@ ApplicationWindow {
     property bool probing: true
     property string probeError: ""
     property string targetNode: ""
-    property string method: "erase"     // the single MoOS install method (Erase & install)
+    property string selectedSequence: ""
+    function selectDisk(d) {
+        win.targetNode = d.node
+        win.selectedSequence = d.diskSequence || ""
+    }
+    property bool separateDisk: false
+    onSeparateDiskChanged: targetNode = ""
 
     readonly property string disksPath: win.argValue("--disks=")
     readonly property string cacheDir:  win.argValue("--cache=")
@@ -368,7 +501,7 @@ ApplicationWindow {
             ? win.tr("يحتوي نظام " + (d.osName || "غير معروف"),
                      "has " + (d.osName || "an operating system"))
             : d.hasData === true ? win.tr("يحتوي بيانات", "contains data")
-            : win.tr("فارغ", "empty")
+            : win.tr("لم تُرصد بيانات", "no data detected")
         var unavailable = d.tooSmall === true
             ? ", " + win.tr("صغير جداً للتثبيت", "too small to install") : ""
         return kind + (d.model ? " · " + d.model : "")
@@ -377,7 +510,8 @@ ApplicationWindow {
     function eligibleDisks() {
         var out = []
         for (var i = 0; i < win.disks.length; i++)
-            if (!win.disks[i].isLive) out.push(win.disks[i])
+            if (!win.disks[i].isLive && (!win.separateDisk || win.disks[i].unusedCandidate === true))
+                out.push(win.disks[i])
         return out
     }
     function liveDisk() {
@@ -398,10 +532,15 @@ ApplicationWindow {
             win.disks = doc.disks || []
             win.probing = false
             // A disk that vanished between probes must not stay selected.
-            if (win.targetNode !== "" && !win.targetDisk()) win.targetNode = ""
+            if (win.targetNode !== "" && (!win.targetDisk() || win.targetDisk().tooSmall
+                    || win.targetDisk().isLive || (win.targetDisk().diskSequence || "") !== win.selectedSequence
+                    || (win.separateDisk && !win.targetDisk().unusedCandidate)))
+                win.targetNode = ""
         } catch (e) {
             win.probing = false
             win.probeError = "" + e
+            win.disks = []
+            win.targetNode = ""
         }
     }
 
@@ -452,6 +591,7 @@ ApplicationWindow {
         switch (code) {
         case "disk-io":  return win.tr("تعذّر الكتابة على القرص — قد يكون تالفاً أو غير متصل جيداً.",
                                        "Couldn't write to the disk — it may be faulty or loosely connected.")
+        case "target-in-use": return win.tr("تغيّر القرص أو وُجدت عليه بيانات. أعد الفحص واختر قرصاً آخر.", "The disk changed or contains data. Rescan and choose another drive.")
         case "no-space": return win.tr("مساحة القرص غير كافية.", "The disk doesn't have enough space.")
         case "verify":   return win.tr("تحقّقنا من النسخ فوجدنا اختلافاً — أوقفنا حفاظاً على سلامتك.",
                                        "We verified the copy and found a mismatch — we stopped to keep you safe.")
@@ -476,11 +616,13 @@ ApplicationWindow {
     }
 
     function startInstall() {
-        if (win.targetNode === "" || win.targetNode === win.liveNode) return
+        if (!win.targetDisk() || win.targetNode === win.liveNode || win.probing) return
         // Hand the answers to the privileged helper via the SECURE bridge (writes a
         // 0600 file), synchronously — the password must NEVER hit a moos:// URL.
         var recipe = {
             node:      win.targetNode,       // the helper takes the target from HERE, not the URL
+            storageMode: win.separateDisk ? "separate" : "erase",
+            diskSequence: win.selectedSequence,
             username:  win.acctUser,
             fullname:  win.acctFull,
             password:  win.acctPass,
@@ -599,32 +741,154 @@ ApplicationWindow {
         foreground: tint
     }
 
-    Component.onCompleted: { loadDisks(); loadZoneLabels(); loadZones() }
+    Component.onCompleted: {
+        loadDisks(); loadZoneLabels(); loadZones()
+        if (win.fullScreenSetup) win.showFullScreen()
+    }
 
     // ═══════════════════════════════ BACKGROUND ═══════════════════════════════
-    Rectangle {
+    // The boot screen's deep glass world, carried into setup (LiquidBackdrop.qml).
+    LiquidBackdrop {
+        id: backdrop
         anchors.fill: parent
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: win.canvas }
-            GradientStop { position: 1.0; color: win.chrome }
+        base: win.canvas
+        accent: win.accent
+        second: win.violet
+        third: win.cyan
+        alive: win.ambientAlive
+        sustain: win.step === win.stepProgress && win.instState === "running"
+        energy: win.step === win.stepProgress ? win.instPct / 100
+              : win.step === win.stepSuccess ? 1 : 0
+        Behavior on energy { NumberAnimation { duration: win.motionEnabled ? design.motionPortal : 0 } }
+    }
+    // Ambient motion runs only while someone can see it and the GPU draws it: the active,
+    // visible installer with animations on. The software renderer (a VM, llvmpipe) repaints
+    // the whole window per frame, so there the light holds still.
+    readonly property bool ambientAlive: win.motionEnabled && win.active && win.visible
+                                         && backdrop.GraphicsInfo.api !== GraphicsInfo.Software
+    readonly property bool showRail: width >= 1024 && height >= 640
+                                      && step !== stepWelcome && step !== stepSuccess
+    readonly property real railWidth: showRail ? Math.min(width * 0.19, win.fs(208)) : 0
+    // The steps, as a lit timeline down a pane of glass beside the questions.
+    Item {
+        id: rail
+        visible: win.showRail
+        width: win.railWidth
+        anchors.top: parent.top; anchors.bottom: parent.bottom
+        anchors.left: win.rtl ? undefined : parent.left
+        anchors.right: win.rtl ? parent.right : undefined
+        Rectangle {
+            anchors.fill: parent
+            color: Qt.alpha(win.surface, 0.42)
         }
-    }
-    Rectangle {
-        width: 560; height: 560; radius: 280
-        anchors.right: parent.right; anchors.top: parent.top
-        anchors.rightMargin: -200; anchors.topMargin: -220
-        color: win.accent; opacity: 0.10
-    }
-    Rectangle {
-        width: 440; height: 440; radius: 220
-        anchors.left: parent.left; anchors.bottom: parent.bottom
-        anchors.leftMargin: -170; anchors.bottomMargin: -190
-        color: win.blue; opacity: 0.07
+        // The edge that faces the questions catches the light.
+        Rectangle {
+            width: 1
+            anchors.top: parent.top; anchors.bottom: parent.bottom
+            anchors.right: win.rtl ? undefined : parent.right
+            anchors.left: win.rtl ? parent.left : undefined
+            color: Qt.alpha(win.txt, 0.10)
+        }
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: win.fs(18)
+            spacing: 0
+            LayoutMirroring.enabled: win.rtl
+            LayoutMirroring.childrenInherit: true
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: win.fs(10)
+                Image {
+                    Layout.preferredHeight: win.fs(40); Layout.preferredWidth: win.fs(40)
+                    source: "file:///usr/share/moos/moos-logo.svg"
+                    sourceSize: Qt.size(Math.round(width * Screen.devicePixelRatio), Math.round(height * Screen.devicePixelRatio))
+                    fillMode: Image.PreserveAspectFit
+                    mipmap: true
+                }
+                Text {
+                    text: "MoOS"
+                    color: win.txt
+                    font.family: win.uiFont; font.pixelSize: win.typePx(22); font.weight: Font.Bold
+                }
+                Item { Layout.fillWidth: true }
+            }
+            Item { Layout.preferredHeight: win.fs(28) }
+            Repeater {
+                model: win.stageNames
+                delegate: Item {
+                    id: railStep
+                    required property int index
+                    required property string modelData
+                    readonly property bool done: railStep.index < win.step
+                    readonly property bool now: railStep.index === win.step
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.max(win.fs(44), railLabel.implicitHeight + win.fs(16))
+                    // The connector to the next step: lit once this step is behind you.
+                    Rectangle {
+                        visible: railStep.index < win.stepCount - 1
+                        x: node.x + node.width / 2 - 1
+                        y: node.y + node.height
+                        width: 2
+                        height: railStep.height - node.height
+                        color: railStep.done ? Qt.alpha(win.accent, 0.65) : Qt.alpha(win.txt, 0.14)
+                        Behavior on color { ColorAnimation { duration: win.motionEnabled ? design.motionGeometry : 0 } }
+                    }
+                    // The current step sits in a lit capsule.
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.topMargin: win.fs(2); anchors.bottomMargin: win.fs(2)
+                        radius: height / 2
+                        color: Qt.alpha(win.accent, 0.13)
+                        border.width: 1; border.color: Qt.alpha(win.accent, 0.35)
+                        opacity: railStep.now ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: win.motionEnabled ? design.motionPress : 0 } }
+                    }
+                    Rectangle {
+                        id: node
+                        x: win.fs(10)
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: win.fs(24); height: width; radius: width / 2
+                        color: railStep.now ? win.accent : railStep.done ? Qt.alpha(win.accent, 0.22) : "transparent"
+                        border.width: railStep.now || railStep.done ? 0 : 1
+                        border.color: Qt.alpha(win.txt, 0.30)
+                        Behavior on color { ColorAnimation { duration: win.motionEnabled ? design.motionPress : 0 } }
+                        Glyph {
+                            anchors.centerIn: parent
+                            visible: railStep.done
+                            width: win.fs(14); height: width
+                            name: "check"; tint: win.accent
+                        }
+                        Text {
+                            anchors.centerIn: parent
+                            visible: !railStep.done
+                            text: String(railStep.index + 1)
+                            color: railStep.now ? win.accentText : win.txt2
+                            font.family: win.uiFont; font.pixelSize: win.typePx(11); font.weight: Font.Bold
+                        }
+                    }
+                    Text {
+                        id: railLabel
+                        anchors.left: node.right; anchors.leftMargin: win.fs(12)
+                        anchors.right: parent.right; anchors.rightMargin: win.fs(8)
+                        anchors.verticalCenter: parent.verticalCenter
+                        horizontalAlignment: Text.AlignLeft
+                        text: railStep.modelData
+                        wrapMode: Text.WordWrap
+                        font.family: win.uiFont; font.pixelSize: win.typePx(14)
+                        font.weight: railStep.now ? Font.Bold : Font.Normal
+                        color: railStep.now ? win.txt : railStep.done ? win.txt : win.txt2
+                    }
+                }
+            }
+            Item { Layout.fillHeight: true }
+        }
     }
 
     // ═══════════════════════════════ ROOT ═════════════════════════════════════
     ColumnLayout {
         anchors.fill: parent
+        // Logical leading space follows the mirrored layout.
+        anchors.leftMargin: win.railWidth
         spacing: 0
         LayoutMirroring.enabled: win.rtl
         LayoutMirroring.childrenInherit: true
@@ -632,7 +896,8 @@ ApplicationWindow {
         // ───────────────────────────── HEADER ─────────────────────────────────
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: win.fs(74)
+            // A short live-USB screen (640x480 leaves ~446 px) gives the page the header's slack.
+            Layout.preferredHeight: win.fs(win.height < 560 ? 56 : 74)
 
             RowLayout {
                 anchors.fill: parent
@@ -643,13 +908,22 @@ ApplicationWindow {
                     source: "file:///usr/share/moos/moos-logo.png"
                     sourceSize.width: 34; sourceSize.height: 34
                     Layout.preferredWidth: win.fs(34); Layout.preferredHeight: win.fs(34)
-                    opacity: win.step === win.stepWelcome ? 0 : 1
+                    opacity: win.showRail || win.step === win.stepWelcome ? 0 : 1
                     Behavior on opacity { NumberAnimation { duration: win.motionEnabled ? design.motionGeometry : 0 } }
                 }
 
+                Text {
+                    text: win.stageNames[win.step]
+                    color: win.txt
+                    font.family: win.uiFont
+                    font.pixelSize: win.typePx(15)
+                    font.weight: Font.DemiBold
+                    Accessible.role: Accessible.Heading
+                }
                 Item { Layout.fillWidth: true }
 
                 Row {
+                    visible: !win.showRail && win.step !== win.stepWelcome && win.step !== win.stepSuccess
                     spacing: 9
                     Repeater {
                         model: win.stepCount
@@ -670,192 +944,298 @@ ApplicationWindow {
                 }
 
                 Item { Layout.fillWidth: true }
-
-                // Balancer for the logo, so the dots stay centred. No Skip: you
-                // cannot skip installing into a usable OS.
-                Item { Layout.preferredWidth: win.fs(34); Layout.preferredHeight: win.fs(34) }
-            }
-        }
-
-        // ─────────────────────────────── PAGES ────────────────────────────────
-        StackLayout {
-            id: pages
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            currentIndex: win.step
-
-            // ════════ 0 · WELCOME / LANGUAGE ════════
-            Item {
-                id: hero
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    spacing: 0
-                    width: Math.min(640, hero.width - 80)
-
-                    Item {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: win.fs(168)
-                        Layout.preferredHeight: win.fs(168)
-
-                        Repeater {
-                            model: 2
-                            delegate: Rectangle {
-                                id: ring
-                                required property int index
-                                anchors.centerIn: parent
-                                width: 128 + ring.index * 34
-                                height: width
-                                radius: width / 2
-                                color: "transparent"
-                                border.width: 1
-                                border.color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b,
-                                                      0.34 - ring.index * 0.12)
-                                SequentialAnimation on scale {
-                                    running: hero.visible && win.motionEnabled
-                                    loops: Animation.Infinite
-                                    NumberAnimation { to: 1.06; duration: win.motionEnabled ? 2600 + ring.index * 500 : 0; easing.type: Easing.InOutSine }
-                                    NumberAnimation { to: 1.0;  duration: win.motionEnabled ? 2600 + ring.index * 500 : 0; easing.type: Easing.InOutSine }
-                                }
-                            }
-                        }
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: 120; height: 120; radius: 60
-                            color: win.accent; opacity: 0.14
-                        }
-                        Image {
-                            anchors.centerIn: parent
-                            source: "file:///usr/share/moos/moos-logo.png"
-                            // The largest MoOS mark in the product, on the
-                            // first screen a new owner ever sees. A literal
-                            // sourceSize is a decode CAP, so 104 decoded a
-                            // 104 px bitmap and Qt then stretched it across
-                            // 234 physical pixels on a 4K/225% panel — the
-                            // mark arrived soft exactly where it has to look
-                            // its best. Derive the decode from the real device
-                            // pixels; on a 1x display this is byte-identical
-                            // to the old literal.
-                            width: 104; height: 104
-                            sourceSize: Qt.size(
-                                Math.round(width * Screen.devicePixelRatio),
-                                Math.round(height * Screen.devicePixelRatio))
-                            smooth: true
-                            mipmap: true
-                        }
-                    }
-
-                    Item { Layout.preferredHeight: win.fs(26) }
-
+                Text {
+                    visible: win.step !== win.stepWelcome && win.step !== win.stepSuccess
+                    text: win.tr("خطوة %1 من %2", "Step %1 of %2").arg(win.step + 1).arg(win.stepCount)
+                    color: win.txt2
+                    font.family: win.uiFont; font.pixelSize: win.typePx(13)
+                }
+                // Full-screen setup still lets a person look around before installing.
+                Rectangle {
+                    id: tryFirst
+                    objectName: "installerTryFirst"
+                    visible: win.fullScreenSetup && win.canLeave && win.step !== win.stepSuccess
+                    Layout.preferredHeight: win.fs(36)
+                    implicitWidth: tryRow.implicitWidth + win.fs(30)
+                    radius: height / 2
+                    // The MoOS corner: a command's top-trailing corner is square.
+                    topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
+                    topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
+                    color: tryHover.hovered ? Qt.alpha(win.txt, 0.14) : Qt.alpha(win.txt, 0.07)
+                    border.width: 1; border.color: Qt.alpha(win.txt, 0.16)
+                    HoverHandler { id: tryHover }
+                    TapHandler { onTapped: win.close() }
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: win.tr("جرّب MoOS أولاً", "Try MoOS first")
+                    Accessible.onPressAction: win.close()
+                    Keys.onReturnPressed: win.close()
+                    Keys.onSpacePressed: win.close()
+                    FocusRing { }
                     RowLayout {
-                        Layout.alignment: Qt.AlignHCenter
-                        spacing: 10
-                        Repeater {
-                            model: [ { id: "ar", label: "العربية" },
-                                     { id: "en", label: "English" } ]
-                            delegate: Rectangle {
-                                id: langPill
-                                required property var modelData
-                                readonly property bool on: win.lang === langPill.modelData.id
-                                Layout.preferredHeight: win.fs(40)
-                                implicitWidth: langLabel.implicitWidth + 44
-                                radius: height / 2
-                                color: langPill.on ? win.accent
-                                     : langHover.hovered ? Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.9)
-                                     : Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.5)
-                                border.width: 1
-                                border.color: langPill.on ? win.accent : win.outline
-                                Behavior on color { ColorAnimation { duration: win.motionEnabled ? design.motionFast : 0 } }
-                                HoverHandler { id: langHover }
-                                TapHandler { onTapped: win.chooseLang(langPill.modelData.id) }
-                                activeFocusOnTab: true
-                                Accessible.role: Accessible.Button
-                                Accessible.name: langPill.modelData.label
-                                Keys.onReturnPressed: win.chooseLang(langPill.modelData.id)
-                                Keys.onSpacePressed: win.chooseLang(langPill.modelData.id)
-                                FocusRing { }
-                                Text {
-                                    id: langLabel
-                                    anchors.centerIn: parent
-                                    text: langPill.modelData.label
-                                    color: langPill.on ? win.accentText : win.txt
-                                    font.family: win.uiFont
-                                    font.pixelSize: win.typePx(16)
-                                    font.weight: langPill.on ? Font.DemiBold : Font.Normal
-                                }
-                            }
-                        }
-                    }
-
-                    Item { Layout.preferredHeight: win.fs(24) }
-
-                    Text {
-                        Layout.alignment: Qt.AlignHCenter
-                        // Not Welcome's greeting: two different apps opening on the same
-                        // headline read as the same app. This one is about to erase a disk,
-                        // so its first line says INSTALL.
-                        text: win.tr("لنثبّت MoOS", "Let's install MoOS")
-                        color: win.txt
-                        font.family: win.uiFont; font.pixelSize: win.typePx(40); font.weight: Font.Bold
-                    }
-                    Item { Layout.preferredHeight: win.fs(18) }
-                    Text {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
-                        text: win.tr("خطوات قليلة وواضحة — وأنت تقرّر كل شيء.",
-                                     "A few clear steps — you decide everything.")
-                        color: win.txt2
-                        font.family: win.uiFont; font.pixelSize: win.typePx(15); lineHeight: 1.35
-                    }
-                    Item { Layout.preferredHeight: win.fs(10) }
-                    Text {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: win.tr("اختر لغتك — يتبعها النظام كله", "Pick your language — the whole system follows")
-                        color: win.txt2
-                        font.family: win.uiFont; font.pixelSize: win.typePx(12); opacity: 0.8
-                    }
-                    Item { Layout.preferredHeight: win.fs(30) }
-
-                    Rectangle {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredHeight: win.fs(52)
-                        implicitWidth: beginRow.implicitWidth + 64
-                        radius: height / 2
-                        // The MoOS corner: a command's top-trailing corner is square.
-                        topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
-                        topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
-                        color: beginHover.hovered ? Qt.lighter(win.accent, 1.08) : win.accent
-                        Behavior on color { ColorAnimation { duration: win.motionEnabled ? design.motionFast : 0 } }
-                        HoverHandler { id: beginHover }
-                        TapHandler { onTapped: win.goNext() }
-                        activeFocusOnTab: true
-                        Accessible.role: Accessible.Button
-                        Accessible.name: win.tr("لنبدأ التثبيت", "Let's begin")
-                        Keys.onReturnPressed: win.goNext()
-                        Keys.onSpacePressed: win.goNext()
-                        FocusRing { }
-                        RowLayout {
-                            id: beginRow
-                            anchors.centerIn: parent
-                            spacing: 10
-                            Text {
-                                text: win.tr("لنبدأ التثبيت", "Let's begin")
-                                color: win.accentText
-                                font.family: win.uiFont; font.pixelSize: win.typePx(17); font.weight: Font.DemiBold
-                            }
+                        id: tryRow
+                        anchors.centerIn: parent
+                        spacing: design.space2
+                        Text {
+                            text: win.tr("جرّب MoOS أولاً", "Try MoOS first")
+                            color: win.txt
+                            font.family: win.uiFont; font.pixelSize: win.typePx(13); font.weight: Font.DemiBold
                         }
                     }
                 }
             }
+        }
 
-            // ════════ 1 · WHAT MoOS IS (the honest sell) ════════
-            Item {
-                id: sellPage
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    width: Math.min(880, sellPage.width - 72)
-                    spacing: 0
+        // ───────────────────────────── STAGE ──────────────────────────────────
+        // The pages and their Back/Next row, on the glass sheet when it is shown.
+        Item {
+            id: stage
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            property real inset: win.sheetShown ? win.fs(18) : 0
+            Behavior on inset { NumberAnimation { duration: win.motionEnabled ? design.motionGeometry : 0; easing.type: Easing.OutCubic } }
+            MoUI.GlassSurface {
+                id: sheet
+                anchors.fill: parent
+                anchors.margins: win.fs(18)
+                anchors.bottomMargin: win.fs(22)
+                depth: MoUI.Tokens.glassLevelDialog
+                floating: false
+                sheen: 0.06
+                radius: MoUI.Tokens.radiusDialog
+                surfaceColor: win.surface
+                opacity: win.sheetShown ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: win.motionEnabled ? design.motionPage : 0; easing.type: Easing.OutCubic } }
+            }
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: stage.inset
+                anchors.bottomMargin: stage.inset > 0 ? win.fs(22) : 0
+                spacing: 0
+            // ─────────────────────────────── PAGES ────────────────────────────────
+            StackLayout {
+                id: pages
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                currentIndex: win.step
+                // A page arrives from the direction of travel, settling and brightening as it lands.
+                opacity: 0.2 + 0.8 * win.pageReveal
+                transform: [Translate { x: win.travelDirection * win.fs(34) * (1 - win.pageReveal) }, Scale { origin.x: pages.width / 2; origin.y: pages.height / 2; xScale: 0.982 + 0.018 * win.pageReveal; yScale: xScale }]
+
+                // ════════ 0 · WELCOME / LANGUAGE ════════
+                Item {
+                    id: hero
+                    readonly property bool wide: width >= win.fs(860)
+                    readonly property real markSize: wide ? Math.min(hero.height * 0.58, hero.width * 0.34)
+                                                          : win.shortScreen ? win.fs(64) : win.fs(hero.height < win.fs(440) ? 84 : 128)
+                    // The welcome greets in both languages until a person picks one (the moment a new
+                    // Mac says hello); after that it speaks the chosen language only.
+                    property int greeting: 0
+                    readonly property bool greeting_live: win.ambientAlive && !win.langChosen && win.step === win.stepWelcome
+                    SequentialAnimation {
+                        running: hero.greeting_live
+                        // Two rounds of both languages, then the welcome rests on the person's own.
+                        loops: 4
+                        PauseAnimation { duration: win.motionEnabled ? 3200 : 0 }
+                        NumberAnimation { target: greetingText; property: "opacity"; to: 0; duration: win.motionEnabled ? 420 : 0; easing.type: Easing.InOutQuad }
+                        ScriptAction { script: hero.greeting = 1 - hero.greeting }
+                        NumberAnimation { target: greetingText; property: "opacity"; to: 1; duration: win.motionEnabled ? 520 : 0; easing.type: Easing.InOutQuad }
+                    }
+                    onGreeting_liveChanged: if (!greeting_live) { greeting = 0; greetingText.opacity = 1 }
+
+                    // The living mark: the boot screen's glass, on the leading side of a wide screen.
+                    GlassMark {
+                        id: heroMark
+                        visible: hero.wide
+                        width: hero.markSize; height: width
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.horizontalCenterOffset: (win.rtl ? 1 : -1) * hero.width * 0.22
+                        motionAllowed: win.motionEnabled
+                        alive: win.ambientAlive && win.step === win.stepWelcome
+                        accent: win.accent; accent2: win.violet; disc: Qt.darker(win.canvas, 1.15)
+                    }
+
+                    FitPage {
+                        anchors.top: parent.top; anchors.bottom: parent.bottom
+                        anchors.left: parent.left
+                        width: hero.wide ? hero.width * 0.52 : hero.width
+                        // The column sits on the trailing half of a wide screen (the right in English,
+                        // the left in Arabic), opposite the mark.
+                        anchors.leftMargin: hero.wide && !win.rtl ? hero.width * 0.46 : 0
+                        columnWidth: hero.wide ? win.fs(560) : win.fs(540)
+                        padding: hero.wide ? win.fs(36) : 24
+                        GlassMark {
+                            visible: !hero.wide
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.preferredWidth: hero.markSize; Layout.preferredHeight: hero.markSize
+                            motionAllowed: win.motionEnabled
+                            alive: win.ambientAlive && win.step === win.stepWelcome
+                            accent: win.accent; accent2: win.violet; disc: Qt.darker(win.canvas, 1.15)
+                        }
+                        Item { visible: !hero.wide; Layout.preferredHeight: win.fs(win.shortScreen ? 10 : 18) }
+                        Text {
+                            Layout.fillWidth: true
+                            horizontalAlignment: hero.wide ? Text.AlignLeft : Text.AlignHCenter
+                            text: win.tr("نظام تشغيل عربي أولاً", "An Arabic-first operating system")
+                            color: win.accent
+                            font.family: win.uiFont; font.pixelSize: win.typePx(14); font.weight: Font.DemiBold
+                            font.letterSpacing: win.rtl ? 0 : 1.2
+                        }
+                        Item { Layout.preferredHeight: win.fs(8) }
+                        Text {
+                            id: greetingText
+                            Layout.fillWidth: true
+                            horizontalAlignment: hero.wide ? Text.AlignLeft : Text.AlignHCenter
+                            // 0 is the setup language's own greeting, 1 the other one.
+                            readonly property bool arabic: hero.greeting === 0 ? win.rtl : !win.rtl
+                            text: arabic ? "مرحباً بك في MoOS" : "Welcome to MoOS"
+                            wrapMode: Text.WordWrap
+                            color: win.txt
+                            font.family: win.uiFont; font.pixelSize: win.typePx(win.shortScreen ? 32 : 48); font.weight: Font.Bold
+                            Accessible.role: Accessible.Heading
+                            Accessible.name: win.tr("مرحباً بك في MoOS", "Welcome to MoOS")
+                        }
+                        Item { Layout.preferredHeight: win.fs(12) }
+                        Text {
+                            Layout.fillWidth: true
+                            horizontalAlignment: hero.wide ? Text.AlignLeft : Text.AlignHCenter
+                            text: win.tr("اختر لغة التثبيت وسطح المكتب. يمكنك تغييرها لاحقاً من الإعدادات.",
+                                         "Choose the language for setup and your desktop. You can change it later in Settings.")
+                            wrapMode: Text.WordWrap
+                            color: win.txt2; font.family: win.uiFont; font.pixelSize: win.typePx(16)
+                            lineHeight: 1.25
+                        }
+                        Item { Layout.preferredHeight: win.fs(win.shortScreen ? 16 : 26) }
+                        RowLayout {
+                            Layout.fillWidth: !hero.wide
+                            Layout.alignment: hero.wide ? Qt.AlignLeading : Qt.AlignHCenter
+                            spacing: win.fs(12)
+                            Repeater {
+                                model: [ { id: "ar", label: "العربية", sample: "من اليمين إلى اليسار", rtl: true },
+                                         { id: "en", label: "English", sample: "Left to right", rtl: false } ]
+                                delegate: MoUI.GlassSurface {
+                                    id: langCard
+                                    required property var modelData
+                                    readonly property bool on: win.lang === langCard.modelData.id
+                                    Layout.preferredWidth: win.fs(win.shortScreen ? 168 : 184)
+                                    Layout.preferredHeight: Math.max(win.fs(win.shortScreen ? 70 : 86), langCol.implicitHeight + win.fs(24))
+                                    depth: MoUI.Tokens.glassLevelPopover
+                                    floating: true
+                                    sheen: 0.06
+                                    surfaceColor: win.surface
+                                    selected: langCard.on
+                                    hovered: langHover.hovered
+                                    radius: MoUI.Tokens.radiusCard
+                                    border.width: langCard.on ? 2 : 1
+                                    HoverHandler { id: langHover }
+                                    TapHandler { onTapped: win.chooseLang(langCard.modelData.id) }
+                                    activeFocusOnTab: true
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: langCard.modelData.label
+                                    Accessible.onPressAction: win.chooseLang(langCard.modelData.id)
+                                    Keys.onReturnPressed: win.chooseLang(langCard.modelData.id)
+                                    Keys.onSpacePressed: win.chooseLang(langCard.modelData.id)
+                                    FocusRing { }
+                                    ColumnLayout {
+                                        id: langCol
+                                        anchors.fill: parent
+                                        anchors.margins: win.fs(12)
+                                        spacing: win.fs(4)
+                                        LayoutMirroring.enabled: langCard.modelData.rtl
+                                        LayoutMirroring.childrenInherit: true
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Text {
+                                                Layout.fillWidth: true
+                                                horizontalAlignment: Text.AlignLeft
+                                                text: langCard.modelData.label
+                                                color: win.txt
+                                                font.family: win.uiFont; font.pixelSize: win.typePx(20)
+                                                font.weight: langCard.on ? Font.Bold : Font.DemiBold
+                                            }
+                                            Glyph {
+                                                visible: langCard.on
+                                                Layout.preferredWidth: win.fs(20); Layout.preferredHeight: win.fs(20)
+                                                name: "check"; tint: win.accent
+                                            }
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            horizontalAlignment: Text.AlignLeft
+                                            text: langCard.modelData.sample
+                                            elide: Text.ElideRight
+                                            color: win.txt2
+                                            font.family: win.uiFont; font.pixelSize: win.typePx(13)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Item { Layout.preferredHeight: win.fs(win.shortScreen ? 18 : 30) }
+                        Item {
+                            Layout.alignment: hero.wide ? Qt.AlignLeading : Qt.AlignHCenter
+                            Layout.preferredHeight: win.fs(56)
+                            Layout.preferredWidth: Math.max(win.fs(220), beginRow.implicitWidth + win.fs(72))
+                            // A soft glow under the primary action, the one bright thing on the screen.
+                            Rectangle {
+                                anchors.fill: beginButton
+                                anchors.margins: -win.fs(6)
+                                radius: height / 2
+                                color: Qt.alpha(win.accent, beginHover.hovered ? 0.30 : 0.18)
+                                Behavior on color { ColorAnimation { duration: win.motionEnabled ? design.motionFast : 0 } }
+                            }
+                            Rectangle {
+                                id: beginButton
+                                objectName: "installerWelcomeBegin"
+                                anchors.fill: parent
+                                radius: height / 2
+                                // The MoOS corner: a command's top-trailing corner is square.
+                                topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
+                                topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
+                                // Keep the theme's measured selection foreground/background pair.
+                                color: win.accent
+                                border.width: beginHover.hovered ? design.focusWidth : 0
+                                border.color: Qt.alpha(win.accentText, 0.4)
+                                HoverHandler { id: beginHover }
+                                TapHandler { onTapped: win.goNext() }
+                                activeFocusOnTab: true
+                                Accessible.role: Accessible.Button
+                                Accessible.name: win.tr("ابدأ التثبيت", "Start setup")
+                                Accessible.onPressAction: win.goNext()
+                                Keys.onReturnPressed: win.goNext()
+                                Keys.onSpacePressed: win.goNext()
+                                FocusRing { }
+                                RowLayout {
+                                    id: beginRow
+                                    anchors.centerIn: parent
+                                    spacing: win.fs(10)
+                                    Text {
+                                        text: win.tr("ابدأ التثبيت", "Start setup")
+                                        color: win.accentText
+                                        font.family: win.uiFont; font.pixelSize: win.typePx(17); font.weight: Font.Bold
+                                    }
+                                    Glyph {
+                                        Layout.preferredWidth: win.fs(18); Layout.preferredHeight: win.fs(18)
+                                        name: win.rtl ? "arrow-back" : "arrow"
+                                        tint: win.accentText
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ════════ 1 · WHAT MoOS IS (the honest sell) ════════
+                FitPage {
+                    id: sellPage
+                    columnWidth: win.fs(880)
+                    padding: 36
+                    column.spacing: 0
+
+                    PageEmblem { icon: "star" }
 
                     Text {
                         Layout.alignment: Qt.AlignHCenter
@@ -866,7 +1246,7 @@ ApplicationWindow {
                     Item { Layout.preferredHeight: win.fs(8) }
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: win.tr("هذا ما ستحصل عليه — بصدق، دون مبالغة.", "Here's what you get — honestly, no hype.")
+                        text: win.tr("بعد التثبيت، اختر مظهر سطح المكتب وافتح تطبيقاتك من مكان واحد.", "After installation, choose your desktop look and find your apps in one place.")
                         color: win.txt2
                         font.family: win.uiFont; font.pixelSize: win.typePx(14)
                     }
@@ -877,8 +1257,8 @@ ApplicationWindow {
                         spacing: 18
                         Repeater {
                             model: [
-                                { glyph: "spark",  ar: "جاهز من أول إقلاع", ar2: "متجر Mo Store، وميرا، ومظهر أنيق — دون إعداد يدوي.",
-                                  en: "Ready on first boot", en2: "Mo Store, Mira, and a refined look — no manual setup." },
+                                { glyph: "spark",  ar: "جاهز من أول إقلاع", ar2: "افتح متجر التطبيقات أو تعرّف على ميرا، مساعدتك الاختيارية، بعد تسجيل الدخول.",
+                                  en: "Ready on first boot", en2: "Open Mo Store or meet Mira, your optional assistant, after signing in." },
                                 { glyph: "shield", ar: "يحدّث نفسه بأمان", ar2: "تحديثات ذرّية كاملة، وإن ساء تحديث تعود للسابق بنقرة.",
                                   en: "Updates safely", en2: "Full atomic updates; if one goes wrong you roll back in a click." },
                                 { glyph: "gear",   ar: "لك أنت", ar2: "عربي أو إنجليزي، فاتح أو داكن، ووجهة الجهاز تختارها بعد الإقلاع.",
@@ -888,7 +1268,10 @@ ApplicationWindow {
                                 id: sellCard
                                 required property var modelData
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: win.fs(214)
+                                // As tall as its own words (a narrow screen wraps them onto more
+                                // lines); the row's tallest card sets the height of all three.
+                                Layout.preferredHeight: Math.max(win.fs(214), sellCardCol.implicitHeight + 40)
+                                Layout.fillHeight: true
                                 radius: design.radiusCard
                                 // The MoOS corner: the top-trailing corner is square.
                                 topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
@@ -897,6 +1280,7 @@ ApplicationWindow {
                                 border.width: 1
                                 border.color: win.outline
                                 ColumnLayout {
+                                    id: sellCardCol
                                     anchors.fill: parent
                                     anchors.margins: 20
                                     spacing: design.space3
@@ -933,6 +1317,7 @@ ApplicationWindow {
 
                     Item { Layout.preferredHeight: win.fs(30) }
                     Rectangle {
+                        objectName: "installerSellNext"
                         Layout.alignment: Qt.AlignHCenter
                         Layout.preferredHeight: win.fs(50)
                         implicitWidth: sellNextRow.implicitWidth + 60
@@ -940,8 +1325,9 @@ ApplicationWindow {
                         // The MoOS corner: a command's top-trailing corner is square.
                         topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
                         topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
-                        color: sellNextHover.hovered ? Qt.lighter(win.accent, 1.08) : win.accent
-                        Behavior on color { ColorAnimation { duration: win.motionEnabled ? design.motionFast : 0 } }
+                        color: win.accent
+                        border.width: sellNextHover.hovered ? design.focusWidth : 0
+                        border.color: Qt.alpha(win.accentText, 0.4)
                         HoverHandler { id: sellNextHover }
                         TapHandler { onTapped: win.goNext() }
                         activeFocusOnTab: true
@@ -976,17 +1362,14 @@ ApplicationWindow {
                         FocusRing { }
                     }
                 }
-            }
 
-            // ════════ 2 · DISK SELECTION ════════
-            Item {
-                id: diskPage
-                ColumnLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: Math.max(40, (diskPage.width - 820) / 2)
-                    anchors.rightMargin: Math.max(40, (diskPage.width - 820) / 2)
-                    anchors.topMargin: 4
-                    spacing: 0
+                // ════════ 2 · DISK SELECTION ════════
+                FitPage {
+                    id: diskPage
+                    columnWidth: win.fs(820)
+                    padding: 40
+                    column.spacing: 0
+
 
                     Text {
                         Layout.alignment: Qt.AlignHCenter
@@ -997,7 +1380,9 @@ ApplicationWindow {
                     Item { Layout.preferredHeight: win.fs(8) }
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: win.eligibleDisks().length === 1
+                        text: win.separateDisk ? win.tr("اختر قرصاً مستقلاً لتهيئته. تبقى أقسام النظام الآخر على قرصها.",
+                                                         "Choose a dedicated drive to format. The other system keeps its own partitions.")
+                              : win.eligibleDisks().length === 1
                               ? win.tr("قرص واحد فقط — إليك تفاصيله. لن يُمحى شيء الآن.",
                                        "Only one disk — here are its details. Nothing is erased yet.")
                               : win.tr("اختر القرص. لن يُمحى شيء الآن — ستؤكّد لاحقاً.",
@@ -1006,6 +1391,88 @@ ApplicationWindow {
                         font.family: win.uiFont; font.pixelSize: win.typePx(14)
                     }
                     Item { Layout.preferredHeight: win.fs(20) }
+
+                    GridLayout {
+                        Layout.fillWidth: true
+                        Layout.bottomMargin: design.space3
+                        columns: width >= win.fs(520) ? 2 : 1
+                        columnSpacing: design.space3
+                        rowSpacing: design.space2
+
+                        Repeater {
+                            model: [
+                                { separate: false, icon: "disk",
+                                  title: win.tr("قرص كامل", "Entire drive"),
+                                  detail: win.tr("يمحو جميع أقسام القرص الذي ستختاره.",
+                                                 "Erases every partition on the drive you select.") },
+                                { separate: true, icon: "shield",
+                                  title: win.tr("بجانب نظامي", "Keep my current system"),
+                                  detail: win.tr("يثبّت MoOS على قرص فارغ منفصل.",
+                                                 "Installs MoOS on a separate blank drive.") }
+                            ]
+                            delegate: RadioButton {
+                                id: storageChoice
+                                required property var modelData
+                                objectName: modelData.separate ? "installerSeparateDisk" : "installerEntireDisk"
+                                text: modelData.title
+                                Accessible.description: modelData.detail
+                                checked: win.separateDisk === modelData.separate
+                                onClicked: win.separateDisk = modelData.separate
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.preferredWidth: win.fs(280)
+                                padding: win.fs(14)
+                                spacing: design.space2
+                                indicator: null
+
+                                background: Rectangle {
+                                    radius: design.radiusCard
+                                    topLeftRadius: LayoutMirroring.enabled ? design.radiusSquare : radius
+                                    topRightRadius: LayoutMirroring.enabled ? radius : design.radiusSquare
+                                    color: storageChoice.checked ? Qt.alpha(win.accent, 0.12)
+                                         : storageChoice.hovered ? Qt.alpha(win.txt, 0.08) : Qt.alpha(win.txt, 0.035)
+                                    border.width: storageChoice.checked ? 2 : 1
+                                    border.color: storageChoice.checked ? win.accent : win.outline
+                                    Behavior on color { ColorAnimation { duration: win.motionEnabled ? design.motionFast : 0 } }
+                                }
+
+                                contentItem: RowLayout {
+                                    spacing: design.space2
+                                    Glyph {
+                                        Layout.preferredWidth: win.fs(23); Layout.preferredHeight: win.fs(23)
+                                        name: storageChoice.modelData.icon
+                                        tint: storageChoice.checked ? win.accent : win.txt
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        Layout.minimumWidth: 0
+                                        spacing: design.space1
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: storageChoice.text
+                                            color: win.txt
+                                            wrapMode: Text.WordWrap
+                                            font.family: win.uiFont; font.pixelSize: win.typePx(16); font.weight: Font.DemiBold
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: storageChoice.modelData.detail
+                                            color: win.txt2
+                                            wrapMode: Text.WordWrap
+                                            font.family: win.uiFont; font.pixelSize: win.typePx(13)
+                                        }
+                                    }
+                                    Glyph {
+                                        Layout.preferredWidth: win.fs(18); Layout.preferredHeight: win.fs(18)
+                                        opacity: storageChoice.checked ? 1 : 0
+                                        name: "check"
+                                        tint: win.accent
+                                    }
+                                }
+                                FocusRing { }
+                            }
+                        }
+                    }
 
                     // probing spinner
                     ColumnLayout {
@@ -1043,7 +1510,9 @@ ApplicationWindow {
                                 Glyph { name: "danger"; tint: win.danger; width: 30; height: 30 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: win.tr("لم نعثر على قرص داخلي قابل للكتابة. تأكّد من توصيل القرص ثم أعد الفحص.",
+                                    text: win.separateDisk ? win.tr("وصّل قرصاً فارغاً ثم أعد الفحص. لا يمكن تقسيم قرص نظامك من هنا.",
+                                                 "Connect a blank drive and rescan. This installer cannot split your current system disk.")
+                                         : win.tr("لم نعثر على قرص داخلي قابل للكتابة. تأكّد من توصيل القرص ثم أعد الفحص.",
                                                  "No writable internal disk found. Check that a drive is connected, then rescan.")
                                     color: win.txt
                                     font.family: win.uiFont; font.pixelSize: win.typePx(14); wrapMode: Text.WordWrap
@@ -1083,394 +1552,555 @@ ApplicationWindow {
                     }
 
                     // disk list
-                    Flickable {
-                        id: diskFlick
+                    ColumnLayout {
+                        id: diskCol
                         Layout.fillWidth: true
-                        Layout.fillHeight: true
                         visible: !win.probing && win.eligibleDisks().length > 0
-                        contentWidth: width
-                        contentHeight: diskCol.implicitHeight + 16
-                        clip: true
-                        boundsBehavior: Flickable.StopAtBounds
-                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                        Keys.onPressed: (event) => MoUI.KeyboardViewport.pageScrollKeys(diskFlick, event)
+                        spacing: design.space3
 
-                        ColumnLayout {
-                            id: diskCol
-                            width: parent.width
-                            spacing: design.space3
-
-                            Repeater {
-                                model: win.eligibleDisks()
-                                delegate: Rectangle {
-                                    id: diskCard
-                                    required property var modelData
-                                    readonly property bool selected: win.targetNode === diskCard.modelData.node
-                                    readonly property bool disabled: diskCard.modelData.tooSmall === true
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: win.fs(96)
-                                    radius: design.radiusCard
-                                    // The MoOS corner: the top-trailing corner is square.
-                                    topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
-                                    topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
-                                    opacity: diskCard.disabled ? 0.5 : 1
-                                    color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b,
-                                                   diskHover.hovered || diskCard.selected ? 0.95 : 0.6)
-                                    border.width: diskCard.selected ? 2 : 1
-                                    border.color: diskCard.selected ? win.accent : win.outline
-                                    Behavior on color { ColorAnimation { duration: win.motionEnabled ? design.motionPress : 0 } }
-                                    Behavior on border.color { ColorAnimation { duration: win.motionEnabled ? design.motionPress : 0 } }
+                        Repeater {
+                            model: win.eligibleDisks()
+                            delegate: Rectangle {
+                                id: diskCard
+                                required property var modelData
+                                readonly property bool selected: win.targetNode === diskCard.modelData.node
+                                readonly property bool disabled: diskCard.modelData.tooSmall === true
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: win.fs(96)
+                                radius: design.radiusCard
+                                // The MoOS corner: the top-trailing corner is square.
+                                topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
+                                topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
+                                opacity: diskCard.disabled ? 0.5 : 1
+                                color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b,
+                                               diskHover.hovered || diskCard.selected ? 0.95 : 0.6)
+                                border.width: diskCard.selected ? 2 : 1
+                                border.color: diskCard.selected ? win.accent : win.outline
+                                Behavior on color { ColorAnimation { duration: win.motionEnabled ? design.motionPress : 0 } }
+                                Behavior on border.color { ColorAnimation { duration: win.motionEnabled ? design.motionPress : 0 } }
+                                enabled: !diskCard.disabled
+                                activeFocusOnTab: !diskCard.disabled
+                                Accessible.role: Accessible.RadioButton
+                                Accessible.name: win.diskAccessibleName(diskCard.modelData)
+                                Accessible.checkable: true
+                                Accessible.checked: diskCard.selected
+                                Accessible.onPressAction: if (!diskCard.disabled)
+                                    win.selectDisk(diskCard.modelData)
+                                HoverHandler { id: diskHover; enabled: !diskCard.disabled }
+                                TapHandler {
                                     enabled: !diskCard.disabled
-                                    activeFocusOnTab: !diskCard.disabled
-                                    Accessible.role: Accessible.RadioButton
-                                    Accessible.name: win.diskAccessibleName(diskCard.modelData)
-                                    Accessible.checkable: true
-                                    Accessible.checked: diskCard.selected
-                                    Accessible.onPressAction: if (!diskCard.disabled)
-                                        win.targetNode = diskCard.modelData.node
-                                    HoverHandler { id: diskHover; enabled: !diskCard.disabled }
-                                    TapHandler {
-                                        enabled: !diskCard.disabled
-                                        onTapped: win.targetNode = diskCard.modelData.node
-                                    }
-                                    Keys.onReturnPressed: if (!diskCard.disabled)
-                                        win.targetNode = diskCard.modelData.node
-                                    Keys.onSpacePressed: if (!diskCard.disabled)
-                                        win.targetNode = diskCard.modelData.node
-                                    FocusRing { }
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 18; anchors.rightMargin: 18
-                                        spacing: design.space4
-
-                                        Rectangle {
-                                            Layout.preferredWidth: win.fs(56); Layout.preferredHeight: win.fs(56)
-                                            radius: design.radiusCard
-                                            // The MoOS corner: the top-trailing corner is square.
-                                            topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
-                                            topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
-                                            color: diskCard.selected
-                                                   ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.18)
-                                                   : Qt.rgba(win.raised.r, win.raised.g, win.raised.b, 0.9)
-                                            Glyph {
-                                                anchors.centerIn: parent
-                                                name: "database"
-                                                tint: diskCard.selected ? win.accent : win.txt
-                                                width: 28; height: 28
-                                            }
-                                        }
-
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            spacing: design.space1
-                                            Text {
-                                                Layout.fillWidth: true
-                                                // Localize the disk KIND (the drive about to be wiped
-                                                // must read in the UI language); the model name is a
-                                                // proper noun and stays as-is.
-                                                text: win.tr(
-                                                          diskCard.modelData.kind === "internal" ? "قرص داخلي"
-                                                          : diskCard.modelData.kind === "removable" ? "قرص قابل للإزالة"
-                                                          : diskCard.modelData.kind === "live" ? "قرص الإقلاع (USB)"
-                                                          : diskCard.modelData.name,
-                                                          diskCard.modelData.name)
-                                                      + (diskCard.modelData.model ? " · " + diskCard.modelData.model : "")
-                                                color: win.txt
-                                                font.family: win.uiFont; font.pixelSize: win.typePx(16); font.weight: Font.DemiBold
-                                                elide: Text.ElideRight
-                                            }
-                                            RowLayout {
-                                                spacing: design.space2
-                                                Text {
-                                                    text: diskCard.modelData.sizeH
-                                                    color: win.txt2
-                                                    font.family: win.uiFont; font.pixelSize: win.typePx(13)
-                                                }
-                                                // data badge
-                                                Rectangle {
-                                                    readonly property bool hasOS: diskCard.modelData.hasOS === true
-                                                    readonly property bool hasData: diskCard.modelData.hasData === true
-                                                    Layout.preferredHeight: win.fs(20)
-                                                    implicitWidth: badgeText.implicitWidth + 18
-                                                    radius: height / 2
-                                                    color: hasOS ? Qt.rgba(win.violet.r, win.violet.g, win.violet.b, 0.16)
-                                                         : hasData ? Qt.rgba(win.amber.r, win.amber.g, win.amber.b, 0.05)
-                                                         : Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.16)
-                                                    Text {
-                                                        id: badgeText
-                                                        anchors.centerIn: parent
-                                                        text: parent.hasOS
-                                                              ? win.tr("يحتوي نظام: " + (diskCard.modelData.osName || "غير معروف"),
-                                                                       "Has " + (diskCard.modelData.osName || "an OS"))
-                                                              : parent.hasData ? win.tr("يحتوي بيانات", "Has data")
-                                                              : win.tr("فارغ", "Empty")
-                                                        color: parent.hasOS ? win.violet : parent.hasData ? win.amber : win.accent
-                                                        font.family: win.uiFont; font.pixelSize: win.typePx(11); font.weight: Font.DemiBold
-                                                    }
-                                                }
-                                                Text {
-                                                    visible: diskCard.disabled
-                                                    text: win.tr("صغير جداً للتثبيت", "Too small to install")
-                                                    color: win.danger
-                                                    font.family: win.uiFont; font.pixelSize: win.typePx(12)
-                                                }
-                                            }
-                                        }
-
-                                        // radio-style select
-                                        Rectangle {
-                                            Layout.preferredWidth: win.fs(26); Layout.preferredHeight: win.fs(26)
-                                            radius: height / 2
-                                            color: "transparent"
-                                            border.width: 2
-                                            border.color: diskCard.selected ? win.accent : win.outline
-                                            Rectangle {
-                                                anchors.centerIn: parent
-                                                width: 13; height: 13; radius: 7
-                                                color: win.accent
-                                                visible: diskCard.selected
-                                            }
-                                        }
-                                    }
+                                    onTapped: win.selectDisk(diskCard.modelData)
                                 }
-                            }
+                                Keys.onReturnPressed: if (!diskCard.disabled)
+                                    win.selectDisk(diskCard.modelData)
+                                Keys.onSpacePressed: if (!diskCard.disabled)
+                                    win.selectDisk(diskCard.modelData)
+                                FocusRing { }
 
-                            // warning strip for a selected disk with data/OS
-                            Rectangle {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: warnStripCol.implicitHeight + 24
-                                visible: {
-                                    var d = win.targetDisk()
-                                    return d && (d.hasOS === true || d.hasData === true)
-                                }
-                                radius: design.radiusCard
-                                // The MoOS corner: the top-trailing corner is square.
-                                topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
-                                topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
-                                color: win.dangerSoft
-                                border.width: 1; border.color: win.danger
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.margins: 12
-                                    spacing: design.space3
-                                    Glyph { name: "danger"; tint: win.danger; width: 22; height: 22; Layout.alignment: Qt.AlignTop }
-                                    ColumnLayout {
-                                        id: warnStripCol
-                                        Layout.fillWidth: true
-                                        spacing: 2
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: win.tr("هذا القرص يحتوي على بيانات. متابعة التثبيت ستمحوها كلها.",
-                                                         "This disk has data on it. Continuing will erase all of it.")
-                                            color: win.txt
-                                            font.family: win.uiFont; font.pixelSize: win.typePx(13); wrapMode: Text.WordWrap
-                                        }
-                                    }
-                                }
-                            }
-
-                            // protected boot-USB row
-                            Rectangle {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: win.fs(64)
-                                visible: win.liveDisk() !== null
-                                radius: design.radiusCard
-                                // The MoOS corner: the top-trailing corner is square.
-                                topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
-                                topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
-                                color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.35)
-                                border.width: 1
-                                border.color: Qt.rgba(win.outline.r, win.outline.g, win.outline.b, 0.6)
                                 RowLayout {
                                     anchors.fill: parent
                                     anchors.leftMargin: 18; anchors.rightMargin: 18
-                                    spacing: 14
+                                    spacing: design.space4
+
                                     Rectangle {
-                                        Layout.preferredWidth: win.fs(40); Layout.preferredHeight: win.fs(40)
-                                        radius: design.radiusControl
-                                        color: Qt.rgba(win.raised.r, win.raised.g, win.raised.b, 0.7)
-                                        Glyph { anchors.centerIn: parent; name: "lock"; tint: win.txt2; width: 20; height: 20 }
+                                        Layout.preferredWidth: win.fs(56); Layout.preferredHeight: win.fs(56)
+                                        radius: design.radiusCard
+                                        // The MoOS corner: the top-trailing corner is square.
+                                        topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
+                                        topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
+                                        color: diskCard.selected
+                                               ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.18)
+                                               : Qt.rgba(win.raised.r, win.raised.g, win.raised.b, 0.9)
+                                        Glyph {
+                                            anchors.centerIn: parent
+                                            name: "database"
+                                            tint: diskCard.selected ? win.accent : win.txt
+                                            width: 28; height: 28
+                                        }
                                     }
-                                    Text {
+
+                                    ColumnLayout {
                                         Layout.fillWidth: true
-                                        text: win.tr("قرص الإقلاع (USB) — محميّ، لن يُمَسّ",
-                                                     "Boot drive (USB) — protected, never touched")
-                                        color: win.txt2
-                                        font.family: win.uiFont; font.pixelSize: win.typePx(13)
-                                        elide: Text.ElideRight
+                                        spacing: design.space1
+                                        Text {
+                                            Layout.fillWidth: true
+                                            // Localize the disk KIND (the drive about to be wiped
+                                            // must read in the UI language); the model name is a
+                                            // proper noun and stays as-is.
+                                            text: win.tr(
+                                                      diskCard.modelData.kind === "internal" ? "قرص داخلي"
+                                                      : diskCard.modelData.kind === "removable" ? "قرص قابل للإزالة"
+                                                      : diskCard.modelData.kind === "live" ? "قرص الإقلاع (USB)"
+                                                      : diskCard.modelData.name,
+                                                      diskCard.modelData.name)
+                                                  + (diskCard.modelData.model ? " · " + diskCard.modelData.model : "")
+                                            color: win.txt
+                                            font.family: win.uiFont; font.pixelSize: win.typePx(16); font.weight: Font.DemiBold
+                                            elide: Text.ElideRight
+                                        }
+                                        RowLayout {
+                                            spacing: design.space2
+                                            Text {
+                                                text: diskCard.modelData.node + " · " + diskCard.modelData.sizeH
+                                                color: win.txt2
+                                                font.family: win.uiFont; font.pixelSize: win.typePx(13)
+                                            }
+                                            // data badge
+                                            Rectangle {
+                                                readonly property bool hasOS: diskCard.modelData.hasOS === true
+                                                readonly property bool hasData: diskCard.modelData.hasData === true
+                                                // Arabic lines are taller than Latin ones: the pill grows with its label.
+                                                Layout.preferredHeight: Math.max(win.fs(20), badgeText.implicitHeight + win.fs(4))
+                                                implicitWidth: badgeText.implicitWidth + win.fs(18)
+                                                radius: height / 2
+                                                color: hasOS ? Qt.rgba(win.violet.r, win.violet.g, win.violet.b, 0.16)
+                                                     : hasData ? Qt.rgba(win.amber.r, win.amber.g, win.amber.b, 0.05)
+                                                     : Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.16)
+                                                Text {
+                                                    id: badgeText
+                                                    anchors.centerIn: parent
+                                                    text: parent.hasOS
+                                                          ? win.tr("يحتوي نظام: " + (diskCard.modelData.osName || "غير معروف"),
+                                                                   "Has " + (diskCard.modelData.osName || "an OS"))
+                                                          : parent.hasData ? win.tr("يحتوي بيانات", "Has data")
+                                                          : win.tr("لم تُرصد بيانات", "No data detected")
+                                                    color: parent.hasOS ? win.violet : parent.hasData ? win.amber : win.accent
+                                                    font.family: win.uiFont; font.pixelSize: win.typePx(11); font.weight: Font.DemiBold
+                                                }
+                                            }
+                                            Text {
+                                                visible: diskCard.disabled
+                                                text: win.tr("صغير جداً للتثبيت", "Too small to install")
+                                                color: win.danger
+                                                font.family: win.uiFont; font.pixelSize: win.typePx(12)
+                                            }
+                                        }
+                                    }
+
+                                    // radio-style select
+                                    Rectangle {
+                                        Layout.preferredWidth: win.fs(26); Layout.preferredHeight: win.fs(26)
+                                        radius: height / 2
+                                        color: "transparent"
+                                        border.width: 2
+                                        border.color: diskCard.selected ? win.accent : win.outline
+                                        Rectangle {
+                                            anchors.centerIn: parent
+                                            width: 13; height: 13; radius: 7
+                                            color: win.accent
+                                            visible: diskCard.selected
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                }
-            }
 
-            // ════════ 3 · METHOD ════════
-            Item {
-                id: methodPage
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    width: Math.min(760, methodPage.width - 72)
-                    spacing: 0
-
-                    Text {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: win.tr("كيف نثبّت؟", "How should we install?")
-                        color: win.txt
-                        font.family: win.uiFont; font.pixelSize: win.typePx(30); font.weight: Font.Bold
-                    }
-                    Item { Layout.preferredHeight: win.fs(8) }
-                    Text {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: win.tr("اختر الطريقة. سنشرح كل خيار بوضوح.", "Choose a method. We'll explain each one plainly.")
-                        color: win.txt2
-                        font.family: win.uiFont; font.pixelSize: win.typePx(14)
-                    }
-                    Item { Layout.preferredHeight: win.fs(26) }
-
-                    Repeater {
-                        model: [
-                            { id: "erase", glyph: "bolt",
-                              ar: "امسح وثبّت", en: "Erase & install",
-                              arDesc: "يمحو كل شيء على القرص المختار ويجعل MoOS النظام الوحيد. الأنظف والأبسط.",
-                              enDesc: "Wipes everything on the selected disk and makes MoOS the only system. The cleanest, simplest path." }
-                        ]
-                        delegate: Rectangle {
-                            id: methodCard
-                            required property var modelData
-                            readonly property bool selected: win.method === methodCard.modelData.id
+                        // warning strip for a selected disk with data/OS
+                        Rectangle {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: win.fs(118)
-                            Layout.bottomMargin: 16
+                            Layout.preferredHeight: warnStripCol.implicitHeight + 24
+                            visible: {
+                                var d = win.targetDisk()
+                                return d && (d.hasOS === true || d.hasData === true)
+                            }
                             radius: design.radiusCard
                             // The MoOS corner: the top-trailing corner is square.
                             topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
                             topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
-                            color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b,
-                                           methodHover.hovered || methodCard.selected ? 0.95 : 0.6)
-                            border.width: methodCard.selected ? 2 : 1
-                            border.color: methodCard.selected ? win.accent : win.outline
-                            Behavior on color { ColorAnimation { duration: win.motionEnabled ? design.motionPress : 0 } }
-                            Behavior on border.color { ColorAnimation { duration: win.motionEnabled ? design.motionPress : 0 } }
-                            HoverHandler { id: methodHover }
-                            TapHandler { onTapped: win.method = methodCard.modelData.id }
-                            activeFocusOnTab: true
-                            Accessible.role: Accessible.Button
-                            Accessible.name: win.tr(methodCard.modelData.ar, methodCard.modelData.en)
-                            Keys.onReturnPressed: win.method = methodCard.modelData.id
-                            Keys.onSpacePressed: win.method = methodCard.modelData.id
-                            FocusRing { }
-
+                            color: win.dangerSoft
+                            border.width: 1; border.color: win.danger
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.margins: 18
-                                spacing: design.space4
-                                Rectangle {
-                                    Layout.preferredWidth: win.fs(56); Layout.preferredHeight: win.fs(56)
-                                    Layout.alignment: Qt.AlignTop
-                                    radius: design.radiusCard
-                                    // The MoOS corner: the top-trailing corner is square.
-                                    topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
-                                    topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
-                                    color: methodCard.selected
-                                           ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.18)
-                                           : Qt.rgba(win.raised.r, win.raised.g, win.raised.b, 0.9)
-                                    Glyph {
-                                        anchors.centerIn: parent
-                                        name: methodCard.modelData.glyph
-                                        tint: methodCard.selected ? win.accent : win.txt
-                                        width: 28; height: 28
-                                    }
-                                }
+                                anchors.margins: 12
+                                spacing: design.space3
+                                Glyph { name: "danger"; tint: win.danger; width: 22; height: 22; Layout.alignment: Qt.AlignTop }
                                 ColumnLayout {
+                                    id: warnStripCol
                                     Layout.fillWidth: true
-                                    spacing: design.space1
-                                    Text {
-                                        text: win.tr(methodCard.modelData.ar, methodCard.modelData.en)
-                                        color: win.txt
-                                        font.family: win.uiFont; font.pixelSize: win.typePx(18); font.weight: Font.DemiBold
-                                    }
+                                    spacing: 2
                                     Text {
                                         Layout.fillWidth: true
-                                        text: win.tr(methodCard.modelData.arDesc, methodCard.modelData.enDesc)
-                                        color: win.txt2
-                                        font.family: win.uiFont; font.pixelSize: win.typePx(13); lineHeight: 1.3
-                                        wrapMode: Text.WordWrap
-                                    }
-                                }
-                                Rectangle {
-                                    Layout.preferredWidth: win.fs(26); Layout.preferredHeight: win.fs(26)
-                                    Layout.alignment: Qt.AlignVCenter
-                                    radius: height / 2
-                                    color: methodCard.selected ? win.accent : "transparent"
-                                    border.width: methodCard.selected ? 0 : 1
-                                    border.color: win.outline
-                                    Glyph {
-                                        visible: methodCard.selected
-                                        anchors.centerIn: parent
-                                        name: "check"; tint: win.accentText; width: 14; height: 14
+                                        text: win.tr("هذا القرص يحتوي على بيانات. متابعة التثبيت ستمحوها كلها.",
+                                                     "This disk has data on it. Continuing will erase all of it.")
+                                        color: win.txt
+                                        font.family: win.uiFont; font.pixelSize: win.typePx(13); wrapMode: Text.WordWrap
                                     }
                                 }
                             }
                         }
-                    }
 
-                    // plain "what happens" strip
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 4
-                        spacing: design.space2
-                        Repeater {
-                            model: [
-                                { g: "check",  ar: "يُمحى كامل القرص المختار.", en: "The selected disk is fully erased." },
-                                { g: "bolt",   ar: "يُنسخ MoOS ويُهيّأ للإقلاع.", en: "MoOS is copied and made bootable." },
-                                { g: "danger", ar: "بياناتك القديمة لا يمكن استرجاعها بعدها.", en: "Your old data can't be recovered afterward." }
-                            ]
-                            delegate: RowLayout {
-                                id: whatRow
-                                required property var modelData
-                                Layout.fillWidth: true
-                                spacing: 10
-                                Glyph { name: whatRow.modelData.g
-                                        tint: whatRow.modelData.g === "danger" ? win.danger : win.txt2
-                                        width: 16; height: 16 }
+                        // protected boot-USB row
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: win.fs(64)
+                            visible: win.liveDisk() !== null
+                            radius: design.radiusCard
+                            // The MoOS corner: the top-trailing corner is square.
+                            topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
+                            topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
+                            color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.35)
+                            border.width: 1
+                            border.color: Qt.rgba(win.outline.r, win.outline.g, win.outline.b, 0.6)
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 18; anchors.rightMargin: 18
+                                spacing: 14
+                                Rectangle {
+                                    Layout.preferredWidth: win.fs(40); Layout.preferredHeight: win.fs(40)
+                                    radius: design.radiusControl
+                                    color: Qt.rgba(win.raised.r, win.raised.g, win.raised.b, 0.7)
+                                    Glyph { anchors.centerIn: parent; name: "lock"; tint: win.txt2; width: 20; height: 20 }
+                                }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: win.tr(whatRow.modelData.ar, whatRow.modelData.en)
+                                    text: win.tr("قرص الإقلاع (USB) — محميّ، لن يُمَسّ",
+                                                 "Boot drive (USB) — protected, never touched")
                                     color: win.txt2
                                     font.family: win.uiFont; font.pixelSize: win.typePx(13)
+                                    elide: Text.ElideRight
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            // ════════ 4 · ACCOUNT ════════
-            Item {
-                id: acctPage
-                Flickable {
-                    id: accountFlick
-                    anchors.fill: parent
-                    contentWidth: width
-                    contentHeight: acctCol.implicitHeight + 28
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                    Keys.onPressed: (event) => MoUI.KeyboardViewport.pageScrollKeys(accountFlick, event)
+                // ════════ 3 · METHOD ════════
+                FitPage {
+                    id: methodPage
+                    readonly property var drive: win.targetDisk()
+                    columnWidth: win.fs(640)
+                    padding: 36
+                    column.spacing: design.space4
 
+                    PageEmblem { icon: "database" }
+
+                    Text {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        text: win.tr("خطة التخزين", "Your storage plan")
+                        color: win.txt
+                        font.family: win.uiFont; font.pixelSize: win.typePx(30); font.weight: Font.Bold
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: storagePlan.implicitHeight + win.fs(40)
+                        radius: design.radiusCard
+                        topLeftRadius: LayoutMirroring.enabled ? design.radiusSquare : radius
+                        topRightRadius: LayoutMirroring.enabled ? radius : design.radiusSquare
+                        border.width: 1
+                        border.color: win.outline
+                        color: win.surface
+
+                        ColumnLayout {
+                            id: storagePlan
+                            anchors.fill: parent
+                            anchors.margins: win.fs(20)
+                            spacing: design.space3
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: design.space3
+                                Glyph {
+                                    Layout.preferredWidth: win.fs(36); Layout.preferredHeight: win.fs(36)
+                                    name: "disk"
+                                    tint: win.accent
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Text {
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                        horizontalAlignment: win.rtl ? Text.AlignRight : Text.AlignLeft
+                                        textFormat: Text.PlainText
+                                        text: methodPage.drive ? methodPage.drive.model || methodPage.drive.node : ""
+                                        color: win.txt
+                                        font.family: win.uiFont; font.pixelSize: win.typePx(20); font.weight: Font.Bold
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.Wrap
+                                        horizontalAlignment: win.rtl ? Text.AlignRight : Text.AlignLeft
+                                        textFormat: Text.PlainText
+                                        text: methodPage.drive ? methodPage.drive.node + "  ·  " + methodPage.drive.sizeH : ""
+                                        color: win.txt2
+                                        font.family: win.uiFont; font.pixelSize: win.typePx(14)
+                                    }
+                                }
+                            }
+                            MoUI.Separator {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: design.borderHairline
+                                separatorColor: win.outline
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: design.space3
+                                Glyph {
+                                    Layout.preferredWidth: win.fs(20); Layout.preferredHeight: win.fs(20)
+                                    name: win.separateDisk ? "shield" : "danger"
+                                    tint: win.separateDisk ? win.accent : win.danger
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    text: win.separateDisk
+                                          ? win.tr("يُهيّأ القرص الفارغ وحده. يمكنك اختيار النظام من قائمة إقلاع الجهاز.",
+                                                   "Setup formats the blank drive. Choose a system from the firmware boot menu.")
+                                          : win.tr("ستُمحى جميع الأقسام والملفات على هذا القرص عند تأكيد التثبيت.",
+                                                   "All partitions and files on this drive are erased when you confirm installation.")
+                                    color: win.txt
+                                    font.family: win.uiFont; font.pixelSize: win.typePx(15)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ════════ 4 · ACCOUNT ════════
+                Item {
+                    id: acctPage
+                    Flickable {
+                        id: accountFlick
+                        anchors.fill: parent
+                        contentWidth: width
+                        contentHeight: acctCol.implicitHeight + 28
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                        Keys.onPressed: (event) => MoUI.KeyboardViewport.pageScrollKeys(accountFlick, event)
+
+                        ColumnLayout {
+                            id: acctCol
+                            width: Math.min(win.fs(560), acctPage.width - 80)
+                            x: Math.max(40, (acctPage.width - width) / 2)
+                            spacing: 0
+
+                            PageEmblem { icon: "user" }
+
+                            Item { Layout.preferredHeight: win.fs(6) }
+                            Text {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: win.tr("أنشئ حسابك", "Create your account")
+                                color: win.txt
+                                font.family: win.uiFont; font.pixelSize: win.typePx(30); font.weight: Font.Bold
+                            }
+                            Item { Layout.preferredHeight: win.fs(8) }
+                            Text {
+                                Layout.alignment: Qt.AlignHCenter
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.WordWrap
+                                text: win.tr("أنشئ حسابك الآمن. سيطلب MoOS كلمة السر دائماً عند تسجيل الدخول والقفل وإجراءات الإدارة.",
+                                             "Create your secure account. MoOS always asks for your password at sign-in, lock, and admin actions.")
+                                color: win.txt2
+                                font.family: win.uiFont; font.pixelSize: win.typePx(14); lineHeight: 1.3
+                            }
+                            Item { Layout.preferredHeight: win.fs(22) }
+
+                            // username
+                            Text {
+                                text: win.tr("اسم المستخدم", "Username")
+                                color: win.txt2
+                                font.family: win.uiFont; font.pixelSize: win.typePx(13)
+                            }
+                            Item { Layout.preferredHeight: win.fs(6) }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: win.fs(48)
+                                radius: design.radiusControl
+                                color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.7)
+                                border.width: 1
+                                border.color: !win.acctUserValid && win.acctUser !== "" ? win.danger
+                                            : userInput.activeFocus ? win.accent : win.outline
+                                TextInput {
+                                    id: userInput
+                                    activeFocusOnTab: true
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 14; anchors.rightMargin: 14
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    horizontalAlignment: win.rtl ? TextInput.AlignRight : TextInput.AlignLeft
+                                    color: win.txt
+                                    font.family: win.uiFont; font.pixelSize: win.typePx(15)
+                                    clip: true; selectByMouse: true
+                                    text: "moos"
+                                    maximumLength: 32
+                                    Accessible.name: win.tr("اسم المستخدم", "Username")
+                                    onTextChanged: win.acctUser = text.toLowerCase()
+                                }
+                                FocusRing { visible: userInput.activeFocus }
+                                Text {
+                                    visible: userInput.text === ""
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.left: win.rtl ? undefined : parent.left
+                                    anchors.right: win.rtl ? parent.right : undefined
+                                    anchors.leftMargin: 14; anchors.rightMargin: 14
+                                    text: "moos"
+                                    color: win.txt2; font.family: win.uiFont; font.pixelSize: win.typePx(15)
+                                }
+                            }
+                            Text {
+                                visible: !win.acctUserValid && win.acctUser !== ""
+                                text: win.tr("أحرف إنجليزية صغيرة وأرقام و - _ فقط، تبدأ بحرف.",
+                                             "Lowercase letters, digits, - and _; must start with a letter.")
+                                color: win.danger
+                                font.family: win.uiFont; font.pixelSize: win.typePx(11)
+                                Layout.topMargin: 4
+                            }
+                            Item { Layout.preferredHeight: win.fs(16) }
+
+                            // full name (optional)
+                            Text {
+                                text: win.tr("الاسم الكامل (اختياري)", "Full name (optional)")
+                                color: win.txt2
+                                font.family: win.uiFont; font.pixelSize: win.typePx(13)
+                            }
+                            Item { Layout.preferredHeight: win.fs(6) }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: win.fs(48)
+                                radius: design.radiusControl
+                                color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.7)
+                                border.width: 1
+                                border.color: fullInput.activeFocus ? win.accent : win.outline
+                                TextInput {
+                                    id: fullInput
+                                    activeFocusOnTab: true
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 14; anchors.rightMargin: 14
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    horizontalAlignment: win.rtl ? TextInput.AlignRight : TextInput.AlignLeft
+                                    color: win.txt
+                                    font.family: win.uiFont; font.pixelSize: win.typePx(15)
+                                    clip: true; selectByMouse: true
+                                    maximumLength: 64
+                                    Accessible.name: win.tr("الاسم الكامل (اختياري)", "Full name (optional)")
+                                    onTextChanged: win.acctFull = text
+                                }
+                                FocusRing { visible: fullInput.activeFocus }
+                            }
+                            Item { Layout.preferredHeight: win.fs(22) }
+
+                            // Password fields are mandatory. The installed login manager
+                            // always shows its greeter; there is no automatic-sign-in path.
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+                                Item { Layout.preferredHeight: win.fs(16) }
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: win.fs(48)
+                                    radius: design.radiusControl
+                                    color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.7)
+                                    border.width: 1
+                                    border.color: passInput.activeFocus ? win.accent : win.outline
+                                    TextInput {
+                                        id: passInput
+                                        activeFocusOnTab: true
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 14; anchors.rightMargin: 14
+                                        verticalAlignment: TextInput.AlignVCenter
+                                        color: win.txt; font.family: win.uiFont; font.pixelSize: win.typePx(15)
+                                        echoMode: TextInput.Password; clip: true; selectByMouse: true
+                                        Accessible.name: win.tr("كلمة السر", "Password")
+                                        onTextChanged: win.acctPass = text
+                                    }
+                                    FocusRing { visible: passInput.activeFocus }
+                                    Text {
+                                        visible: passInput.text === ""
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.left: win.rtl ? undefined : parent.left
+                                        anchors.right: win.rtl ? parent.right : undefined
+                                        anchors.leftMargin: 14; anchors.rightMargin: 14
+                                        text: win.tr("كلمة السر", "Password")
+                                        color: win.txt2; font.family: win.uiFont; font.pixelSize: win.typePx(15)
+                                    }
+                                }
+                                Item { Layout.preferredHeight: win.fs(10) }
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: win.fs(48)
+                                    radius: design.radiusControl
+                                    color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.7)
+                                    border.width: 1
+                                    border.color: win.acctPass2 !== "" && win.acctPass !== win.acctPass2 ? win.danger
+                                                : pass2Input.activeFocus ? win.accent : win.outline
+                                    TextInput {
+                                        id: pass2Input
+                                        activeFocusOnTab: true
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 14; anchors.rightMargin: 14
+                                        verticalAlignment: TextInput.AlignVCenter
+                                        color: win.txt; font.family: win.uiFont; font.pixelSize: win.typePx(15)
+                                        echoMode: TextInput.Password; clip: true; selectByMouse: true
+                                        Accessible.name: win.tr("أعد كلمة السر", "Repeat password")
+                                        onTextChanged: win.acctPass2 = text
+                                    }
+                                    FocusRing { visible: pass2Input.activeFocus }
+                                    Text {
+                                        visible: pass2Input.text === ""
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.left: win.rtl ? undefined : parent.left
+                                        anchors.right: win.rtl ? parent.right : undefined
+                                        anchors.leftMargin: 14; anchors.rightMargin: 14
+                                        text: win.tr("أعد كلمة السر", "Repeat password")
+                                        color: win.txt2; font.family: win.uiFont; font.pixelSize: win.typePx(15)
+                                    }
+                                }
+                                Text {
+                                    visible: win.acctPass !== "" && win.acctPass.length < 8
+                                    text: win.tr("مسموح، لكن كلمة أطول تكون أكثر أماناً.",
+                                                 "Allowed, but a longer password is safer.")
+                                    color: win.txt2
+                                    font.family: win.uiFont; font.pixelSize: win.typePx(11)
+                                    Layout.topMargin: 4
+                                }
+                                Text {
+                                    visible: win.acctPass2 !== "" && win.acctPass !== win.acctPass2
+                                    text: win.tr("كلمتا السر غير متطابقتين", "The passwords don't match")
+                                    color: win.danger
+                                    font.family: win.uiFont; font.pixelSize: win.typePx(11)
+                                    Layout.topMargin: 4
+                                }
+                            }
+
+                            Item { Layout.preferredHeight: win.fs(14) }
+                            Text {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.WordWrap
+                                text: win.tr("سيُنشأ حسابك عند أول إقلاع. يمكنك تعديل بياناتك لاحقاً من إعدادات النظام.",
+                                             "Your account is created on first boot. You can change everything later in Settings.")
+                                color: win.txt2
+                                font.family: win.uiFont; font.pixelSize: win.typePx(13)
+                            }
+                            Item { Layout.preferredHeight: win.fs(8) }
+                        }
+                    }
+                }
+
+                // ════════ 5 · TIME ZONE ════════
+                // The clock is the most-looked-at thing on the desktop, and it was the one thing
+                // the install never asked about — it guessed from the LANGUAGE. Language is not
+                // location (an Arabic speaker in Germany got Riyadh; an English one got UTC), so
+                // the guess is only where this list starts. The zones come from tzdata's own
+                // zone1970.tab, so the picker cannot drift from what /usr/share/zoneinfo has.
+                Item {
+                    id: zonePage
                     ColumnLayout {
-                        id: acctCol
-                        width: Math.min(560, acctPage.width - 80)
-                        x: Math.max(40, (acctPage.width - width) / 2)
+                        id: zoneCol
+                        width: Math.min(win.fs(560), zonePage.width - 80)
+                        x: Math.max(40, (zonePage.width - width) / 2)
+                        height: zonePage.height
                         spacing: 0
+
+                        PageEmblem { icon: "globe" }
 
                         Item { Layout.preferredHeight: win.fs(6) }
                         Text {
                             Layout.alignment: Qt.AlignHCenter
-                            text: win.tr("احفظ حسابك", "Your account")
+                            text: win.tr("منطقتك الزمنية", "Your time zone")
                             color: win.txt
                             font.family: win.uiFont; font.pixelSize: win.typePx(30); font.weight: Font.Bold
                         }
@@ -1480,30 +2110,26 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.WordWrap
-                            text: win.tr("أنشئ حسابك الآمن. سيطلب MoOS كلمة السر دائماً عند تسجيل الدخول والقفل وإجراءات الإدارة.",
-                                         "Create your secure account. MoOS always asks for your password at sign-in, lock, and admin actions.")
+                            text: win.tr("ابحث عن مدينتك لضبط ساعة النظام. يمكنك تغيير المنطقة الزمنية لاحقاً.",
+                                         "So the clock is right from the first minute. We picked a starting point — change it if you are somewhere else.")
                             color: win.txt2
                             font.family: win.uiFont; font.pixelSize: win.typePx(14); lineHeight: 1.3
                         }
-                        Item { Layout.preferredHeight: win.fs(22) }
+                        Item { Layout.preferredHeight: win.fs(18) }
 
-                        // username
-                        Text {
-                            text: win.tr("اسم المستخدم", "Username")
-                            color: win.txt2
-                            font.family: win.uiFont; font.pixelSize: win.typePx(13)
-                        }
-                        Item { Layout.preferredHeight: win.fs(6) }
+                        // search
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.preferredHeight: win.fs(48)
                             radius: design.radiusControl
                             color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.7)
                             border.width: 1
-                            border.color: !win.acctUserValid && win.acctUser !== "" ? win.danger
-                                        : userInput.activeFocus ? win.accent : win.outline
+                            border.color: zoneSearch.activeFocus ? win.accent : win.outline
                             TextInput {
-                                id: userInput
+                                id: zoneSearch
+                                objectName: "installerZoneSearch"
+                                activeFocusOnTab: true
+                                Accessible.name: win.tr("ابحث عن منطقتك الزمنية", "Search for your time zone")
                                 anchors.fill: parent
                                 anchors.leftMargin: 14; anchors.rightMargin: 14
                                 verticalAlignment: TextInput.AlignVCenter
@@ -1511,352 +2137,147 @@ ApplicationWindow {
                                 color: win.txt
                                 font.family: win.uiFont; font.pixelSize: win.typePx(15)
                                 clip: true; selectByMouse: true
-                                text: "moos"
-                                maximumLength: 32
-                                Accessible.name: win.tr("اسم المستخدم", "Username")
-                                onTextChanged: win.acctUser = text.toLowerCase()
+                                onTextChanged: win.zoneFilter = text
                             }
                             Text {
-                                visible: userInput.text === ""
+                                visible: zoneSearch.text === ""
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: win.rtl ? undefined : parent.left
                                 anchors.right: win.rtl ? parent.right : undefined
                                 anchors.leftMargin: 14; anchors.rightMargin: 14
-                                text: "moos"
+                                text: win.tr("ابحث… مثلاً برلين أو Berlin", "Search… e.g. Berlin")
                                 color: win.txt2; font.family: win.uiFont; font.pixelSize: win.typePx(15)
                             }
                         }
+                        Item { Layout.preferredHeight: win.fs(12) }
                         Text {
-                            visible: !win.acctUserValid && win.acctUser !== ""
-                            text: win.tr("أحرف إنجليزية صغيرة وأرقام و - _ فقط، تبدأ بحرف.",
-                                         "Lowercase letters, digits, - and _; must start with a letter.")
-                            color: win.danger
-                            font.family: win.uiFont; font.pixelSize: win.typePx(11)
-                            Layout.topMargin: 4
-                        }
-                        Item { Layout.preferredHeight: win.fs(16) }
-
-                        // full name (optional)
-                        Text {
-                            text: win.tr("الاسم الكامل (اختياري)", "Full name (optional)")
+                            Layout.fillWidth: true
+                            text: win.tr("المنطقة المختارة: ", "Selected zone: ") + win.zoneLabel(win.tz)
                             color: win.txt2
                             font.family: win.uiFont; font.pixelSize: win.typePx(13)
+                            wrapMode: Text.WordWrap
                         }
-                        Item { Layout.preferredHeight: win.fs(6) }
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: win.fs(48)
-                            radius: design.radiusControl
-                            color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.7)
-                            border.width: 1
-                            border.color: fullInput.activeFocus ? win.accent : win.outline
-                            TextInput {
-                                id: fullInput
-                                anchors.fill: parent
-                                anchors.leftMargin: 14; anchors.rightMargin: 14
-                                verticalAlignment: TextInput.AlignVCenter
-                                horizontalAlignment: win.rtl ? TextInput.AlignRight : TextInput.AlignLeft
-                                color: win.txt
-                                font.family: win.uiFont; font.pixelSize: win.typePx(15)
-                                clip: true; selectByMouse: true
-                                maximumLength: 64
-                                Accessible.name: win.tr("الاسم الكامل (اختياري)", "Full name (optional)")
-                                onTextChanged: win.acctFull = text
-                            }
-                        }
-                        Item { Layout.preferredHeight: win.fs(22) }
-
-                        // Password fields are mandatory. The installed login manager
-                        // always shows its greeter; there is no automatic-sign-in path.
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 0
-                            Item { Layout.preferredHeight: win.fs(16) }
-                            Rectangle {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: win.fs(48)
-                                radius: design.radiusControl
-                                color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.7)
-                                border.width: 1
-                                border.color: passInput.activeFocus ? win.accent : win.outline
-                                TextInput {
-                                    id: passInput
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 14; anchors.rightMargin: 14
-                                    verticalAlignment: TextInput.AlignVCenter
-                                    color: win.txt; font.family: win.uiFont; font.pixelSize: win.typePx(15)
-                                    echoMode: TextInput.Password; clip: true; selectByMouse: true
-                                    Accessible.name: win.tr("كلمة السر", "Password")
-                                    onTextChanged: win.acctPass = text
-                                }
-                                Text {
-                                    visible: passInput.text === ""
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.left: win.rtl ? undefined : parent.left
-                                    anchors.right: win.rtl ? parent.right : undefined
-                                    anchors.leftMargin: 14; anchors.rightMargin: 14
-                                    text: win.tr("كلمة السر", "Password")
-                                    color: win.txt2; font.family: win.uiFont; font.pixelSize: win.typePx(15)
-                                }
-                            }
-                            Item { Layout.preferredHeight: win.fs(10) }
-                            Rectangle {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: win.fs(48)
-                                radius: design.radiusControl
-                                color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.7)
-                                border.width: 1
-                                border.color: win.acctPass2 !== "" && win.acctPass !== win.acctPass2 ? win.danger
-                                            : pass2Input.activeFocus ? win.accent : win.outline
-                                TextInput {
-                                    id: pass2Input
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 14; anchors.rightMargin: 14
-                                    verticalAlignment: TextInput.AlignVCenter
-                                    color: win.txt; font.family: win.uiFont; font.pixelSize: win.typePx(15)
-                                    echoMode: TextInput.Password; clip: true; selectByMouse: true
-                                    Accessible.name: win.tr("أعد كلمة السر", "Repeat password")
-                                    onTextChanged: win.acctPass2 = text
-                                }
-                                Text {
-                                    visible: pass2Input.text === ""
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.left: win.rtl ? undefined : parent.left
-                                    anchors.right: win.rtl ? parent.right : undefined
-                                    anchors.leftMargin: 14; anchors.rightMargin: 14
-                                    text: win.tr("أعد كلمة السر", "Repeat password")
-                                    color: win.txt2; font.family: win.uiFont; font.pixelSize: win.typePx(15)
-                                }
-                            }
-                            Text {
-                                visible: win.acctPass !== "" && win.acctPass.length < 8
-                                text: win.tr("مسموح، لكن كلمة أطول تكون أكثر أماناً.",
-                                             "Allowed, but a longer password is safer.")
-                                color: win.txt2
-                                font.family: win.uiFont; font.pixelSize: win.typePx(11)
-                                Layout.topMargin: 4
-                            }
-                            Text {
-                                visible: win.acctPass2 !== "" && win.acctPass !== win.acctPass2
-                                text: win.tr("كلمتا السر غير متطابقتين", "The passwords don't match")
-                                color: win.danger
-                                font.family: win.uiFont; font.pixelSize: win.typePx(11)
-                                Layout.topMargin: 4
-                            }
-                        }
-
-                        Item { Layout.preferredHeight: win.fs(14) }
                         Text {
                             Layout.fillWidth: true
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                            text: win.tr("تُنشأ حسابك عند أول إقلاع. تقدر تغيّر كل شيء لاحقاً من الإعدادات.",
-                                         "Your account is created on first boot. You can change everything later in Settings.")
+                            visible: !win.zoneLabelsReady
+                            text: win.tr("تعذّرت قراءة الأسماء المعرّبة. ابحث بالاسم الإنجليزي مثل Berlin.",
+                                         "Localized names are unavailable. Search by the English name, such as Berlin.")
                             color: win.txt2
-                            font.family: win.uiFont; font.pixelSize: win.typePx(12); opacity: 0.85
+                            font.family: win.uiFont; font.pixelSize: win.typePx(13)
+                            wrapMode: Text.WordWrap
                         }
                         Item { Layout.preferredHeight: win.fs(8) }
-                    }
-                }
-            }
 
-            // ════════ 5 · TIME ZONE ════════
-            // The clock is the most-looked-at thing on the desktop, and it was the one thing
-            // the install never asked about — it guessed from the LANGUAGE. Language is not
-            // location (an Arabic speaker in Germany got Riyadh; an English one got UTC), so
-            // the guess is only where this list starts. The zones come from tzdata's own
-            // zone1970.tab, so the picker cannot drift from what /usr/share/zoneinfo has.
-            Item {
-                id: zonePage
-                ColumnLayout {
-                    id: zoneCol
-                    width: Math.min(560, zonePage.width - 80)
-                    x: Math.max(40, (zonePage.width - width) / 2)
-                    height: zonePage.height
-                    spacing: 0
-
-                    Item { Layout.preferredHeight: win.fs(6) }
-                    Text {
-                        Layout.alignment: Qt.AlignHCenter
-                        text: win.tr("منطقتك الزمنية", "Your time zone")
-                        color: win.txt
-                        font.family: win.uiFont; font.pixelSize: win.typePx(30); font.weight: Font.Bold
-                    }
-                    Item { Layout.preferredHeight: win.fs(8) }
-                    Text {
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
-                        text: win.tr("عشان الساعة تضبط من أول لحظة. اخترنا لك بداية — صحّحها لو مكانك غير.",
-                                     "So the clock is right from the first minute. We picked a starting point — change it if you are somewhere else.")
-                        color: win.txt2
-                        font.family: win.uiFont; font.pixelSize: win.typePx(14); lineHeight: 1.3
-                    }
-                    Item { Layout.preferredHeight: win.fs(18) }
-
-                    // search
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: win.fs(48)
-                        radius: design.radiusControl
-                        color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.7)
-                        border.width: 1
-                        border.color: zoneSearch.activeFocus ? win.accent : win.outline
-                        TextInput {
-                            id: zoneSearch
-                            objectName: "installerZoneSearch"
-                            activeFocusOnTab: true
-                            Accessible.name: win.tr("ابحث عن منطقتك الزمنية", "Search for your time zone")
-                            anchors.fill: parent
-                            anchors.leftMargin: 14; anchors.rightMargin: 14
-                            verticalAlignment: TextInput.AlignVCenter
-                            horizontalAlignment: win.rtl ? TextInput.AlignRight : TextInput.AlignLeft
-                            color: win.txt
-                            font.family: win.uiFont; font.pixelSize: win.typePx(15)
-                            clip: true; selectByMouse: true
-                            onTextChanged: win.zoneFilter = text
-                        }
-                        Text {
-                            visible: zoneSearch.text === ""
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: win.rtl ? undefined : parent.left
-                            anchors.right: win.rtl ? parent.right : undefined
-                            anchors.leftMargin: 14; anchors.rightMargin: 14
-                            text: win.tr("ابحث… مثلاً برلين أو Berlin", "Search… e.g. Berlin")
-                            color: win.txt2; font.family: win.uiFont; font.pixelSize: win.typePx(15)
-                        }
-                    }
-                    Item { Layout.preferredHeight: win.fs(12) }
-                    Text {
-                        Layout.fillWidth: true
-                        text: win.tr("المنطقة المختارة: ", "Selected zone: ") + win.zoneLabel(win.tz)
-                        color: win.txt2
-                        font.family: win.uiFont; font.pixelSize: win.typePx(13)
-                        wrapMode: Text.WordWrap
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        visible: !win.zoneLabelsReady
-                        text: win.tr("تعذّرت قراءة الأسماء المعرّبة. ابحث بالاسم الإنجليزي مثل Berlin.",
-                                     "Localized names are unavailable. Search by the English name, such as Berlin.")
-                        color: win.txt2
-                        font.family: win.uiFont; font.pixelSize: win.typePx(13)
-                        wrapMode: Text.WordWrap
-                    }
-                    Item { Layout.preferredHeight: win.fs(8) }
-
-                    // the list
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.bottomMargin: 18
-                        radius: design.radiusControl
-                        color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.45)
-                        border.width: 1; border.color: win.outline
-                        clip: true
-
-                        ListView {
-                            id: zoneList
-                            objectName: "installerZoneList"
-                            anchors.fill: parent
-                            anchors.margins: 6
+                        // the list
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.bottomMargin: 18
+                            radius: design.radiusControl
+                            color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.45)
+                            border.width: 1; border.color: win.outline
                             clip: true
-                            model: win.zonesFiltered()
-                            currentIndex: -1
-                            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                            Keys.onPressed: (event) => MoUI.KeyboardViewport.pageScrollKeys(zoneList, event)
 
-                            // Scroll the pick into view, or the promise above is a lie: sorted
-                            // alphabetically this list parks on "Africa › Abidjan", so the page
-                            // said "we picked a starting point" while the screen showed nothing
-                            // picked — the pre-selection existed only in the recipe.
-                            //
-                            // The height guard is the whole trick. Component.onCompleted runs
-                            // BEFORE the layout has given this view a size: measured, height was
-                            // -12 (anchors.fill of a parent still at 0, minus the 6px margins),
-                            // and positionViewAtIndex on a negative height silently lands
-                            // somewhere near the end of the list. The index was right all along
-                            // (Europe/Berlin = 245 of 312) — the viewport was not. So reveal only
-                            // once there is a real viewport, and only ONCE, or a later relayout
-                            // would yank the list back while the user is reading it.
-                            property bool revealed: false
-                            function revealPick() {
-                                if (revealed || height <= 0 || !model || win.tz === "") return
-                                var i = model.indexOf(win.tz)
-                                if (i < 0) return
-                                positionViewAtIndex(i, ListView.Center)
-                                revealed = true
-                            }
-                            onHeightChanged: revealPick()
-                            onModelChanged: revealPick()
-                            Component.onCompleted: revealPick()
-                            delegate: Rectangle {
-                                required property string modelData
-                                objectName: "installerZoneChoice_" + modelData
-                                width: zoneList.width - 12
-                                height: 40
-                                radius: design.radiusSmall
-                                readonly property bool picked: modelData === win.tz
-                                color: picked ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.18)
-                                     : zoneHover.hovered ? Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.9)
-                                     : "transparent"
-                                border.width: picked ? 1 : 0
-                                border.color: win.accent
-                                HoverHandler { id: zoneHover }
-                                TapHandler { onTapped: win.tz = modelData }
-                                activeFocusOnTab: true
-                                Accessible.role: Accessible.Button
-                                // modelData directly: this IS the delegate root, so
-                                // `parent` here is the ListView contentItem, which has
-                                // no modelData — that produced a TypeError on every
-                                // created row and an unnamed control for readers.
-                                Accessible.name: win.zoneLabel(modelData)
-                                Keys.onReturnPressed: win.tz = modelData
-                                Keys.onSpacePressed: win.tz = modelData
-                                FocusRing { }
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.left: win.rtl ? undefined : parent.left
-                                    anchors.right: win.rtl ? parent.right : undefined
-                                    anchors.leftMargin: 12; anchors.rightMargin: 12
-                                    width: parent.width - 24
-                                    elide: Text.ElideRight
-                                    text: win.zoneLabel(parent.modelData)
-                                    color: parent.picked ? win.txt : win.txt2
-                                    font.family: win.uiFont; font.pixelSize: win.typePx(14)
-                                    font.weight: parent.picked ? Font.DemiBold : Font.Normal
+                            ListView {
+                                id: zoneList
+                                objectName: "installerZoneList"
+                                anchors.fill: parent
+                                anchors.margins: 6
+                                clip: true
+                                model: win.zonesFiltered()
+                                currentIndex: -1
+                                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                                Keys.onPressed: (event) => MoUI.KeyboardViewport.pageScrollKeys(zoneList, event)
+
+                                // Scroll the pick into view, or the promise above is a lie: sorted
+                                // alphabetically this list parks on "Africa › Abidjan", so the page
+                                // said "we picked a starting point" while the screen showed nothing
+                                // picked — the pre-selection existed only in the recipe.
+                                //
+                                // The height guard is the whole trick. Component.onCompleted runs
+                                // BEFORE the layout has given this view a size: measured, height was
+                                // -12 (anchors.fill of a parent still at 0, minus the 6px margins),
+                                // and positionViewAtIndex on a negative height silently lands
+                                // somewhere near the end of the list. The index was right all along
+                                // (Europe/Berlin = 245 of 312) — the viewport was not. So reveal only
+                                // once there is a real viewport, and only ONCE, or a later relayout
+                                // would yank the list back while the user is reading it.
+                                property bool revealed: false
+                                function revealPick() {
+                                    if (revealed || height <= 0 || !model || win.tz === "") return
+                                    var i = model.indexOf(win.tz)
+                                    if (i < 0) return
+                                    positionViewAtIndex(i, ListView.Center)
+                                    revealed = true
+                                }
+                                onHeightChanged: revealPick()
+                                onModelChanged: revealPick()
+                                Component.onCompleted: revealPick()
+                                delegate: Rectangle {
+                                    required property string modelData
+                                    objectName: "installerZoneChoice_" + modelData
+                                    width: zoneList.width - 12
+                                    height: 40
+                                    radius: design.radiusSmall
+                                    readonly property bool picked: modelData === win.tz
+                                    color: picked ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.18)
+                                         : zoneHover.hovered ? Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.9)
+                                         : "transparent"
+                                    border.width: picked ? 1 : 0
+                                    border.color: win.accent
+                                    HoverHandler { id: zoneHover }
+                                    TapHandler { onTapped: win.tz = modelData }
+                                    activeFocusOnTab: true
+                                    Accessible.role: Accessible.Button
+                                    // modelData directly: this IS the delegate root, so
+                                    // `parent` here is the ListView contentItem, which has
+                                    // no modelData — that produced a TypeError on every
+                                    // created row and an unnamed control for readers.
+                                    Accessible.name: win.zoneLabel(modelData)
+                                    Keys.onReturnPressed: win.tz = modelData
+                                    Keys.onSpacePressed: win.tz = modelData
+                                    FocusRing { }
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.left: win.rtl ? undefined : parent.left
+                                        anchors.right: win.rtl ? parent.right : undefined
+                                        anchors.leftMargin: 12; anchors.rightMargin: 12
+                                        width: parent.width - 24
+                                        elide: Text.ElideRight
+                                        text: win.zoneLabel(parent.modelData)
+                                        color: parent.picked ? win.txt : win.txt2
+                                        font.family: win.uiFont; font.pixelSize: win.typePx(14)
+                                        font.weight: parent.picked ? Font.DemiBold : Font.Normal
+                                    }
                                 }
                             }
-                        }
-                        // The list never reads empty-and-silent: a failed read or a filter that
-                        // matches nothing says so, instead of looking like a broken app.
-                        Text {
-                            anchors.centerIn: parent
-                            width: parent.width - 40
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                            visible: zoneList.count === 0
-                            text: win.zones.length === 0
-                                  ? win.tr("تعذّرت قراءة قائمة المناطق — سنكمل بـ " + win.tz,
-                                           "Could not read the zone list — we will use " + win.tz)
-                                  : win.tr("ما في منطقة بهذا الاسم", "No zone matches that")
-                            color: win.txt2
-                            font.family: win.uiFont; font.pixelSize: win.typePx(14)
+                            // The list never reads empty-and-silent: a failed read or a filter that
+                            // matches nothing says so, instead of looking like a broken app.
+                            Text {
+                                anchors.centerIn: parent
+                                width: parent.width - 40
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.WordWrap
+                                visible: zoneList.count === 0
+                                text: win.zones.length === 0
+                                      ? win.tr("تعذّرت قراءة قائمة المناطق — سنكمل بـ " + win.tz,
+                                               "Could not read the zone list — we will use " + win.tz)
+                                      : win.tr("ما في منطقة بهذا الاسم", "No zone matches that")
+                                color: win.txt2
+                                font.family: win.uiFont; font.pixelSize: win.typePx(14)
+                            }
                         }
                     }
                 }
-            }
 
-            // ════════ 6 · CONFIRM (point of no return) ════════
-            Item {
-                id: confirmPage
-                readonly property var d: win.targetDisk()
+                // ════════ 6 · CONFIRM (point of no return) ════════
+                FitPage {
+                    id: confirmPage
+                    readonly property var d: win.targetDisk()
 
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    width: Math.min(560, confirmPage.width - 80)
-                    spacing: 0
+                    columnWidth: win.fs(560)
+                    padding: 40
+                    column.spacing: 0
 
                     Rectangle {
                         Layout.alignment: Qt.AlignHCenter
@@ -1869,7 +2290,7 @@ ApplicationWindow {
                     Item { Layout.preferredHeight: win.fs(20) }
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: win.tr("نقطة اللاعودة", "The point of no return")
+                        text: win.tr("تأكيد تهيئة القرص", "Confirm drive formatting")
                         color: win.txt
                         font.family: win.uiFont; font.pixelSize: win.typePx(28); font.weight: Font.Bold
                     }
@@ -1903,11 +2324,11 @@ ApplicationWindow {
                             spacing: 10
                             Repeater {
                                 model: [
-                                    { ar: "القرص", en: "Disk",   v: confirmPage.d ? confirmPage.d.name : "—", danger: false },
+                                    { ar: "القرص", en: "Disk",   v: confirmPage.d ? confirmPage.d.node : "—", danger: false },
                                     { ar: "الموديل", en: "Model", v: confirmPage.d ? (confirmPage.d.model || "—") : "—", danger: false },
                                     { ar: "الحجم", en: "Size",   v: confirmPage.d ? confirmPage.d.sizeH : "—", danger: false },
                                     { ar: "الإجراء", en: "Action", v: win.tr("سيُمحى بالكامل", "Will be fully erased"), danger: true },
-                                    { ar: "النتيجة", en: "Result", v: win.tr("MoOS النظام الوحيد", "MoOS as the only system"), danger: false }
+                                    { ar: "النتيجة", en: "Result", v: win.separateDisk ? win.tr("MoOS على قرص منفصل", "MoOS on a separate drive") : win.tr("MoOS على القرص المختار", "MoOS on the selected drive"), danger: false }
                                 ]
                                 delegate: RowLayout {
                                     id: sumRow
@@ -1923,7 +2344,7 @@ ApplicationWindow {
                                     Text {
                                         Layout.fillWidth: true
                                         text: sumRow.modelData.v
-                                        color: sumRow.modelData.danger ? win.danger : win.txt
+                                        color: win.txt
                                         font.family: win.uiFont; font.pixelSize: win.typePx(14)
                                         font.weight: sumRow.modelData.danger ? Font.DemiBold : Font.Normal
                                         horizontalAlignment: win.rtl ? Text.AlignLeft : Text.AlignRight
@@ -1962,7 +2383,10 @@ ApplicationWindow {
                     // hold-to-erase control
                     Rectangle {
                         id: holdBtn
+                        objectName: "installerConfirmHold"
                         readonly property bool armed: confirmPage.d !== null && win.targetNode !== win.liveNode
+                        onActiveFocusChanged: if (!activeFocus) endHold()
+                        onVisibleChanged: if (!visible && holdTimer) endHold()
                         property real hold: 0
                         function beginHold() {
                             if (!holdBtn.armed || holdTimer.running) return
@@ -2020,7 +2444,7 @@ ApplicationWindow {
                             text: holdBtn.hold > 0.02
                                   ? win.tr("استمر بالضغط…", "Keep holding…")
                                   : win.tr("اضغط مطوّلاً للمسح والتثبيت", "Press and hold to erase & install")
-                            color: win.danger
+                            color: win.txt
                             font.family: win.uiFont; font.pixelSize: win.typePx(15); font.weight: Font.DemiBold
                         }
                         Timer {
@@ -2078,45 +2502,26 @@ ApplicationWindow {
                         FocusRing { }
                     }
                 }
-            }
 
-            // ════════ 6 · PROGRESS ════════
-            Item {
-                id: progressPage
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    width: Math.min(620, progressPage.width - 80)
-                    spacing: 0
+                // ════════ 6 · PROGRESS ════════
+                FitPage {
+                    id: progressPage
+                    columnWidth: win.fs(620)
+                    padding: 40
+                    column.spacing: 0
 
-                    // breathing mark keeps the slow copy feeling alive
-                    Item {
+                    // The boot screen's glass mark, its rim filling as the install advances.
+                    GlassMark {
                         Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: win.fs(120); Layout.preferredHeight: win.fs(120)
                         visible: win.instState !== "fail"
-                        Repeater {
-                            model: 2
-                            delegate: Rectangle {
-                                id: pring
-                                required property int index
-                                anchors.centerIn: parent
-                                width: 88 + pring.index * 26
-                                height: width; radius: width / 2
-                                color: "transparent"; border.width: 1
-                                border.color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.30 - pring.index * 0.1)
-                                SequentialAnimation on scale {
-                                    running: progressPage.visible && win.instState === "running" && win.motionEnabled
-                                    loops: Animation.Infinite
-                                    NumberAnimation { to: 1.07; duration: win.motionEnabled ? 2200 + pring.index * 400 : 0; easing.type: Easing.InOutSine }
-                                    NumberAnimation { to: 1.0;  duration: win.motionEnabled ? 2200 + pring.index * 400 : 0; easing.type: Easing.InOutSine }
-                                }
-                            }
-                        }
-                        Image {
-                            anchors.centerIn: parent
-                            source: "file:///usr/share/moos/moos-logo.png"
-                            sourceSize.width: 64; sourceSize.height: 64
-                            width: 64; height: 64
-                        }
+                        readonly property real side: win.shortScreen ? win.fs(104) : Math.min(win.fs(210), progressPage.height * 0.34)
+                        Layout.preferredWidth: side; Layout.preferredHeight: side
+                        motionAllowed: win.motionEnabled
+                        alive: win.ambientAlive && win.step === win.stepProgress && win.instState === "running"
+    sustain: win.instState === "running"
+                        progress: win.instPct / 100
+                        done: win.instState === "done"
+                        accent: win.accent; accent2: win.violet; disc: Qt.darker(win.canvas, 1.15)
                     }
                     // fail icon
                     Rectangle {
@@ -2152,17 +2557,50 @@ ApplicationWindow {
                     }
                     Item { Layout.preferredHeight: win.fs(24) }
 
-                    // overall bar (running) — turns danger on fail
-                    Rectangle {
+                    // Where the install is: five phases, the finished ones checked, the current one lit.
+                    RowLayout {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: win.fs(10)
-                        radius: height / 2
-                        color: Qt.rgba(win.outline.r, win.outline.g, win.outline.b, 0.5)
-                        Rectangle {
-                            width: parent.width * (win.instPct / 100)
-                            height: parent.height; radius: 5
-                            color: win.instState === "fail" ? win.danger : win.accent
-                            Behavior on width { NumberAnimation { duration: win.motionEnabled ? design.motionPage : 0; easing.type: Easing.OutCubic } }
+                        visible: win.instState !== "fail"
+                        spacing: win.fs(6)
+                        readonly property int current: ["partition", "format", "copy", "bootloader", "finalize"].indexOf(win.instPhase)
+                        id: phaseRow
+                        Repeater {
+                            model: ["partition", "format", "copy", "bootloader", "finalize"]
+                            delegate: ColumnLayout {
+                                id: phaseStep
+                                required property int index
+                                required property string modelData
+                                readonly property bool doneStep: phaseRow.current > phaseStep.index || win.instState === "done"
+                                readonly property bool now: win.instPhase === modelData && win.instState === "running"
+                                Layout.fillWidth: true
+                                spacing: win.fs(6)
+                                Rectangle {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.preferredWidth: win.fs(40); Layout.preferredHeight: win.fs(40)
+                                    radius: width / 2
+                                    color: phaseStep.now ? win.accent
+                                         : phaseStep.doneStep ? Qt.alpha(win.accent, 0.20) : Qt.alpha(win.txt, 0.06)
+                                    border.width: 1
+                                    border.color: phaseStep.now || phaseStep.doneStep ? win.accent : Qt.alpha(win.txt, 0.18)
+                                    Behavior on color { ColorAnimation { duration: win.motionEnabled ? design.motionPress : 0 } }
+                                    Glyph {
+                                        anchors.centerIn: parent
+                                        width: win.fs(19); height: win.fs(19)
+                                        name: phaseStep.doneStep ? "check"
+                                      : ({ partition: "disk", format: "settings", copy: "download", bootloader: "system", finalize: "star" })[phaseStep.modelData]
+                                        tint: phaseStep.now ? win.accentText : phaseStep.doneStep ? win.accent : win.txt2
+                                    }
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: win.phaseLabel(phaseStep.modelData)
+                                    elide: Text.ElideRight
+                                    color: phaseStep.now ? win.txt : win.txt2
+                                    font.family: win.uiFont; font.pixelSize: win.typePx(12)
+                                    font.weight: phaseStep.now ? Font.DemiBold : Font.Normal
+                                }
+                            }
                         }
                     }
                     Item { Layout.preferredHeight: win.fs(12) }
@@ -2172,30 +2610,70 @@ ApplicationWindow {
                         // Western "45%" on both paths: instPct is a Number (always
                         // Western digits), so the old Arabic "٪" produced mixed script
                         // ("45٪"). One sign that matches the digits, no bidi surprises.
-                        text: win.phaseLabel(win.instPhase) + " — " + win.instPct + "%"
+                        text: win.instPct + "%  ·  " + win.phaseLabel(win.instPhase)
                         color: win.txt
-                        font.family: win.uiFont; font.pixelSize: win.typePx(15); font.weight: Font.DemiBold
+                        font.family: win.uiFont; font.pixelSize: win.typePx(20); font.weight: Font.Bold
                     }
 
                     // reassurance (running)
                     Item { Layout.preferredHeight: win.fs(18); visible: win.instState !== "fail" }
-                    Rectangle {
+                    // While the disk is written: what is waiting on the other side, one tip at a time.
+                    MoUI.GlassSurface {
+                        id: tipCard
                         Layout.fillWidth: true
                         visible: win.instState !== "fail"
-                        Layout.preferredHeight: win.fs(56)
-                        radius: design.radiusControl
-                        color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.6)
-                        border.width: 1; border.color: win.outline
-                        Text {
-                            anchors.fill: parent
-                            anchors.margins: 14
-                            verticalAlignment: Text.AlignVCenter
-                            wrapMode: Text.WordWrap
-                            text: win.tr("نكتب كل شيء بعناية. ستُعلمك هذه الشاشة فور الانتهاء.",
-                                         "We're writing everything carefully. This screen will tell you the moment it's done.")
-                            color: win.txt2
-                            font.family: win.uiFont; font.pixelSize: win.typePx(13)
+                        Layout.preferredHeight: tipBody.implicitHeight + win.fs(28)
+                        depth: MoUI.Tokens.glassLevelPopover
+                        floating: true
+                        sheen: 0.05
+                        surfaceColor: win.surface
+                        radius: MoUI.Tokens.radiusCard
+                        property int tip: 0
+                        readonly property var tips: [
+                            { icon: "boxes", ar: "متجر Mo: تطبيقات لينكس وأندرويد وويندوز في مكان واحد.",
+                              en: "Mo Store: Linux, Android and Windows apps in one place." },
+                            { icon: "ai", ar: "ميرا مساعدتك الذكية — اختيارية، وتوقفها متى شئت.",
+                              en: "Mira is your assistant — optional, and off whenever you like." },
+                            { icon: "safe-update", ar: "تحديثات موقّعة وذرّية: إن تعثّر تحديث تعود إلى السابق بنقرة.",
+                              en: "Signed, atomic updates: if one goes wrong, roll back in one click." },
+                            { icon: "ui", ar: "الزجاج السائل: اختر لونك وخطك ومظهرك من الإعدادات.",
+                              en: "Liquid Glass: pick your colours, font and look in Settings." }
+                        ]
+                        Timer {
+                            interval: 6500; repeat: true
+                            running: win.step === win.stepProgress && win.instState === "running" && win.visible
+                            onTriggered: tipCard.tip = (tipCard.tip + 1) % tipCard.tips.length
                         }
+                        RowLayout {
+                            id: tipBody
+                            anchors.left: parent.left; anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: win.fs(16)
+                            spacing: win.fs(12)
+                            Glyph {
+                                Layout.preferredWidth: win.fs(22); Layout.preferredHeight: win.fs(22)
+                                name: tipCard.tips[tipCard.tip].icon
+                                tint: win.accent
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: win.tr(tipCard.tips[tipCard.tip].ar, tipCard.tips[tipCard.tip].en)
+                                wrapMode: Text.WordWrap
+                                color: win.txt
+                                font.family: win.uiFont; font.pixelSize: win.typePx(14)
+                            }
+                        }
+                    }
+                    Item { Layout.preferredHeight: win.fs(10); visible: win.instState !== "fail" }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: win.instState !== "fail"
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        text: win.tr("اترك وسيط التثبيت متصلاً إلى أن تظهر رسالة اكتمال التثبيت.",
+                                     "Keep the installation media connected until setup confirms completion.")
+                        color: win.txt2
+                        font.family: win.uiFont; font.pixelSize: win.typePx(13)
                     }
 
                     // failure block
@@ -2240,7 +2718,9 @@ ApplicationWindow {
                                 // The MoOS corner: a command's top-trailing corner is square.
                                 topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
                                 topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
-                                color: retryHover.hovered ? Qt.lighter(win.accent, 1.08) : win.accent
+                                color: win.accent
+                                border.width: retryHover.hovered ? design.focusWidth : 0
+                                border.color: Qt.alpha(win.accentText, 0.4)
                                 HoverHandler { id: retryHover }
                                 TapHandler { onTapped: win.startInstall() }
                                 activeFocusOnTab: true
@@ -2292,33 +2772,31 @@ ApplicationWindow {
                         }
                     }
                 }
-            }
 
-            // ════════ 7 · SUCCESS ════════
-            Item {
-                id: successPage
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    width: Math.min(620, successPage.width - 80)
-                    spacing: 0
+                // ════════ 7 · SUCCESS ════════
+                FitPage {
+                    id: successPage
+                    columnWidth: win.fs(620)
+                    padding: 40
+                    column.spacing: 0
 
-                    Rectangle {
+                    // The same glass, its rim complete: MoOS is on the disk.
+                    GlassMark {
                         Layout.alignment: Qt.AlignHCenter
-                        Layout.preferredWidth: win.fs(96); Layout.preferredHeight: win.fs(96)
-                        radius: height / 2
-                        color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.16)
-                        border.width: 2; border.color: win.accent
-                        scale: successPage.visible ? 1 : 0.6
-                        Behavior on scale { NumberAnimation { duration: win.motionEnabled ? design.motionPage : 0; easing.type: Easing.OutBack } }
-                        Glyph { anchors.centerIn: parent; name: "check"; tint: win.accent; width: 44; height: 44 }
+                        readonly property real side: win.shortScreen ? win.fs(92) : Math.min(win.fs(190), successPage.height * 0.32)
+                        Layout.preferredWidth: side; Layout.preferredHeight: side
+                        motionAllowed: win.motionEnabled
+                        alive: win.ambientAlive && win.step === win.stepSuccess
+                        done: true
+                        accent: win.accent; accent2: win.violet; disc: Qt.darker(win.canvas, 1.15)
                     }
 
                     Item { Layout.preferredHeight: win.fs(24) }
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: win.tr("تم تثبيت MoOS", "MoOS is installed")
+                        text: win.tr("MoOS جاهز", "MoOS is ready")
                         color: win.txt
-                        font.family: win.uiFont; font.pixelSize: win.typePx(34); font.weight: Font.Bold
+                        font.family: win.uiFont; font.pixelSize: win.typePx(win.shortScreen ? 32 : 48); font.weight: Font.Bold
                     }
                     Item { Layout.preferredHeight: win.fs(10) }
                     Text {
@@ -2326,8 +2804,8 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
-                        text: win.tr("انزع USB ثم أعد التشغيل. عند الإقلاع سيرحّب بك MoOS ويساعدك في اختيار مظهرك ووجهتك وتطبيقاتك.",
-                                     "Remove the USB and restart. On first boot, MoOS will welcome you and help you pick your look, direction, and apps.")
+                        text: win.tr("انزع وسيط التثبيت وأعد التشغيل. بعد تسجيل الدخول يمكنك اختيار الثيم والتطبيقات وفتح ميرا من شاشة الترحيب، أو إعدادها لاحقاً.",
+                                     "Remove the installer and restart. After sign-in, choose a theme and apps in Welcome. Open Mira there or set it up later.")
                         color: win.txt2
                         font.family: win.uiFont; font.pixelSize: win.typePx(15); lineHeight: 1.35
                     }
@@ -2337,13 +2815,16 @@ ApplicationWindow {
                         Layout.alignment: Qt.AlignHCenter
                         spacing: 14
                         Rectangle {
+                            objectName: "installerSuccessReboot"
                             Layout.preferredHeight: win.fs(50)
                             implicitWidth: rebootRow.implicitWidth + 52
                             radius: height / 2
                             // The MoOS corner: a command's top-trailing corner is square.
                             topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, design.radiusSquare) : radius
                             topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, design.radiusSquare)
-                            color: rebootHover.hovered ? Qt.lighter(win.accent, 1.08) : win.accent
+                            color: win.accent
+                            border.width: rebootHover.hovered ? design.focusWidth : 0
+                            border.color: Qt.alpha(win.accentText, 0.4)
                             HoverHandler { id: rebootHover }
                             TapHandler { onTapped: Qt.openUrlExternally("moos://installer/reboot") }
                             activeFocusOnTab: true
@@ -2478,85 +2959,96 @@ ApplicationWindow {
                     }
                 }
             }
-        }
 
-        // ─────────────────────────────── FOOTER NAV ───────────────────────────
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: win.navPages ? 84 : 12
-            Behavior on Layout.preferredHeight { NumberAnimation { duration: win.motionEnabled ? design.motionPress : 0 } }
+            // ─────────────────────────────── FOOTER NAV ───────────────────────────
+            Item {
+                Layout.fillWidth: true
+                Layout.preferredHeight: win.navPages ? 84 : 12
+                Behavior on Layout.preferredHeight { NumberAnimation { duration: win.motionEnabled ? design.motionPress : 0 } }
 
-            RowLayout {
-                visible: win.navPages
-                anchors.fill: parent
-                anchors.leftMargin: 34; anchors.rightMargin: 34
-                anchors.bottomMargin: 22
-                spacing: design.space3
+                Rectangle {
+                    visible: win.navPages
+                    anchors.top: parent.top
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.leftMargin: win.fs(28); anchors.rightMargin: win.fs(28)
+                    height: 1
+                    color: win.outline
+                }
+                RowLayout {
+                    visible: win.navPages
+                    anchors.fill: parent
+                    anchors.leftMargin: 34; anchors.rightMargin: 34
+                    anchors.bottomMargin: 22
+                    spacing: design.space3
 
-                Rectangle {   // back
-                    Layout.preferredHeight: win.fs(46)
-                    implicitWidth: backRow.implicitWidth + 44
-                    radius: height / 2
-                    color: backHover.hovered ? Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.95)
-                                             : Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.5)
-                    border.width: 1; border.color: win.outline
-                    HoverHandler { id: backHover }
-                    TapHandler { onTapped: win.goBack() }
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: win.tr("السابق", "Back")
-                    Keys.onReturnPressed: win.goBack()
-                    Keys.onSpacePressed: win.goBack()
-                    FocusRing { }
-                    RowLayout {
-                        id: backRow
-                        anchors.centerIn: parent
-                        Text {
-                            text: win.tr("السابق", "Back")
-                            color: win.txt; font.family: win.uiFont; font.pixelSize: win.typePx(15)
+                    Rectangle {   // back
+                        Layout.preferredHeight: win.fs(46)
+                        implicitWidth: backRow.implicitWidth + 44
+                        radius: height / 2
+                        color: backHover.hovered ? Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.95)
+                                                 : Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.5)
+                        border.width: 1; border.color: win.outline
+                        HoverHandler { id: backHover }
+                        TapHandler { onTapped: win.goBack() }
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.Button
+                        Accessible.name: win.tr("السابق", "Back")
+                        Keys.onReturnPressed: win.goBack()
+                        Keys.onSpacePressed: win.goBack()
+                        FocusRing { }
+                        RowLayout {
+                            id: backRow
+                            anchors.centerIn: parent
+                            Text {
+                                text: win.tr("السابق", "Back")
+                                color: win.txt; font.family: win.uiFont; font.pixelSize: win.typePx(15)
+                            }
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    Rectangle {   // next
+                        id: installerNavNext
+                        objectName: "installerNavNext"
+                        readonly property bool ready: (win.step === win.stepDisk && !win.probing && win.targetNode !== "")
+                                                      || win.step === win.stepMethod
+                                                      || (win.step === win.stepAccount && win.acctValid)
+                                                      || (win.step === win.stepZone && win.zoneChoiceReady)
+                        Layout.preferredHeight: win.fs(46)
+                        implicitWidth: nextRow.implicitWidth + 52
+                        radius: height / 2
+                        opacity: ready ? 1 : 0.45
+                        color: win.accent
+                        border.width: nextHover.hovered ? design.focusWidth : 0
+                        border.color: Qt.alpha(win.accentText, 0.4)
+                        enabled: installerNavNext.ready
+                        HoverHandler { id: nextHover; enabled: parent.ready }
+                        TapHandler {
+                            enabled: parent.ready
+                            onTapped: win.goNext()
+                        }
+                        activeFocusOnTab: installerNavNext.ready
+                        Accessible.role: Accessible.Button
+                        Accessible.name: win.tr("التالي", "Next")
+                        Accessible.defaultButton: true
+                        Accessible.onPressAction: if (installerNavNext.ready) win.goNext()
+                        Keys.onReturnPressed: if (installerNavNext.ready) win.goNext()
+                        Keys.onSpacePressed: if (installerNavNext.ready) win.goNext()
+                        FocusRing { }
+                        RowLayout {
+                            id: nextRow
+                            anchors.centerIn: parent
+                            spacing: design.space2
+                            Text {
+                                text: win.tr("التالي", "Next")
+                                color: win.accentText
+                                font.family: win.uiFont; font.pixelSize: win.typePx(15); font.weight: Font.DemiBold
+                            }
                         }
                     }
                 }
-
-                Item { Layout.fillWidth: true }
-
-                Rectangle {   // next
-                    id: installerNavNext
-                    objectName: "installerNavNext"
-                    readonly property bool ready: (win.step === win.stepDisk && win.targetNode !== "")
-                                                  || win.step === win.stepMethod
-                                                  || (win.step === win.stepAccount && win.acctValid)
-                                                  || (win.step === win.stepZone && win.zoneChoiceReady)
-                    Layout.preferredHeight: win.fs(46)
-                    implicitWidth: nextRow.implicitWidth + 52
-                    radius: height / 2
-                    opacity: ready ? 1 : 0.45
-                    color: nextHover.hovered ? Qt.lighter(win.accent, 1.08) : win.accent
-                    enabled: installerNavNext.ready
-                    HoverHandler { id: nextHover; enabled: parent.ready }
-                    TapHandler {
-                        enabled: parent.ready
-                        onTapped: win.goNext()
-                    }
-                    activeFocusOnTab: installerNavNext.ready
-                    Accessible.role: Accessible.Button
-                    Accessible.name: win.tr("التالي", "Next")
-                    Accessible.defaultButton: true
-                    Accessible.onPressAction: if (installerNavNext.ready) win.goNext()
-                    Keys.onReturnPressed: if (installerNavNext.ready) win.goNext()
-                    Keys.onSpacePressed: if (installerNavNext.ready) win.goNext()
-                    FocusRing { }
-                    RowLayout {
-                        id: nextRow
-                        anchors.centerIn: parent
-                        spacing: design.space2
-                        Text {
-                            text: win.tr("التالي", "Next")
-                            color: win.accentText
-                            font.family: win.uiFont; font.pixelSize: win.typePx(15); font.weight: Font.DemiBold
-                        }
-                    }
-                }
+            }
             }
         }
     }

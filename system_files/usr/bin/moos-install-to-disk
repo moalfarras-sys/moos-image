@@ -146,14 +146,21 @@ def g(k):
     return str(v).replace("\x00", " ")
 # Terminate EVERY field with NUL (trailing one included) so an empty LAST field
 # (e.g. no timezone) still counts — `mapfile -d ''` drops a trailing delimiter, so
-# "a\0b\0" is 2 elements, but "a\0b\0\0" is 3 with an empty tail. Always 8 here.
+# "a\0b\0" is 2 elements, but "a\0b\0\0" is 3 with an empty tail. The first eight fields retain their original ordering.
 for k in ("node","username","fullname","password","keymap","xkblayout","locale","timezone"):
     sys.stdout.write(g(k)); sys.stdout.write("\x00")
+# Older live-image clients only supplied the original eight fields.
+for value in (d.get("storageMode", "erase"), d.get("diskSequence", "")):
+    sys.stdout.write((value if isinstance(value, str) and "\x00" not in value else "invalid") + "\x00")
 PY
 ) || { wipe_recipe; fail "no-recipe"; }
-[ "${#_RF[@]}" -ge 8 ] || { wipe_recipe; fail "no-recipe"; }
+[ "${#_RF[@]}" -eq 10 ] || { wipe_recipe; fail "no-recipe"; }
 NODE="${_RF[0]}"; R_USER="${_RF[1]}"; R_FULL="${_RF[2]}"; R_PASS="${_RF[3]}"
 R_KEYMAP="${_RF[4]}"; R_XKB="${_RF[5]}"; R_LOCALE="${_RF[6]}"; R_TZ="${_RF[7]}"
+
+STORAGE_MODE="${_RF[8]}"
+DISK_SEQUENCE="${_RF[9]}"
+case "$STORAGE_MODE" in erase|separate) ;; *) fail "no-recipe" ;; esac
 
 # Hash the password now (stdin, never argv) so the plaintext can be discarded with
 # the recipe immediately after — nothing plaintext survives the long install.
@@ -206,6 +213,15 @@ fi
 if [ -z "$LIVE" ]; then
     _rm="$(lsblk -ndo RM "$NODE" 2>/dev/null | tr -d ' ')"
     [ "$_rm" = "1" ] && fail "live-node"
+fi
+
+# Require the kernel's current writable whole-disk identity even when a
+# live-session inventory is stale. Never accept a partition as the erase target.
+[ "$(lsblk -dnro TYPE "$NODE")" = disk ] || fail "no-node"
+[ "$(lsblk -dnro RO "$NODE")" = 0 ] || fail "no-node"
+if [ -n "$DISK_SEQUENCE" ]; then
+    [[ "$DISK_SEQUENCE" =~ ^[0-9]+$ ]] || fail "no-node"
+    [ "$(cat "/sys/class/block/${NODE##*/}/diskseq")" = "$DISK_SEQUENCE" ] || fail "no-node"
 fi
 
 # Early liveness: the QML poller times out on ~30s of silence, but the online
@@ -339,14 +355,64 @@ verify_prepared_target() {
         && check_prepared_mount "$TARGET_ROOT/boot/efi" "$ESP_PART" vfat /
 }
 
+# Read the kernel identity and both partition and signature evidence again
+# immediately before preparing a dedicated disk. Unknown evidence is a refusal.
+unused_target() {
+    local sequence layout signatures
+    [[ "$DISK_SEQUENCE" =~ ^[0-9]+$ ]] || return 1
+    sequence="$(cat "/sys/class/block/${NODE##*/}/diskseq")" || return 1
+    [ "$sequence" = "$DISK_SEQUENCE" ] || return 1
+    layout="$(lsblk -nr -o TYPE,PTTYPE,FSTYPE "$NODE")" || return 1
+    [[ "$layout" =~ ^disk[[:blank:]]*$ ]] || return 1
+    signatures="$(wipefs --noheadings --output TYPE "$NODE")" || return 1
+    [ -z "$signatures" ]
+}
+
+# The same physical disk the person chose: its kernel sequence number is unchanged.
+same_disk() {
+    [[ "$DISK_SEQUENCE" =~ ^[0-9]+$ ]] || return 1
+    [ "$(cat "/sys/class/block/${NODE##*/}/diskseq" 2>/dev/null)" = "$DISK_SEQUENCE" ]
+}
+
+# Before each attempt. A separate drive must be blank the FIRST time; once this run has
+# partitioned it, a retry after the umount race (below) finds this run's own partitions,
+# so it checks the disk identity and frees it like erase mode instead of refusing it as
+# "target-in-use" (which turned a recoverable race into a hard failure after the wipe).
+SEPARATE_CLAIMED=0
+target_ready_for_attempt() {
+    if [ "$STORAGE_MODE" != separate ]; then
+        free_target || echo "free_target: $NODE still busy before attempt $1" >>"$LOG"
+        return 0
+    fi
+    if [ "$SEPARATE_CLAIMED" = 0 ]; then
+        unused_target || fail "target-in-use"
+        return 0
+    fi
+    same_disk || fail "no-node"
+    free_target || echo "free_target: $NODE still busy before attempt $1" >>"$LOG"
+}
+
+TARGET_PREVIOUS_PARTUUIDS=""
 prepare_target() {
-    local i root_id
+    local attempt="$1" i root_id
     cleanup_target
 
     # Match bootc's proven generic layout: BIOS boot + ESP + a Linux x86-64
     # root partition. sfdisk takes the already validated whole-disk NODE only.
+    if [ "$STORAGE_MODE" = separate ] && [ "$SEPARATE_CLAIMED" = 0 ]; then
+        unused_target || fail "target-in-use"
+        SEPARATE_CLAIMED=1
+    fi
+    if [ -n "$DISK_SEQUENCE" ]; then
+        same_disk || fail "no-node"
+    fi
+    if [ "$attempt" -eq 1 ]; then
+        # Remember only partitions actually on the disk we are about to replace.
+        TARGET_PREVIOUS_PARTUUIDS="$(lsblk -nr -o PARTUUID "$NODE" 2>>"$LOG" | tr 'A-F' 'a-f')" \
+            || TARGET_PREVIOUS_PARTUUIDS=""
+    fi
     wipefs -a "$NODE" >>"$LOG" 2>&1 || return 1
-    sfdisk --wipe always --wipe-partitions always "$NODE" >>"$LOG" 2>&1 <<'EOF'
+    sfdisk --wipe always --wipe-partitions always "$NODE" >>"$LOG" 2>&1 <<'EOF' || return 1
 label: gpt
 start=1MiB, size=1MiB, type=21686148-6449-6E6F-744E-656564454649, name="BIOS boot"
 size=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="EFI System"
@@ -463,9 +529,9 @@ attempt_install() {
 # ONLY when the attempt failed on that mount/busy race — never loop on a real error.
 rc=1
 for _try in 1 2 3; do
-    free_target || echo "free_target: $NODE still busy before attempt $_try" >>"$LOG"
+    target_ready_for_attempt "$_try"
     phase partition; raise 22
-    if ! prepare_target; then
+    if ! prepare_target "$_try"; then
         rc=1
         echo "target preparation failed on attempt $_try" >>"$LOG"
         cleanup_target
@@ -734,6 +800,33 @@ finalize_target_filesystem() {
 # — this was the actual "it won't install on the real PC" symptom. Create the entry
 # ourselves, pointed at the target ESP's shim (Secure-Boot friendly), first in
 # BootOrder. Best-effort: never fail the install over it, but log loudly.
+# Retire entries only for GPT partitions we observed and replaced on this
+# target. A drive disconnected during installation might still boot elsewhere.
+remove_dead_moos_entries() {
+    local ids live entry guid previous
+    [ -n "${TARGET_PREVIOUS_PARTUUIDS//[[:space:]]/}" ] || return 0
+    previous=$'\n'"$TARGET_PREVIOUS_PARTUUIDS"$'\n'
+    # No partition list, no verdict: an unreadable inventory would call every entry dead.
+    ids="$(lsblk -nro PARTUUID 2>/dev/null)" || return 0
+    [ -n "${ids//[[:space:]]/}" ] || return 0
+    live=$'\n'"$(printf '%s\n' "$ids" | tr 'A-F' 'a-f')"$'\n'
+    efibootmgr -v 2>/dev/null \
+        | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\}[[:space:]]\{1,\}MoOS[[:space:]]\{1,\}HD([0-9]\{1,\},GPT,\([0-9A-Fa-f-]\{36\}\),.*/\1 \2/p' \
+        | while read -r entry guid; do
+            guid="$(printf '%s' "$guid" | tr 'A-F' 'a-f')"
+            case "$previous" in
+                *$'\n'"$guid"$'\n'*) ;;
+                *) continue ;;
+            esac
+            case "$live" in
+                *$'\n'"$guid"$'\n'*) echo "uefi: kept live MoOS entry $entry ($guid)" >>"$LOG" ;;
+                *) efibootmgr -b "$entry" -B >>"$LOG" 2>&1 \
+                       && echo "uefi: removed dead MoOS entry $entry ($guid)" >>"$LOG" ;;
+            esac
+        done
+    return 0
+}
+
 register_uefi_boot() {
     [ -d /sys/firmware/efi ] || { echo "uefi: legacy/BIOS boot — no NVRAM entry needed" >>"$LOG"; return 0; }
     command -v efibootmgr >/dev/null 2>&1 || { echo "uefi: efibootmgr missing" >>"$LOG"; return 1; }
@@ -756,12 +849,8 @@ register_uefi_boot() {
         umount "$mnt" 2>>"$LOG" || true
     fi
 
-    # Remove any stale MoOS entries a prior run left, then create fresh — efibootmgr
-    # -c also prepends the new entry to BootOrder (so MoOS boots first; the existing
-    # Windows/other entries are left untouched and still selectable in firmware).
-    efibootmgr 2>/dev/null | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\}[[:space:]]*MoOS$/\1/p' \
-        | while read -r n; do efibootmgr -b "$n" -B >>"$LOG" 2>&1 || true; done
     if efibootmgr -c -d "$disk" -p "$pnum" -L "MoOS" -l "$loader" >>"$LOG" 2>&1; then
+        remove_dead_moos_entries
         echo "uefi: registered MoOS -> $disk part $pnum $loader (first in BootOrder)" >>"$LOG"
         return 0
     fi
