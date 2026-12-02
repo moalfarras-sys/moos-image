@@ -105,6 +105,17 @@ delivery results in `test-results/readiness-20261005/` (local, ignored).
 
 ## Current public release
 
+The x86 desktop ISO is **44.20261201.1216** from source
+`82c90c8953155ded63d8ec27bd77ceb523c4a522`. ISO run
+[46786453704](https://github.com/moalfarras-sys/moos-image/actions/runs/46786453704)
+and promotion [46809265398](https://github.com/moalfarras-sys/moos-image/actions/runs/46809265398)
+passed. The December 2 public check verified the detached signature, full
+anonymous transfer of 6,230,310,912 bytes, SHA-256, sidecars and resumed ranges.
+[Download the ISO](https://moos-downloads.moalfarras-moos.workers.dev/releases/44.20261201.1216/x86_64/moos-offline.iso).
+[Read the delivery receipt](https://moos-site.moalfarras-moos.workers.dev/downloads/moos/delivery-proof.json).
+
+## Earlier public releases
+
 Exact .1046 ISO run 38499638470 and promotion 38503482331 passed on
 source `1b947c21e6b3846f8eeaa73e2b75a6221dd172ac`. Full anonymous download,
 detached signature, 5,830,410,240 bytes, SHA-256
