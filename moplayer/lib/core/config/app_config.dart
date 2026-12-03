@@ -21,7 +21,7 @@ class AppConfig {
 
   static const String webBaseUrl = String.fromEnvironment(
     'MOPLAYER_WEB_URL',
-    defaultValue: 'https://moalfarras.space',
+    defaultValue: 'https://moalfarras.de',
   );
 
   static const String supabaseUrl = String.fromEnvironment('SUPABASE_URL');

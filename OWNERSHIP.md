@@ -2,7 +2,7 @@
 
 MoOS is maintained and released by Mohammad Alfarras (`moalfarras-sys`).
 The official project is [moos-image](https://github.com/moalfarras-sys/moos-image)
-and its public site is [moalfarras.space](https://moalfarras.space/ar/moos).
+and its public site is [moalfarras.de](https://moalfarras.de/ar/moos).
 The 2026-10-08 collaborator readback lists only that account with write/admin
 permission. CODEOWNERS identifies maintenance responsibility; it cannot prevent
 copying source.

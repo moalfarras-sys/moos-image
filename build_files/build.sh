@@ -139,7 +139,7 @@ sed -i -E 's|^VERSION="(.*[^ ]) *"|VERSION="\1"|' /usr/lib/os-release
 
 osrel_set LOGO              'moos-logo'
 # MoOS's own home is Moalfarras's site (the system is "designed by Moalfarras").
-osrel_set HOME_URL          '"https://www.moalfarras.space"'
+osrel_set HOME_URL          '"https://moalfarras.de/ar/moos"'
 osrel_set DOCUMENTATION_URL '"https://github.com/moalfarras-sys/moos-image"'
 osrel_set SUPPORT_URL       '"https://github.com/moalfarras-sys/moos-image/issues"'
 osrel_set BUG_REPORT_URL    '"https://github.com/moalfarras-sys/moos-image/issues"'

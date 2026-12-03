@@ -237,9 +237,9 @@ class S {
     'Warte auf Aktivierung…',
   );
   String get activationScanHint => _(
-    'افتح moalfarras.space/activate وأدخل الرمز، أو امسح رمز QR.',
-    'Open moalfarras.space/activate and enter the code, or scan the QR.',
-    'Öffnen Sie moalfarras.space/activate, geben Sie den Code ein oder scannen Sie den QR-Code.',
+    'افتح moalfarras.de/activate وأدخل الرمز، أو امسح رمز QR.',
+    'Open moalfarras.de/activate and enter the code, or scan the QR.',
+    'Öffnen Sie moalfarras.de/activate, geben Sie den Code ein oder scannen Sie den QR-Code.',
   );
   String get activationNoSource => _(
     'تم التفعيل، لكن لا يوجد مصدر مرتبط بهذا الجهاز بعد.',

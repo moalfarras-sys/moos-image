@@ -247,6 +247,7 @@ ApplicationWindow {
     // the very first screen of an Arabic install open in English.
     property string lang: MoUI.Locale.language
     readonly property bool rtl: win.lang === "ar"
+    readonly property string publicSiteUrl: win.rtl ? "https://moalfarras.de/ar/moos" : "https://moalfarras.de/en/moos"
     function tr(ar, en) { return win.rtl ? ar : en }
 
     // True once a person picks a language: the welcome then stops alternating its greeting.
@@ -2931,12 +2932,12 @@ ApplicationWindow {
                                 color: siteHover.hovered ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.16)
                                                          : Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.08)
                                 HoverHandler { id: siteHover }
-                                TapHandler { onTapped: Qt.openUrlExternally("https://www.moalfarras.space") }
+                                TapHandler { onTapped: Qt.openUrlExternally(win.publicSiteUrl) }
                                 activeFocusOnTab: true
                                 Accessible.role: Accessible.Button
-                                Accessible.name: "www.moalfarras.space"
-                                Keys.onReturnPressed: Qt.openUrlExternally("https://www.moalfarras.space")
-                                Keys.onSpacePressed: Qt.openUrlExternally("https://www.moalfarras.space")
+                                Accessible.name: "moalfarras.de"
+                                Keys.onReturnPressed: Qt.openUrlExternally(win.publicSiteUrl)
+                                Keys.onSpacePressed: Qt.openUrlExternally(win.publicSiteUrl)
                                 FocusRing { }
                                 RowLayout {
                                     id: siteRow
@@ -2944,7 +2945,7 @@ ApplicationWindow {
                                     spacing: 6
                                     Glyph { name: "arrow"; tint: win.accent; width: 14; height: 14 }
                                     Text {
-                                        text: "www.moalfarras.space"
+                                        text: "moalfarras.de"
                                         color: win.accent
                                         font.family: win.uiFont; font.pixelSize: win.typePx(14); font.weight: Font.DemiBold
                                     }

@@ -12,7 +12,7 @@
     <p xml:lang="ar">أرسل بلاغًا، وأرفق صورة تختارها، وتابع المحادثة الخاصة مع فريق MoOS. انشر فكرتك الأولى كاقتراح عام باختيار صريح فقط.</p>
   </description>
   <launchable type="desktop-id">org.moos.community.desktop</launchable>
-  <url type="homepage">https://moalfarras.space</url>
+  <url type="homepage">https://moalfarras.de/ar/moos</url>
   <developer id="moalfarras"><name>MoOS</name></developer>
   <provides><binary>moos-community</binary></provides>
   <content_rating type="oars-1.1"/>

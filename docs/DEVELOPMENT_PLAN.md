@@ -523,6 +523,10 @@ M0 evidence as measured performance or require another local VM image.
 
 ## P0 — Release qualification
 
+The next signed installer should carry the `moalfarras.de` website link and QR.
+Check first-install completion by opening the link in Arabic and English and by
+decoding the shipped QR in the candidate image.
+
 | ID | Outcome | Current boundary | Required acceptance |
 | --- | --- | --- | --- |
 | P0.1 | Integrate the reviewed first-install repairs and create one candidate revision | PR313 preserves the reviewed window, sensor, Store/App Drop and Night Light work. All 70 local and 216 GitHub branch tips were ancestors of 6315e997 on V3. PR313 merged at 3f114cb0. The subsequent PR328 release qualified the combined inputs at a6577cd8. | Exact candidate source, all integrated fixes and no local override counted as release. |
