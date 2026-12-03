@@ -103,7 +103,14 @@ the [cosign SHA-256 and legacy blob verifier](https://github.com/sigstore/cosign
 the workflow's `retention-days` in `.github/workflows/build-iso.yml`, and measured
 delivery results in `test-results/readiness-20261005/` (local, ignored).
 
-## Current public release
+## Public MoOS pages
+
+Visit [MoOS in Arabic](https://moalfarras.de/ar/moos) or [MoOS in English](https://moalfarras.de/en/moos).
+The [release manifest](https://moalfarras.de/downloads/moos/latest-moos.json) and
+[delivery proof](https://moalfarras.de/downloads/moos/delivery-proof.json) identify the currently published ISO.
+Use the [signed ISO download](https://moalfarras.de/api/os/download?type=iso) for the promoted desktop release.
+
+## Historical 1046 delivery
 
 Exact .1046 ISO run 38499638470 and promotion 38503482331 passed on
 source `1b947c21e6b3846f8eeaa73e2b75a6221dd172ac`. Full anonymous download,
@@ -113,8 +120,7 @@ resumed ranges and exact sidecars pass at Oct14 17:58:53 UTC in
 [the delivery receipt](releases/2026-10-14-public-download-proof.json).
 [Download the exact ISO](https://moos-downloads.moalfarras-moos.workers.dev/releases/44.20261014.1046/x86_64/moos-offline.iso).
 
-The [Arabic/English public site](https://moos-site.moalfarras-moos.workers.dev/ar/)
-has exact paired metadata, eight local/eight public native Chromium views and
+The public site at the time had exact paired metadata, eight local/eight public native Chromium views and
 three matching actual Worker redirects. [Site receipt](releases/2026-10-14-public-site-1046-proof.json)
 records frontend `1bbe00dc-c579-4015-ae82-af7a58c9fc93` and download Worker
 `b322760e-4302-44d1-940d-3eb2f49913d1`. The site's enclosing exec ended 143

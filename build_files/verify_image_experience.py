@@ -1501,8 +1501,10 @@ if inst_qml.is_file():
             "the installer must warn about a short password without overriding the owner's choice")
     require("acctAutologin" not in _iq and "autologin:" not in _iq.lower(),
             "the installer must not expose an automatic-sign-in choice")
-    require("moalfarras.space" in _iq,
-            "the installer's finish screen does not carry the moalfarras.space signature")
+    require(all(f"https://moalfarras.de/{locale}/moos" in _iq for locale in ("ar", "en"))
+            and 'Accessible.name: "moalfarras.de"' in _iq
+            and 'Qt.openUrlExternally(win.publicSiteUrl)' in _iq,
+            "the installer's finish screen must open the localized moalfarras.de MoOS page")
 # The welcome's living glass mark and canvas must ship with the page that uses them.
 require(all(Path("/usr/share/moos", asset).is_file() for asset in (
     "moos-logo.svg", "apps/installer/InstallerMark.qml", "apps/installer/GlassMark.qml",
