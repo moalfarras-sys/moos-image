@@ -27,7 +27,7 @@ def prepare(tree, payload, review):
         # These are explicitly retained logout-only reviews, not a claim that a
         # new UI was qualified against an older native containment.
         return {'enabled': False, 'base': review['base']}
-    assert review['base'] == '6.8.3-1.fc44', 'unreviewed native tray version'
+    assert review['base'] in ('6.8.3-1.fc44', '6.8.4-1.fc44'), 'unreviewed native tray version'
     assert set(admission) == {'upstream_sha256', 'cmake_sha256', 'notifications_upstream_sha256'}
     assert set(admission['upstream_sha256']) == REPLACED
     assert set(admission['notifications_upstream_sha256']) == NOTIFICATION_QML

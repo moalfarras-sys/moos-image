@@ -226,7 +226,7 @@ class NativePackagePreflight(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory(prefix='moos-greeter-rpms-')
         self.addCleanup(self.directory.cleanup)
         self.folder = Path(self.directory.name)
-        self.source = module.review('6.8.3-1.fc44')
+        self.source = module.review('6.8.4-1.fc44')
         self.manifest = copy.deepcopy(self.source)
         self.manifest['packages'] = []
         for name in sorted(module.PACKAGES):
@@ -239,10 +239,10 @@ class NativePackagePreflight(unittest.TestCase):
             return 'x86_64'
         if arguments[:3] == ['rpm', '-q', '--qf']:
             self.assertIn(arguments[-1], module.PACKAGES)
-            return '6.8.3-1.fc44 plasma-login-manager-6.8.3-1.fc44.src.rpm'
+            return '6.8.4-1.fc44 plasma-login-manager-6.8.4-1.fc44.src.rpm'
         if arguments[:3] == ['rpm', '-qp', '--qf']:
             name = Path(arguments[-1]).stem
-            return name + ' 6.8.3-1.2.moos1.fc44 x86_64'
+            return name + ' 6.8.4-1.2.moos1.fc44 x86_64'
         self.fail('unexpected package inspection: ' + repr(arguments))
 
     def write(self):
@@ -267,7 +267,7 @@ class NativePackagePreflight(unittest.TestCase):
 
     def test_manifest_source_drift_is_refused_before_dnf(self):
         original = copy.deepcopy(self.manifest)
-        for key, value in [('base', '6.8.4-1.fc44'), ('fixed', 'unreviewed'),
+        for key, value in [('base', '6.8.5-1.fc44'), ('base', '6.8.3-1.fc44'), ('fixed', 'unreviewed'),
                            ('source_sha256', '0' * 64), ('source_signer', '0' * 40),
                            ('authentication_source_sha256', '0' * 64), ('arch', 'aarch64')]:
             with self.subTest(key=key):
@@ -305,9 +305,9 @@ class NativePackagePreflight(unittest.TestCase):
                 value = self.command(arguments)
                 if arguments[:2] == ['rpm', '-q']:
                     if wrong == 'newer-installed-base':
-                        return value.replace('6.8.3', '6.8.4')
+                        return value.replace('6.8.4', '6.8.5')
                     if wrong == 'different-source-rpm':
-                        return value.replace('plasma-login-manager-6.8.3-1.fc44.src.rpm', 'other.src.rpm')
+                        return value.replace('plasma-login-manager-6.8.4-1.fc44.src.rpm', 'other.src.rpm')
                 if arguments[:2] == ['rpm', '-qp']:
                     if wrong == 'wrong-package-nvr':
                         return value.replace('1.2.moos1', '1')

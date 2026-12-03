@@ -33,7 +33,7 @@ def source_review(base):
         assert entry['fixed'] == entry['base'].replace('.fc44', suffix)
         if 'control_center' in entry:
             center = entry['control_center']
-            assert entry['base'] == '6.8.3-1.fc44', 'unreviewed native tray version'
+            assert entry['base'] in ('6.8.3-1.fc44', '6.8.4-1.fc44'), 'unreviewed native tray version'
             assert set(center) == {'upstream_sha256', 'cmake_sha256', 'notifications_upstream_sha256'}
             assert set(center['upstream_sha256']) == {'main.qml', 'ExpandedRepresentation.qml'}
             assert set(center['notifications_upstream_sha256']) == NOTIFICATION_QML
