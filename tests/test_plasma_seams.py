@@ -127,12 +127,12 @@ class TheRegistryIsTheTree(unittest.TestCase):
         for (lo, hi, sid), (lo2, _hi2, sid2) in zip(spans, spans[1:]):
             self.assertLess(lo, hi, sid)
             self.assertLessEqual(hi, lo2, f"sets {sid} and {sid2} overlap")
-        cases = {"6.7.0": "6.7", "6.7.5": "6.7", "6.7.91": "6.8-beta2", "6.8.0": "6.8.0", "6.8.1": "6.8.1", "6.8.2": "6.8.2", "6.8.3": "6.8.3"}
+        cases = {"6.7.0": "6.7", "6.7.5": "6.7", "6.7.91": "6.8-beta2", "6.8.0": "6.8.0", "6.8.1": "6.8.1", "6.8.2": "6.8.2", "6.8.3": "6.8.3", "6.8.4": "6.8.4"}
         for version, expected in cases.items():
             self.assertEqual(plasma_seams.select_set(REGISTRY, version)["id"], expected, version)
         # 6.7.90 (6.8 beta 1) had a set until 2026-10-05. Its lock-screen variants went with the
         # fork, and no beta-1 stack exists to load the greeter on, so it is unreviewed again.
-        for version in ("6.6.5", "6.7.90", "6.8.6", "6.8.90", "6.9.0", "7.0.0"):
+        for version in ("6.6.5", "6.7.90", "6.8.5", "6.8.6", "6.8.90", "6.9.0", "7.0.0"):
             with self.assertRaises(plasma_seams.SeamError, msg=version):
                 plasma_seams.select_set(REGISTRY, version)
 
@@ -589,7 +589,7 @@ class TheKeyboardProbeReadsPlasmaKeyboard(unittest.TestCase):
         self.assertEqual(plasma_seams.classify_keyboard_output([line]), [])
 
     def test_the_build_runs_it_only_where_the_set_restyles_the_keyboard(self):
-        for version, expected in (("6.8.3", True), ("6.8.2", False), ("6.7.5", False)):
+        for version, expected in (("6.8.4", True), ("6.8.3", True), ("6.8.2", False), ("6.7.5", False)):
             with mock.patch.object(plasma_seams, "package_version", lambda pkg, root="/": version):
                 self.assertEqual(plasma_seams.restyles_keyboard(REGISTRY), expected, version)
 
@@ -601,6 +601,22 @@ def native_keyboard_version() -> str | None:
         return plasma_seams.package_version("plasma-keyboard")
     except plasma_seams.SeamError:
         return None
+
+
+def native_keyboard_set() -> dict | None:
+    """The reviewed set for the native keyboard, when that set restyles the keyboard.
+
+    Follows the registry instead of naming one release: 6.8.4 reuses the reviewed
+    6.8.3 variants, and a host on either must still run these native probes.
+    """
+    version = native_keyboard_version()
+    if version is None:
+        return None
+    try:
+        chosen = plasma_seams.select_set(REGISTRY, version)
+    except plasma_seams.SeamError:
+        return None
+    return chosen if all(path in chosen["sources"] for path in KEYBOARD_SEAMS) else None
 
 
 class TheKeyboardUsesLatinDigits(unittest.TestCase):
@@ -637,7 +653,7 @@ class TheKeyboardUsesLatinDigits(unittest.TestCase):
         source = (self.reviewed / "am_ET/symbols.qml").read_text(encoding="utf-8")
         self.assertIn(r'alternativeKeys: "\u1372\u137C"', source)
 
-    @unittest.skipUnless(native_keyboard_version() == "6.8.3", "requires the reviewed Plasma layout tree")
+    @unittest.skipUnless(native_keyboard_set() is not None, "requires a reviewed Plasma layout tree")
     def test_every_native_layout_with_its_selected_override(self):
         files = list(self.layouts.rglob("*.qml"))
         self.assertTrue(files)
@@ -647,13 +663,13 @@ class TheKeyboardUsesLatinDigits(unittest.TestCase):
                 self.assert_latin_digits(staged if staged.is_file() else native)
 
 
-@unittest.skipUnless(native_keyboard_version() == "6.8.3",
-                     "needs native plasma-keyboard 6.8.3; both image builds run this probe")
+@unittest.skipUnless(native_keyboard_set() is not None,
+                     "needs a native plasma-keyboard with a reviewed keyboard set; both image builds run this probe")
 class TheRealKeyboardLoadsTheseFiles(unittest.TestCase):
     """The real plasma-keyboard, offscreen and isolated, with this tree's style in a shadow copy."""
 
     def overlay(self, popup: Path | None = None) -> dict[str, Path]:
-        chosen = next(s for s in REGISTRY["sets"] if s["id"] == "6.8.3")
+        chosen = native_keyboard_set()
         files = {path: ROOT / "build_files/plasma-seams" / chosen["sources"][path] for path in KEYBOARD_SEAMS}
         if popup is not None:
             files[next(p for p in KEYBOARD_SEAMS if p.endswith("/BreezePopup.qml"))] = popup

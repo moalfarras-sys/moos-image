@@ -215,7 +215,7 @@ class NativePackageBoundary(unittest.TestCase):
                 rpms.verify(self.root)
 
     def test_other_stable_and_beta_nvrs_remain_unreviewed(self):
-        for base in ('6.8.0-2.fc44', '6.8.4-1.fc44', '6.7.90-1.fc44', '6.7.91-2.fc44'):
+        for base in ('6.8.0-2.fc44', '6.8.4-2.fc44', '6.8.5-1.fc44', '6.7.90-1.fc44', '6.7.91-2.fc44'):
             with self.assertRaisesRegex(AssertionError, 'unreviewed Plasma source NVR'):
                 rpms.source_review(base)
 
@@ -293,6 +293,12 @@ class Stable683NativePackageBoundary(NativePackageBoundary):
         with patch.object(rpms, 'command', changed_dump):
             with self.assertRaisesRegex(AssertionError, 'notifications plugin differs'):
                 rpms.verify(self.root)
+
+
+class Stable684NativePackageBoundary(Stable683NativePackageBoundary):
+    # Fedora 6.8.4-1: tray/notification/CMake and prepared shutdown bytes are
+    # identical to the 6.8.3 review, so the same control-center proof applies.
+    base = '6.8.4-1.fc44'
 
 
 class NativeTraySourceAdmission(unittest.TestCase):
@@ -409,8 +415,16 @@ class NativeTraySourceAdmission(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
 
     def test_unknown_base_never_receives_a_known_version_patch(self):
+        for base in ('6.8.2-1.fc44', '6.8.4-2.fc44', '6.8.5-1.fc44'):
+            with self.subTest(base=base):
+                self.review['base'] = base
+                self.refused_without_writes('unreviewed native tray version')
+
+    def test_reviewed_684_base_receives_the_same_tray_presentation(self):
         self.review['base'] = '6.8.4-1.fc44'
-        self.refused_without_writes('unreviewed native tray version')
+        record = self.prepare()
+        self.assertIs(record['enabled'], True)
+        self.assertEqual(record['base'], '6.8.4-1.fc44')
 
     def test_missing_and_extra_payload_refuse_before_any_mutation(self):
         (self.payload / 'main.qml').unlink()
