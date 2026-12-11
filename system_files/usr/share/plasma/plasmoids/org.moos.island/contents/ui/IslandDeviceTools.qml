@@ -95,6 +95,8 @@ ColumnLayout {
             onClicked: {
                 if (!enabled || !visible || pending) return
                 const request = ++requestId
+                // Keep Escape within the tools page while the launcher button is disabled.
+                tools.focusBack()
                 pending = true
                 failed = false
                 launchDeadline.restart()
