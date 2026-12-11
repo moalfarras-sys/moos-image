@@ -95,6 +95,18 @@ class IslandVoiceActivation(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertIn("MIRA_ISLAND_PRIVATE_BUS_OK", run.stdout)
 
+    @unittest.skipUnless(importlib.util.find_spec("PySide6"), "native Qt needed")
+    def test_island_tools_without_session_bus(self):
+        with tempfile.TemporaryDirectory() as home:
+            env = {"HOME": home, "XDG_RUNTIME_DIR": home, "QT_QPA_PLATFORM": "offscreen",
+                   "DBUS_SYSTEM_BUS_ADDRESS": f"unix:path={home}/absent",
+                   "DBUS_SESSION_BUS_ADDRESS": f"unix:path={home}/absent"}
+            run = subprocess.run([sys.executable, str(ROOT / "tests/island_mira_voice_native.py"),
+                                  "--unavailable-shortcut", str(ISLAND)], env=env,
+                                 capture_output=True, text=True, timeout=15)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("ISLAND_SHORTCUT_REFUSAL_OK", run.stdout)
+
     def test_activation_reuses_the_existing_background_service(self):
         config = (ROOT / "system_files/usr/share/dbus-1/services/org.moos.Mira.service").read_text()
         self.assertEqual(config.splitlines(), [
