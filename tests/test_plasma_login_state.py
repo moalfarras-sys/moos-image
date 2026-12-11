@@ -80,6 +80,15 @@ class GreeterDirectoryState(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(self.directory.stat().st_mode),0o750)
         self.assertFalse(self.call())
 
+    def test_exact_684_native_metadata_and_creator_conform(self):
+        # Fedora-signed plasma-login-manager-6.8.4-1.fc44 (x86_64 and aarch64)
+        # keeps 041770 plasmalogin:plasmalogin and the same tmpfiles creator
+        # bytes (6a2aa393...) as this 6.8.1 fixture.
+        self.nvr='6.8.4-1.fc44'
+        self.assertTrue(self.call())
+        self.assertEqual(stat.S_IMODE(self.directory.stat().st_mode),0o750)
+        self.assertFalse(self.call())
+
     def test_absent_directory_is_not_created(self):
         self.directory.rmdir();self.assertFalse(self.call());self.assertFalse(self.directory.exists())
 
@@ -128,7 +137,7 @@ class GreeterDirectoryState(unittest.TestCase):
         self.authority.symlink_to(other);self.refused('symlink|link');self.assertEqual(other.read_bytes(),data)
 
     def test_unknown_package_version_refuses(self):
-        for nvr in ('6.7.91-2.fc44','6.7.92-1.fc44','6.8.4-1.fc44'):
+        for nvr in ('6.7.91-2.fc44','6.7.92-1.fc44','6.8.4-2.fc44','6.8.5-1.fc44'):
             with self.subTest(nvr=nvr):
                 self.nvr=nvr;self.refused('unreviewed greeter directory package')
 
