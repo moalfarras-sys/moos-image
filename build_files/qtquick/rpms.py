@@ -14,7 +14,8 @@ HERE = Path(__file__).resolve().parent
 NAME = 'qt6-qtdeclarative'
 PACKAGES = {NAME, NAME + '-devel', NAME + '-static', NAME + '-examples'}
 DEBUG = {NAME + '-debugsource'} | {name + '-debuginfo' for name in PACKAGES}
-QUICK = Path('/usr/lib64/libQt6Quick.so.6.11.2')
+PREVIOUS = '6.11.2-3.fc44'
+CURRENT = '6.11.3-1.fc44'
 RECEIPT = Path('/usr/share/moos/qtquick-itemview-lifetime.json')
 ITEMVIEW = Path('src/quick/items/qquickitemview.cpp')
 PIXMAP = Path('src/quick/util/qquickpixmapcache.cpp')
@@ -34,12 +35,15 @@ def sha(path):
 
 
 def review(base):
-    data = json.loads((HERE / 'sources.json').read_text())
-    require(data['schema'] == 1 and base == data['base'] == '6.11.2-3.fc44',
-            f'unreviewed Qt source: {base}')
-    require(data['fixed'] == '6.11.2-3.1.moos1.fc44', 'unexpected Qt fixed NVR')
-    require(data['installed_bases'] == ['6.11.2-2.fc44', '6.11.2-3.fc44'],
-            'unreviewed Qt transaction input')
+    require(base in (PREVIOUS, CURRENT), f'unreviewed Qt source: {base}')
+    filename = 'sources-6.11.3.json' if base == CURRENT else 'sources.json'
+    data = json.loads((HERE / filename).read_text())
+    version, release = base.split('-')
+    fixed = f'{version}-{release.split(".")[0]}.1.moos1.fc44'
+    inputs = [CURRENT] if base == CURRENT else ['6.11.2-2.fc44', PREVIOUS]
+    require(data['schema'] == 1 and data['base'] == base and data['fixed'] == fixed,
+            'unexpected Qt source or fixed NVR')
+    require(data['installed_bases'] == inputs, 'unreviewed Qt transaction input')
     require(data['architectures'] == ['x86_64', 'aarch64'], 'unreviewed Qt architecture')
     require(data['upstream_commit'] == '83d091dcb160d3f0c4a8bc9df8b8a9a934ac82a1',
             'unexpected Qt upstream correction')
@@ -48,8 +52,8 @@ def review(base):
     require(data['source_signer'] == '36f612dcf27f7d1a48a835e4dbfcf71c6d9f90a6',
             'unreviewed Qt publisher key')
     require(data['source_url'] == ('https://kojipkgs.fedoraproject.org/packages/'
-            'qt6-qtdeclarative/6.11.2/3.fc44/data/signed/6d9f90a6/src/'
-            'qt6-qtdeclarative-6.11.2-3.fc44.src.rpm'), 'unreviewed Qt source URL')
+            f'qt6-qtdeclarative/{version}/{release}/data/signed/6d9f90a6/src/'
+            f'qt6-qtdeclarative-{base}.src.rpm'), 'unreviewed Qt source URL')
     for key, value in data.items():
         if key.endswith('_sha256'):
             require(isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value), key)
@@ -58,7 +62,7 @@ def review(base):
 
 def architecture():
     arch = command(['rpm', '--eval', '%{_arch}'])
-    require(arch in review('6.11.2-3.fc44')['architectures'], f'unreviewed architecture: {arch}')
+    require(arch in ('x86_64', 'aarch64'), f'unreviewed architecture: {arch}')
     return arch
 
 
@@ -69,27 +73,32 @@ def sdk(base):
         require(command(['rpm', '-q', '--qf', '%{VERSION}-%{RELEASE} %{ARCH}\n', name])
                 == f'{data["base"]} {arch}',
                 f'native Qt proof SDK differs from reviewed runtime: {name}')
-    require(command(['pkg-config', '--modversion', 'Qt6Quick']) == '6.11.2',
+    require(command(['pkg-config', '--modversion', 'Qt6Quick']) == base.split('-')[0],
             'native Qt proof requires the reviewed Qt6Quick development package')
 
 
-def prepare_spec(source, destination):
-    data = review('6.11.2-3.fc44')
+def prepare_spec(source, destination, base=PREVIOUS):
+    data = review(base)
     require(sha(source) == data['spec_sha256'], 'vendor Qt spec drift')
     text = source.read_text()
-    require(text.count('Release: 3%{?dist}') == 1, 'vendor Qt release drift')
-    text = text.replace('Release: 3%{?dist}', 'Release: 3.1.moos1%{?dist}')
+    release = base.split('-')[1].split('.')[0]
+    vendor_release = f'Release: {release}%{{?dist}}'
+    require(text.count(vendor_release) == 1, 'vendor Qt release drift')
+    text = text.replace(vendor_release, f'Release: {release}.1.moos1%{{?dist}}')
     require(text.count('%description\n') == 1 and text.count('%build\n') == 1,
             'vendor Qt spec section drift')
-    text = text.replace('%description\n', 'Patch2001: moos-itemview-lifetime.patch\n\n%description\n', 1)
+    patches = 'Patch2001: moos-itemview-lifetime.patch\n'
+    if base == CURRENT:
+        patches += 'Patch2002: moos-pixmap-shutdown.patch\n'
+    text = text.replace('%description\n', patches + '\n%description\n', 1)
     # The entire original spec, configure arguments, compiler flags, subpackages,
     # license installation and vendor patch remain. Only this source hunk changes.
-    text = text.replace('%build\n', '%build\npython3 /src/build_files/qtquick/rpms.py prepared\n', 1)
+    text = text.replace('%build\n', f'%build\npython3 /src/build_files/qtquick/rpms.py prepared {base}\n', 1)
     destination.write_text(text)
 
 
-def prepared():
-    data = review('6.11.2-3.fc44')
+def prepared(base=PREVIOUS):
+    data = review(base)
     require(sha(ITEMVIEW) == data['fixed_itemview_sha256'],
             'prepared Qt item-view source differs from reviewed upstream backport')
     require(sha(PIXMAP) == data['fixed_pixmap_sha256'],
@@ -101,9 +110,14 @@ def metadata(path):
     return command(['rpm', '-qp', '--qf', '%{NAME} %{VERSION}-%{RELEASE} %{ARCH} %{SOURCERPM}', str(path)]).split()
 
 
-def package_payload(path):
+def library(data):
+    version = data['base'].split('-')[0]
+    return Path(f'/usr/lib64/libQt6Quick.so.{version}')
+
+
+def package_payload(path, quick):
     rows = command(['rpm', '-qp', '--dump', str(path)]).splitlines()
-    matches = [row.split() for row in rows if row.split()[0] == str(QUICK)]
+    matches = [row.split() for row in rows if row.split()[0] == str(quick)]
     require(len(matches) == 1 and re.fullmatch('[a-f0-9]{64}', matches[0][3]),
             'RPM has no unique SHA256 QtQuick payload')
     return matches[0][3]
@@ -147,8 +161,8 @@ def collect(folder, output, probe):
     with tempfile.TemporaryDirectory(prefix='moos-qt-package-') as temp:
         stage = Path(temp)
         extract(candidates[NAME], stage)
-        quick = stage / QUICK.relative_to('/')
-        digest = package_payload(candidates[NAME])
+        quick = stage / library(data).relative_to('/')
+        digest = package_payload(candidates[NAME], library(data))
         require(sha(quick) == digest, 'extracted QtQuick differs from native RPM')
         proof = native(probe, HERE / 'teardown.qml', quick, stage / 'usr/lib64/qt6/qml')
     require(not output.exists() or not list(output.iterdir()), 'Qt output already occupied')
@@ -202,7 +216,7 @@ def validate_manifest(folder):
                 'Qt RPM metadata mismatch')
         paths[name] = path
     require(set(paths) == PACKAGES, 'incomplete Qt artifact set')
-    require(package_payload(paths[NAME]) == manifest['quick_sha256'], 'QtQuick payload receipt mismatch')
+    require(package_payload(paths[NAME], library(data)) == manifest['quick_sha256'], 'QtQuick payload receipt mismatch')
     for filename, key in [('teardown-probe', 'probe_sha256'), ('teardown.qml', 'qml_sha256')]:
         path = folder / filename
         require(path.is_file() and not path.is_symlink() and sha(path) == manifest[key],
@@ -230,22 +244,22 @@ def install(folder):
         require(command(['rpm', '-q', '--qf', '%{VERSION}-%{RELEASE} %{ARCH} %{SOURCERPM}', name])
                 == f'{data["fixed"]} {manifest["arch"]} {NAME}-{data["fixed"]}.src.rpm',
                 'Qt RPM install/readback mismatch')
-    verify_payload(manifest['quick_sha256'])
-    proof = native(folder / 'teardown-probe', folder / 'teardown.qml', QUICK,
+    verify_payload(manifest['quick_sha256'], library(data))
+    proof = native(folder / 'teardown-probe', folder / 'teardown.qml', library(data),
                    Path('/usr/lib64/qt6/qml'))
     record = {**data, 'arch': manifest['arch'], 'packages': sorted(selected),
               'input_base': input_base,
-              'quick_sha256': sha(QUICK), 'native_proof': proof}
+              'quick_sha256': sha(library(data)), 'native_proof': proof}
     RECEIPT.parent.mkdir(parents=True, exist_ok=True)
     RECEIPT.write_text(json.dumps(record, indent=2) + '\n')
     print('MoOS: native QtQuick teardown RPM installed and regression executed')
 
 
-def verify_payload(digest):
-    require(QUICK.is_file() and not QUICK.is_symlink() and sha(QUICK) == digest,
+def verify_payload(digest, quick):
+    require(quick.is_file() and not quick.is_symlink() and sha(quick) == digest,
             'QtQuick runtime bytes differ from receipt')
     rows = command(['rpm', '-q', '--dump', NAME]).splitlines()
-    matches = [row.split() for row in rows if row.split()[0] == str(QUICK)]
+    matches = [row.split() for row in rows if row.split()[0] == str(quick)]
     require(len(matches) == 1 and matches[0][3] == digest, 'QtQuick differs from installed RPM payload')
 
 
@@ -264,7 +278,7 @@ def verify():
                 'Qt final RPM drift')
     require(record['native_proof']['exit'] == 0
             and record['native_proof']['destruction_executed'] is True, 'missing installed Qt proof')
-    verify_payload(record['quick_sha256'])
+    verify_payload(record['quick_sha256'], library(data))
     print('MoOS: final native QtQuick RPM, payload and executed-proof receipt verified')
 
 
@@ -274,10 +288,10 @@ if __name__ == '__main__':
         print(json.dumps(review(args[0])))
     elif mode == 'sdk' and len(args) == 1:
         sdk(args[0])
-    elif mode == 'prepare-spec' and len(args) == 2:
-        prepare_spec(*map(Path, args))
-    elif mode == 'prepared' and not args:
-        prepared()
+    elif mode == 'prepare-spec' and len(args) == 3:
+        prepare_spec(Path(args[0]), Path(args[1]), args[2])
+    elif mode == 'prepared' and len(args) == 1:
+        prepared(args[0])
     elif mode == 'collect' and len(args) == 3:
         collect(*map(Path, args))
     elif mode == 'install' and len(args) == 1:
