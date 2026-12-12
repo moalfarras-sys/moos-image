@@ -136,6 +136,8 @@ import warnings
 warnings.simplefilter("ignore", DeprecationWarning)
 from gi.repository import Gio, GLib
 XML = """<node>
+<interface name="org.freedesktop.DBus.Properties"><method name="Get"><arg type="s" direction="in"/>
+ <arg type="s" direction="in"/><arg type="v" direction="out"/></method></interface>
 <interface name="org.kde.kwin.VirtualKeyboard"><property name="mode" type="i" access="readwrite"/><property name="visible" type="b" access="read"/><property name="active" type="b" access="readwrite"/></interface>
 <interface name="org.kde.KWin.InputDeviceManager"><property name="devicesSysNames" type="as" access="read"/>
  <signal name="deviceAdded"><arg type="s"/></signal><signal name="deviceRemoved"><arg type="s"/></signal></interface>
@@ -179,6 +181,9 @@ def register(path, name):
 
 def method_call(conn, sender, path, interface, method, params, invocation):
     args = params.unpack()
+    if path == "/org/kde/KWin/InputDevice" and method == "Get":
+        invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownObject", "No such object path")
+        return
     if method in ("isScriptLoaded", "unloadScript"):
         with open(sys.argv[3], "a") as log:
             log.write(f"{method} {args[0]}\n")
@@ -218,7 +223,8 @@ def method_call(conn, sender, path, interface, method, params, invocation):
     invocation.return_value(None)
 
 register("/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard")
-register("/org/kde/KWin/InputDevice", "org.kde.KWin.InputDeviceManager")
+register("/org/kde/KWin/InputDevice", "org.kde.KWin.InputDeviceManager"
+         if sys.argv[4] == "libinput" else "org.freedesktop.DBus.Properties")
 register("/org/kde/KWin", "org.kde.KWin.TabletModeManager")
 register("/test", "org.moos.Test")
 register("/KWin", "org.kde.KWin")
@@ -295,10 +301,10 @@ class NativeJourney(unittest.TestCase):
         self.processes.append(process)
         return process
 
-    def fake(self, mode=1, tablet=True):
+    def fake(self, mode=1, tablet=True, backend="libinput"):
         (self.tmp / "fake.py").write_text(FAKE_KWIN)
         process = self.start([sys.executable, "-s", "-B", str(self.tmp / "fake.py"), str(mode), "1" if tablet else "0",
-                              str(self.tmp / "kwin-calls.log")],
+                              str(self.tmp / "kwin-calls.log"), backend],
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         seen = []
         for line in process.stdout:
@@ -336,6 +342,15 @@ class NativeJourney(unittest.TestCase):
         self.no_desktop_bar()
         self.fake(mode=2, tablet=True)
         self.policy()
+        self.remote_cycle()
+
+    def test_virtual_backend_remote_releases_the_visible_panel_and_restores_mode_on_pause(self):
+        self.no_desktop_bar()
+        self.fake(mode=1, tablet=False, backend="virtual")
+        self.policy()
+        self.remote_cycle(restore=1)
+
+    def remote_cycle(self, restore=2):
         time.sleep(0.4)
         directory = self.tmp / "run/mo-remote"
         directory.mkdir(mode=0o700)
@@ -343,12 +358,16 @@ class NativeJourney(unittest.TestCase):
         paused = directory / "presence-paused-1"
         active.write_text("1\n")
         self.wait_mode(0)
+        visible = subprocess.check_output(["gdbus", "call", "--session", "--dest", "org.kde.KWin",
+            "--object-path", "/VirtualKeyboard", "--method", "org.freedesktop.DBus.Properties.Get",
+            "org.kde.kwin.VirtualKeyboard", "visible"], env=self.env, text=True)
+        self.assertEqual(visible.strip(), "(<false>,)")
         active.rename(paused)
-        self.wait_mode(2)
+        self.wait_mode(restore)
         paused.rename(active)
         self.wait_mode(0)
         active.unlink()
-        self.wait_mode(2)
+        self.wait_mode(restore)
 
     def test_a_connected_keyboard_hides_the_panel_and_its_removal_restores_it(self):
         if not shutil.which("gdbus"):

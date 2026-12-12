@@ -8,6 +8,7 @@ prepare)
     mkdir -p "$qt_task/SOURCES" "$qt_task/SPECS" /work/qtquick-proof
     qt_base="$(rpm -q --qf '%{VERSION}-%{RELEASE}' qt6-qtdeclarative)"
     python3 "$qt_source/rpms.py" source "$qt_base" > /work/qtquick-source.json
+    qt_version="${qt_base%%-*}"
     qt_url="$(python3 -c 'import json; print(json.load(open("/work/qtquick-source.json"))["source_url"])')"
     curl --fail --location --retry 3 --connect-timeout 30 "$qt_url" -o /work/qtquick.src.rpm
     python3 - <<'PY'
@@ -21,12 +22,16 @@ PY
     grep -F '36f612dcf27f7d1a48a835e4dbfcf71c6d9f90a6: OK' /work/qtquick-source-signature.txt
     rpm2cpio /work/qtquick.src.rpm > /work/qtquick-source.cpio
     (cd "$qt_task/SOURCES" && cpio -idm --quiet --no-absolute-filenames --no-preserve-owner < /work/qtquick-source.cpio)
-    echo '215b7b70517e380123eabc6b92243f3c47b6f016a91d126057dbe53551c6b430  /work/qtquick-rpmbuild/SOURCES/qtdeclarative-everywhere-src-6.11.2.tar.xz' | sha256sum --check
+    qt_archive_sha="$(python3 -c 'import json; print(json.load(open("/work/qtquick-source.json"))["archive_sha256"])')"
+    printf '%s  %s\n' "$qt_archive_sha" "$qt_task/SOURCES/qtdeclarative-everywhere-src-$qt_version.tar.xz" | sha256sum --check
     cp "$qt_source/itemview-lifetime.patch" "$qt_task/SOURCES/moos-itemview-lifetime.patch"
-    python3 "$qt_source/rpms.py" prepare-spec "$qt_task/SOURCES/qt6-qtdeclarative.spec" "$qt_task/SPECS/qt6-qtdeclarative.spec"
+    if [[ "$qt_base" == 6.11.3-1.fc44 ]]; then
+        cp "$qt_source/pixmap-shutdown.patch" "$qt_task/SOURCES/moos-pixmap-shutdown.patch"
+    fi
+    python3 "$qt_source/rpms.py" prepare-spec "$qt_task/SOURCES/qt6-qtdeclarative.spec" "$qt_task/SPECS/qt6-qtdeclarative.spec" "$qt_base"
     dnf5 -y --setopt=install_weak_deps=False builddep "$qt_task/SPECS/qt6-qtdeclarative.spec"
     test "$(rpm -q --qf '%{VERSION}-%{RELEASE}' qt6-qtdeclarative)" = "$qt_base"
-    test "$(rpm -q --qf '%{VERSION}' qt6-qtbase)" = 6.11.2
+    test "$(rpm -q --qf '%{VERSION}' qt6-qtbase)" = "$qt_version"
     # Compile the real QQuickView owner once; no authentication or compositor.
     # Qt's own build dependencies omit QtQuick headers from the prior runtime.
     # A reused SDK can hide this missing native old-control dependency.
@@ -34,7 +39,7 @@ PY
     g++ -std=c++17 -O2 "$qt_source/native-proof.cpp" -o /work/qtquick-proof/teardown-probe \
         $(pkg-config --cflags --libs Qt6Quick)
     python3 "$qt_source/native-proof.py" --probe /work/qtquick-proof/teardown-probe \
-        --qml "$qt_source/teardown.qml" --quick /usr/lib64/libQt6Quick.so.6.11.2 \
+        --qml "$qt_source/teardown.qml" --quick "/usr/lib64/libQt6Quick.so.$qt_version" \
         --expect crash --receipt /work/qtquick-proof/vendor-old.json
     ;;
 compile)

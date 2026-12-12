@@ -41,3 +41,10 @@ The final image transaction may upgrade an internally consistent, exact vendor
 composed immutable base lagging the package repository without discarding the
 new vendor fix. Mixed architectures/releases, earlier local rebuilds and unknown
 vendor versions still refuse; no version range or silent downgrade is accepted.
+
+QtDeclarative 6.11.3-1 ships the original item-view file and drops the former
+vendor pixmap backport. The 6.11.3 build applies both upstream changes to its
+signed source. Both resulting translation units have the same hashes as the
+reviewed 6.11.2 build. The new RPM transaction accepts only a consistent
+6.11.3-1 input and checks the 6.11.3 library from package extraction through
+installed-image verification.

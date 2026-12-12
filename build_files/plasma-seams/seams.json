@@ -57,14 +57,16 @@
       "sets": [
         "6.8.1",
         "6.8.2",
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ]
     },
     {
       "path": "/usr/lib64/qt6/qml/org/kde/plasma/keyboard/lib/BreezeConstants.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ],
       "qmldir": "/usr/lib64/qt6/qml/org/kde/plasma/keyboard/lib/qmldir"
     },
@@ -72,7 +74,8 @@
       "path": "/usr/lib64/qt6/qml/org/kde/plasma/keyboard/lib/BreezeKeyPanel.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ],
       "qmldir": "/usr/lib64/qt6/qml/org/kde/plasma/keyboard/lib/qmldir"
     },
@@ -80,7 +83,8 @@
       "path": "/usr/lib64/qt6/qml/org/kde/plasma/keyboard/lib/BreezePopup.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ],
       "qmldir": "/usr/lib64/qt6/qml/org/kde/plasma/keyboard/lib/qmldir"
     },
@@ -88,7 +92,8 @@
       "path": "/usr/lib64/qt6/qml/QtQuick/VirtualKeyboard/Styles/Breeze/style.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ],
       "qmldir": "/usr/lib64/qt6/qml/QtQuick/VirtualKeyboard/Styles/Breeze/qmldir"
     },
@@ -96,98 +101,112 @@
       "path": "/usr/share/plasma/keyboard/layouts/am_ET/symbols.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ]
     },
     {
       "path": "/usr/share/plasma/keyboard/layouts/ar_AR/digits.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ]
     },
     {
       "path": "/usr/share/plasma/keyboard/layouts/ar_AR/handwriting.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ]
     },
     {
       "path": "/usr/share/plasma/keyboard/layouts/ar_AR/main.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ]
     },
     {
       "path": "/usr/share/plasma/keyboard/layouts/ar_AR/numbers.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ]
     },
     {
       "path": "/usr/share/plasma/keyboard/layouts/ar_AR/symbols.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ]
     },
     {
       "path": "/usr/share/plasma/keyboard/layouts/fa_FA/digits.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ]
     },
     {
       "path": "/usr/share/plasma/keyboard/layouts/fa_FA/handwriting.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ]
     },
     {
       "path": "/usr/share/plasma/keyboard/layouts/fa_FA/main.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ]
     },
     {
       "path": "/usr/share/plasma/keyboard/layouts/fa_FA/numbers.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ]
     },
     {
       "path": "/usr/share/plasma/keyboard/layouts/fa_FA/symbols.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ]
     },
     {
       "path": "/usr/share/plasma/keyboard/layouts/hi_IN/main.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ]
     },
     {
       "path": "/usr/share/plasma/keyboard/layouts/hi_IN/symbols.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ]
     },
     {
       "path": "/usr/share/plasma/keyboard/layouts/th_TH/main.qml",
       "package": "plasma-keyboard",
       "sets": [
-        "6.8.3"
+        "6.8.3",
+        "6.8.4"
       ]
     }
   ],
@@ -458,6 +477,141 @@
         "before": "6.8.4"
       },
       "reviewed_on": "2026-11-16: exact native x86_64 and aarch64 6.8.3-1.fc44 transaction. Upstream Clock.qml updated font.features to inherit defaultFont features (182941183dd7f7c164a2239d24d8c91d5e6c050e5d985537bdf5d0376800a52d); all 12 other upstream seam digests match the 6.8.2 review. Existing MoOS variants load in native 6.8.3 kscreenlocker_greet; authentication QML remains upstream. 2026-11-22: plasma-keyboard 6.8.3-1.fc44 (Plasma's on-screen keyboard) gains four MoOS seams, the Meyar Glass keyboard: its Qt Virtual Keyboard style and the three plasma-keyboard style files it instantiates (constants, key panel, popup). Upstream names, types, slots and feedback are kept; MoOS owns values and drawing. Both module qmldirs are reviewed at their upstream bytes and lose `prefer`, as the breeze components do. Native evidence: the real plasma-keyboard as a private KWin's input method draws them (Bloom/BloomLight, ar_AR/de_DE), and offscreen it loads them clean while a planted type or reference error is reported. 2026-11-24: the style variant also places the MoOS Touch Bar (org.moos.keyboard, outside Plasma) in a band its keyboardRelativeTopMargin reserves above upstream-sized keys, and gives upstream's word-candidate list no height (the bar draws those candidates). Upstream bytes and their digests are unchanged; the real plasma-keyboard in a private KWin typed, completed and replaced an Arabic word, inserted emoji and opened the emoji sheet. Amharic, Arabic, Persian, Hindi and Thai digit layouts reviewed against the v6.8.3 tag and plasma-keyboard-6.8.3-1.fc44 on V3; their decimal keys use ASCII labels and input. The Amharic digit row also keeps its explicit Ethiopic tens and powers as secondary symbols.",
+      "sources": {
+        "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/views/Panel.qml": "6.8.0/usr/share/plasma/shells/org.kde.plasma.desktop/contents/views/Panel.qml",
+        "/usr/lib64/qt6/qml/org/kde/breeze/components/SessionManagementScreen.qml": "6.8/usr/lib64/qt6/qml/org/kde/breeze/components/SessionManagementScreen.qml",
+        "/usr/lib64/qt6/qml/org/kde/breeze/components/WallpaperFader.qml": "6.8/usr/lib64/qt6/qml/org/kde/breeze/components/WallpaperFader.qml",
+        "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/logout/LogoutControls.qml": "6.8.1/usr/share/plasma/shells/org.kde.plasma.desktop/contents/logout/LogoutControls.qml",
+        "/usr/lib64/qt6/qml/org/kde/plasma/keyboard/lib/BreezeConstants.qml": "6.8.3/usr/lib64/qt6/qml/org/kde/plasma/keyboard/lib/BreezeConstants.qml",
+        "/usr/lib64/qt6/qml/org/kde/plasma/keyboard/lib/BreezeKeyPanel.qml": "6.8.3/usr/lib64/qt6/qml/org/kde/plasma/keyboard/lib/BreezeKeyPanel.qml",
+        "/usr/lib64/qt6/qml/org/kde/plasma/keyboard/lib/BreezePopup.qml": "6.8.3/usr/lib64/qt6/qml/org/kde/plasma/keyboard/lib/BreezePopup.qml",
+        "/usr/lib64/qt6/qml/QtQuick/VirtualKeyboard/Styles/Breeze/style.qml": "6.8.3/usr/lib64/qt6/qml/QtQuick/VirtualKeyboard/Styles/Breeze/style.qml",
+        "/usr/share/plasma/keyboard/layouts/am_ET/symbols.qml": "6.8.3/usr/share/plasma/keyboard/layouts/am_ET/symbols.qml",
+        "/usr/share/plasma/keyboard/layouts/ar_AR/digits.qml": "6.8.3/usr/share/plasma/keyboard/layouts/ar_AR/digits.qml",
+        "/usr/share/plasma/keyboard/layouts/ar_AR/handwriting.qml": "6.8.3/usr/share/plasma/keyboard/layouts/ar_AR/handwriting.qml",
+        "/usr/share/plasma/keyboard/layouts/ar_AR/main.qml": "6.8.3/usr/share/plasma/keyboard/layouts/ar_AR/main.qml",
+        "/usr/share/plasma/keyboard/layouts/ar_AR/numbers.qml": "6.8.3/usr/share/plasma/keyboard/layouts/ar_AR/numbers.qml",
+        "/usr/share/plasma/keyboard/layouts/ar_AR/symbols.qml": "6.8.3/usr/share/plasma/keyboard/layouts/ar_AR/symbols.qml",
+        "/usr/share/plasma/keyboard/layouts/fa_FA/digits.qml": "6.8.3/usr/share/plasma/keyboard/layouts/fa_FA/digits.qml",
+        "/usr/share/plasma/keyboard/layouts/fa_FA/handwriting.qml": "6.8.3/usr/share/plasma/keyboard/layouts/fa_FA/handwriting.qml",
+        "/usr/share/plasma/keyboard/layouts/fa_FA/main.qml": "6.8.3/usr/share/plasma/keyboard/layouts/fa_FA/main.qml",
+        "/usr/share/plasma/keyboard/layouts/fa_FA/numbers.qml": "6.8.3/usr/share/plasma/keyboard/layouts/fa_FA/numbers.qml",
+        "/usr/share/plasma/keyboard/layouts/fa_FA/symbols.qml": "6.8.3/usr/share/plasma/keyboard/layouts/fa_FA/symbols.qml",
+        "/usr/share/plasma/keyboard/layouts/hi_IN/main.qml": "6.8.3/usr/share/plasma/keyboard/layouts/hi_IN/main.qml",
+        "/usr/share/plasma/keyboard/layouts/hi_IN/symbols.qml": "6.8.3/usr/share/plasma/keyboard/layouts/hi_IN/symbols.qml",
+        "/usr/share/plasma/keyboard/layouts/th_TH/main.qml": "6.8.3/usr/share/plasma/keyboard/layouts/th_TH/main.qml"
+      },
+      "reviewed": {
+        "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen/MediaControls.qml": [
+          "fc2de879d76e7d2f37292fb8c79283b5b7dae894de44539270a53dbd4c9927b0"
+        ],
+        "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/explorer/WidgetExplorer.qml": [
+          "27208dd43471f61fe0c06ef78299590cdaf25c65fdb9f4676f61d3b70d3e7a02"
+        ],
+        "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/views/DesktopEditMode.qml": [
+          "ef4848bcd4efb75da1d15e39d8c2ea8d5d2af0cb38116dc62f33769c82edbaf5"
+        ],
+        "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/defaults": [
+          "07abd8f0e42594c2822c54084e38a810747025d111f1fe1e7c8e0cec1f2684f0"
+        ],
+        "/usr/share/plasma/layout-templates/org.kde.plasma.desktop.defaultPanel/contents/layout.js": [
+          "7ccabbcbb8fccb7f32c239b562d4ebe67e915f15f8066bc7ca994a6deb767d59"
+        ],
+        "/usr/lib64/qt6/qml/org/kde/breeze/components/ActionButton.qml": [
+          "f0d5a0326ea8715b378d1c757341921ecdf6a703e5a632409633158fca29d7e5"
+        ],
+        "/usr/lib64/qt6/qml/org/kde/breeze/components/Clock.qml": [
+          "182941183dd7f7c164a2239d24d8c91d5e6c050e5d985537bdf5d0376800a52d"
+        ],
+        "/usr/lib64/qt6/qml/org/kde/breeze/components/UserDelegate.qml": [
+          "5d0487cbb475811affcff5b0a75e29e859596fb954c38c8bcce3c0ef3fd39ebf"
+        ],
+        "/usr/lib64/qt6/qml/org/kde/breeze/components/UserList.qml": [
+          "0c621434c2b65c68076db5eb614aa9e4ed9db58c732cf6416481bf3ddbda7231"
+        ],
+        "/usr/lib64/qt6/qml/org/kde/breeze/components/SessionManagementScreen.qml": [
+          "33f642ac7117b0cb3af5d04cab4a304207fb2572f1550fcf6c78457b57f895da"
+        ],
+        "/usr/lib64/qt6/qml/org/kde/breeze/components/WallpaperFader.qml": [
+          "bda98772f1bed55a5cd464d4fe59e645fe814e1e271d778e6762a6ae24e0c195"
+        ],
+        "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/views/Panel.qml": [
+          "353ed54bb277ad50ee769b85a346a05959aa4cb79fb6f27b2286dcd5e9acbc48"
+        ],
+        "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/logout/LogoutControls.qml": [
+          "6ed15b0ea18d118e8862ad0fd01038ab62afc41d96946fff2075dfd8f656d201"
+        ],
+        "/usr/lib64/qt6/qml/org/kde/plasma/keyboard/lib/BreezeConstants.qml": [
+          "5232a739c24dc9bff84e52d2df738f626a58b9240ade65e340d414ad5fc58e28"
+        ],
+        "/usr/lib64/qt6/qml/org/kde/plasma/keyboard/lib/BreezeKeyPanel.qml": [
+          "c6083d734bac3482c341b49c6a40cd85a17561a24f40f3e1a0e5927193b5ba5b"
+        ],
+        "/usr/lib64/qt6/qml/org/kde/plasma/keyboard/lib/BreezePopup.qml": [
+          "0e1d8dcafd6b27533221bffd311b52ea7999bc4d9046754a57159d5d78fbdcf5"
+        ],
+        "/usr/lib64/qt6/qml/QtQuick/VirtualKeyboard/Styles/Breeze/style.qml": [
+          "91d9e1c3f546a20d127903ea61ea231d0332e4029ec919e2d042955617887ced"
+        ],
+        "/usr/share/plasma/keyboard/layouts/am_ET/symbols.qml": [
+          "df1a5b4d21d15838bee36211c0029e75010046911d54ffdca59512384a72153f"
+        ],
+        "/usr/share/plasma/keyboard/layouts/ar_AR/digits.qml": [
+          "fdf2e22859bd70bc7c0f1ffcf52c71d307610f4462d82793546610be44559df5"
+        ],
+        "/usr/share/plasma/keyboard/layouts/ar_AR/handwriting.qml": [
+          "c8d756309d38cffcbe648e8b8282c4356f86fb9256a898265f1f35e763d09235"
+        ],
+        "/usr/share/plasma/keyboard/layouts/ar_AR/main.qml": [
+          "bbd76cc3c134bd69f987239e6ff1b78381f1a5ca3e713d6e95d0866fa42db3e0"
+        ],
+        "/usr/share/plasma/keyboard/layouts/ar_AR/numbers.qml": [
+          "4cceeffc1ec1106ed2dab0d64ea26415a268043667c128331b467989c92e8835"
+        ],
+        "/usr/share/plasma/keyboard/layouts/ar_AR/symbols.qml": [
+          "34cc465a8e8299cb5eb5647b1463576e1480e89188c0d8015414fb7cc7663d8c"
+        ],
+        "/usr/share/plasma/keyboard/layouts/fa_FA/digits.qml": [
+          "3e169eef24f1f28f6146b2a5e2f3cc079ce7512a2d43f51ea43d22e3fcab08ba"
+        ],
+        "/usr/share/plasma/keyboard/layouts/fa_FA/handwriting.qml": [
+          "c9697218c9906eb7d136775facd5d7448adc547beae05914eee0e105fdb93ab5"
+        ],
+        "/usr/share/plasma/keyboard/layouts/fa_FA/main.qml": [
+          "263d8c03e292cdc0331c7ba10f6a46ed1599979938abe8cc5b0695ea6973dc1b"
+        ],
+        "/usr/share/plasma/keyboard/layouts/fa_FA/numbers.qml": [
+          "1b77e2d966d50a668ab9da2d1af0e4017d8f4725b6e89a99e2df48ac67c40066"
+        ],
+        "/usr/share/plasma/keyboard/layouts/fa_FA/symbols.qml": [
+          "5968b265db3128f091201e90bbc668bff2d7d85c5de37deb14a983a6c33e3fc4"
+        ],
+        "/usr/share/plasma/keyboard/layouts/hi_IN/main.qml": [
+          "95076ae5c24f66f3b2d4ddf5b30172b6d303713dbebaf10d75a46cdddea3865d"
+        ],
+        "/usr/share/plasma/keyboard/layouts/hi_IN/symbols.qml": [
+          "7ad112c6835c69a1cf0304958c13a1e2e1c6f712b39c8d402963d6f626b71bd6"
+        ],
+        "/usr/share/plasma/keyboard/layouts/th_TH/main.qml": [
+          "a29e6d38e6eefd0048bc8637b5eed133d63d7d869bf5234295484f4fada0d27e"
+        ]
+      },
+      "qmldirs": {
+        "/usr/lib64/qt6/qml/org/kde/plasma/keyboard/lib/qmldir": [
+          "8f397ff5b3bf35ecd34d9a55bfe2782fe95e4be5f5251cf2465b2354e301f783"
+        ],
+        "/usr/lib64/qt6/qml/QtQuick/VirtualKeyboard/Styles/Breeze/qmldir": [
+          "90cdbed180a6a394b4a636e66a9344fbb578380fe15cf7ed91338700a2d62dc6"
+        ]
+      }
+    },
+    {
+      "id": "6.8.4",
+      "plasma": {
+        "from": "6.8.4",
+        "before": "6.8.5"
+      },
+      "reviewed_on": "2026-12-03: exact Fedora-signed 6.8.4-1.fc44 plasma-desktop, plasma-workspace and plasma-keyboard RPMs (x86_64 and aarch64): all 31 upstream seam digests and both qmldir digests are byte-identical to the 6.8.3 review, so every reviewed MoOS variant is reused unchanged. Native aarch64 6.8.4 stack (kscreenlocker, plasma-workspace, plasma-desktop, plasma-keyboard, libplasma, kwin 6.8.4-1.fc44) with the build.sh breeze `prefer` drop and MoOS QML modules: plasma_seams.py build installed the set, matched 31 digests, loaded the real kscreenlocker_greet and plasma-keyboard (planted keyboard error caught); a SessionManagementScreen that instantiates a missing type refused (emergency-locker path reported), restored bytes loaded. tests/test_plasma_seams.py 54/54 there with both native keyboard probes executed. Upstream (unforked) LockScreenUi.qml now stops authenticating while the UI is hidden and MainBlock.qml re-hides a revealed password on submit; MoOS keeps both upstream files unmodified (rpm -V clean). docs/reviews/2026-12-03-plasma-684-review.json. Full image builds, signed boots and physical lock/login acceptance remain separate.",
       "sources": {
         "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/views/Panel.qml": "6.8.0/usr/share/plasma/shells/org.kde.plasma.desktop/contents/views/Panel.qml",
         "/usr/lib64/qt6/qml/org/kde/breeze/components/SessionManagementScreen.qml": "6.8/usr/lib64/qt6/qml/org/kde/breeze/components/SessionManagementScreen.qml",

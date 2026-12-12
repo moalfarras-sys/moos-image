@@ -60,15 +60,28 @@ def wait(check, description, timeout=3):
     assert check(), description
 
 
-def check_device_tools(engine, ui, voice):
+@ClassInfo({"D-Bus Interface": "org.kde.kglobalaccel.Component"})
+class EmojiShortcut(QObject):
+    def __init__(self):
+        super().__init__()
+        self.actions = []
+
+    @Slot(str)
+    def invokeShortcut(self, action):
+        self.actions.append(action)
+
+
+def check_device_tools(engine, ui, voice, shortcuts):
     component = QQmlComponent(engine)
     component.setData(b"""import QtQuick
 import org.kde.kirigami as Kirigami
+import org.moos.keyboard as MoKeyboard
 Window {
     id: win
     color: Kirigami.Theme.backgroundColor
-    width: 408; height: 145; visible: true
+    width: 408; height: Math.ceil(tools.implicitHeight); visible: true
     property int returns: 0
+    function setLocked(value: bool) { MoKeyboard.PanelState.locked = value }
     IslandDeviceTools {
         id: tools; objectName: "tools"; rtl: false; anchors.fill: parent
         onBack: win.returns++
@@ -90,6 +103,25 @@ Window {
         return None
     buttons = [visual(tools, "moosStrip_" + key) for key in ("windows", "audio", "display", "mira")]
     back = visual(tools, "islandDeviceToolsBack")
+    emoji = visual(tools, "islandTouchBarEmoji")
+    layout = visual(tools, "islandTouchBarLayout")
+    window.setLocked(True)
+    assert not emoji.isEnabled() and all(not button.isEnabled() for button in buttons)
+    assert back.isEnabled(), "the locked tools page must still allow going back"
+    window.setLocked(False)
+    assert emoji.isEnabled() and all(button.isEnabled() for button in buttons)
+    emoji.setProperty("pending", True)
+    assert not emoji.isEnabled() and emoji.property("text") == "Opening…"
+    emoji.setProperty("pending", False)
+    assert emoji.isEnabled()
+    assert not layout.isVisible(), "unavailable input layouts must not present a switch"
+    if shortcuts is None:
+        emoji.clicked.emit()
+        wait(lambda: not emoji.property("pending"), "emoji launcher stayed pending", timeout=6)
+        assert emoji.property("failed") and emoji.isEnabled()
+        assert emoji.property("text") == "Try again"
+        window.close()
+        return
     for rtl in (False, True):
         tools.setProperty("rtl", rtl)
         for width in (248, 408):
@@ -114,6 +146,8 @@ Window {
                 assert samples[-8] - samples[7] >= 55, (button.objectName(), width, rtl, samples[7], samples[-8], "missing ink")
                 positions.append(box.left())
             assert positions == sorted(positions, reverse=rtl), positions
+            box = emoji.mapRectToItem(tools, emoji.boundingRect())
+            assert box.width() >= 44 and box.height() >= 44 and box.top() >= 0 and box.bottom() <= tools.height() + 1
     tools.focusBack()
     assert back.hasActiveFocus()
     QTest.keyClick(window, Qt.Key_Tab)
@@ -123,12 +157,23 @@ Window {
     QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, center)
     wait(lambda: voice.shows == [""], "Mira button did not open the window")
     assert voice.starts == 0
+    emoji.forceActiveFocus()
+    QTest.keyClick(window, Qt.Key_Return)
+    wait(lambda: shortcuts.actions == ["_launch"], "Return did not launch the native emoji selector")
+    wait(lambda: not emoji.property("pending"), "emoji launcher did not finish")
+    center = emoji.mapToScene(QPointF(emoji.width() / 2, emoji.height() / 2)).toPoint()
+    touch = QTest.createTouchDevice(QInputDevice.DeviceType.TouchScreen)
+    QTest.touchEvent(window, touch).press(0, center, window).commit()
+    QTest.touchEvent(window, touch).release(0, center, window).commit()
+    wait(lambda: shortcuts.actions == ["_launch", "_launch"], "touch did not reach the native selector")
     QTest.keyClick(window, Qt.Key_Escape)
     assert window.property("returns") == 1, "Escape did not return to the Island"
     tools.setEnabled(False)
     mira.clicked.emit()
+    emoji.clicked.emit()
     QTest.qWait(50)
     assert voice.shows == [""], "disabled device tools dispatched"
+    assert shortcuts.actions == ["_launch", "_launch"], "disabled emoji control dispatched"
     window.close()
 
 
@@ -138,6 +183,13 @@ def run():
     QIcon.setThemeSearchPaths([str(overlay)] + QIcon.themeSearchPaths())
     QIcon.setThemeName("MoOSUI2Bloom")
     QAccessible.setActive(True)
+    if sys.argv[1] == "--unavailable-shortcut":
+        ui = Path(sys.argv[2])
+        engine = QQmlEngine()
+        engine.addImportPath(str(overlay.parents[1] / "lib64/qt6/qml"))
+        check_device_tools(engine, ui, None, None)
+        print("ISLAND_SHORTCUT_REFUSAL_OK")
+        return 0
     cold = sys.argv[1] == "--activated"
     server = QDBusConnection.connectToBus(os.environ["DBUS_SESSION_BUS_ADDRESS"], "voice-fixture")
     voice = Voice("idle" if cold else "listening", activated=cold)
@@ -176,7 +228,10 @@ Window {
     status = window.findChild(QQuickItem, "miraIslandVoiceStatus")
     action_access = QAccessible.queryAccessibleInterface(action)
     assert action_access.text(QAccessible.Text.Description) == status.property("text") == "listening"
-    check_device_tools(engine, ui, voice)
+    shortcuts = EmojiShortcut()
+    assert server.registerObject("/component/org_kde_plasma_emojier_desktop", shortcuts, QDBusConnection.ExportAllSlots)
+    assert server.registerService("org.kde.kglobalaccel")
+    check_device_tools(engine, ui, voice, shortcuts)
     window.requestActivate()
     voice.IslandVoiceChanged.emit("invalid")
     QTest.qWait(40)

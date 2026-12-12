@@ -89,6 +89,35 @@ class RuntimeTransaction(unittest.TestCase):
         self.authority.chmod(0o666);self.refused('unsafe runtime tmpfiles authority')
         self.authority.unlink();os.mkfifo(self.authority);self.refused('unsafe runtime tmpfiles authority')
 
+    def test_cups_spool_native_modes_and_refusals(self):
+        rules = json.loads((ROOT/'build_files/plasma_stable/runtime-rules.json').read_text())['records']
+        for name in ('var/spool', 'var/spool/cups', 'var/spool/cups/tmp'):
+            self.tx.records[name] = rules[name]
+            path = self.root/name
+            path.mkdir()
+            path.chmod(rules[name]['mode'])
+            for authority in rules[name].get('authorities', []):
+                (self.root/authority['authority']).write_text(' '.join(authority['rule'])+'\n')
+        (self.root/'etc/group').write_text(f'lp:x:{os.getgid()}:\n')
+        record = rules['var/spool/cups/tmp']
+        with patch('runtime_state.subprocess.check_output', side_effect=AssertionError('unexpected RPM query')):
+            self.assertEqual(self.tx.cups_spool_record(path, record), record)
+            path.chmod(0o1777)
+            self.refused('unsafe transaction metadata')
+        path.chmod(0o1770)
+        header = 'cups-1:2.4.20-1.fc44.x86_64\n/var/spool/cups/tmp 41770 root lp\n'
+        for changed in (header.replace('20-1', '21-1'), header.replace('root lp', 'root root')):
+            with patch('runtime_state.subprocess.check_output', return_value=changed):
+                self.refused('unreviewed CUPS')
+        with patch('runtime_state.subprocess.check_output', return_value=header):
+            job = path/'job'
+            job.touch()
+            self.refused('unexpected transaction state')
+            self.assertTrue(job.exists())
+            job.unlink()
+            self.tx.finalize()
+            self.assertFalse(path.exists())
+
     def test_metadata_drift_refuses(self):
         self.base.chmod(0o777);self.refused('unsafe transaction metadata')
 

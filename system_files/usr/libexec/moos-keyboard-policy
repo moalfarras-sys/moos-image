@@ -316,6 +316,26 @@ class Policy:
         self.bus.emit_signal(None, PRESENCE_PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
                              self.GLib.Variant("(sa{sv}as)", (PRESENCE, properties, [])))
 
+    def has_keyboard(self) -> bool:
+        # A controlling Remote session delivers input independently of KWin's libinput backend.
+        if remote_keyboard(self.remote_dir):
+            return True
+        try:
+            names = self.get(DEVICES_PATH, DEVICES_IFACE, "devicesSysNames")
+        except self.GLib.Error as error:
+            # The --virtual backend exports /VirtualKeyboard but no local input-device manager.
+            # Pausing or disconnecting Remote must still restore the person's previous mode.
+            if error.matches(self.Gio.dbus_error_quark(), self.Gio.DBusError.UNKNOWN_OBJECT):
+                return False
+            raise
+        devices = []
+        for name in names:
+            path = f"{DEVICES_PATH}/{name}"
+            devices.append({key: self.get(path, DEVICE_IFACE, key)
+                            for key in ("sysName", "alphaNumericKeyboard", "enabled")})
+        tablet = self.get(TABLET_PATH, TABLET_IFACE, "tabletMode")
+        return physical_keyboard(devices, tablet)
+
     def evaluate(self):
         self.pending = 0
         try:
@@ -329,13 +349,7 @@ class Policy:
             if not enabled_by_owner(self.config):
                 mode, state = decide(self.get(VK_PATH, VK_IFACE, "mode"), False, state)
             else:
-                devices = []
-                for name in self.get(DEVICES_PATH, DEVICES_IFACE, "devicesSysNames"):
-                    path = f"{DEVICES_PATH}/{name}"
-                    devices.append({key: self.get(path, DEVICE_IFACE, key)
-                                    for key in ("sysName", "alphaNumericKeyboard", "enabled")})
-                tablet = bool(self.get(TABLET_PATH, TABLET_IFACE, "tabletMode"))
-                keyboard = physical_keyboard(devices, tablet) or remote_keyboard(self.remote_dir)
+                keyboard = self.has_keyboard()
                 bar = desktop_bar_by_owner(self.config)
                 locked = keyboard and bar and self.locked()
                 current = int(self.get(VK_PATH, VK_IFACE, "mode"))

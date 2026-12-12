@@ -129,6 +129,28 @@ class PackageAdmission(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.validate(metadata=lambda path: [path.stem, self.data["fixed"], "aarch64", "bad.src.rpm"])
 
+    def test_december_vendor_transaction_keeps_both_source_repairs(self):
+        new = rpm.review("6.11.3-1.fc44")
+        self.assertEqual(new["installed_bases"], ["6.11.3-1.fc44"])
+        self.assertEqual(new["fixed"], "6.11.3-1.1.moos1.fc44")
+        self.assertEqual(rpm.library(new).name, "libQt6Quick.so.6.11.3")
+        for field in ("fixed_itemview_sha256", "fixed_pixmap_sha256"):
+            self.assertEqual(new[field], self.data[field])
+        for version in ("6.11.3-2.fc44", "6.11.3-1.1.moos1.fc44"):
+            with self.assertRaises(ValueError):
+                rpm.review(version)
+        source = self.folder / "vendor.spec"
+        source.write_text("Release: 1%{?dist}\n%description\n%build\n")
+        target = self.folder / "prepared.spec"
+        with self.assertRaises(ValueError):
+            rpm.prepare_spec(source, target, new["base"])
+        with patch.object(rpm, "sha", return_value=new["spec_sha256"]):
+            rpm.prepare_spec(source, target, new["base"])
+        text = target.read_text()
+        self.assertIn("Patch2001: moos-itemview-lifetime.patch", text)
+        self.assertIn("Patch2002: moos-pixmap-shutdown.patch", text)
+        self.assertIn("rpms.py prepared 6.11.3-1.fc44", text)
+
     def test_unknown_installed_base_is_not_downgraded(self):
         # -2 remains a reviewed transaction input, never the new SDK/source.
         for value in ("6.11.2-2.fc44", "6.11.2-4.fc44", "6.12.0-1.fc44", "", self.data["fixed"]):

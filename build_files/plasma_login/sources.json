@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "base": "6.8.3-1.fc44",
-  "fixed": "6.8.3-1.2.moos1.fc44",
+  "base": "6.8.4-1.fc44",
+  "fixed": "6.8.4-1.2.moos1.fc44",
   "arch": "x86_64",
-  "source_url": "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/source/tree/Packages/p/plasma-login-manager-6.8.3-1.fc44.src.rpm",
-  "source_sha256": "5843a4c582d57ce1f84651c32434c3b64fd68bcd272b30b3586199a9a385bc0c",
+  "source_url": "https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/source/tree/Packages/p/plasma-login-manager-6.8.4-1.fc44.src.rpm",
+  "source_sha256": "011c9da6b1c233b7d6cfd8bdb30ce210dd9bf4f862f320f527e830274701e1f8",
   "source_signer": "36f612dcf27f7d1a48a835e4dbfcf71c6d9f90a6",
-  "authentication_source_sha256": "1de31b3aaa0708208c6b5e2a6bb914350e1fbc00e14d7978994f5c5a5b670cfa"
+  "authentication_source_sha256": "bdb41b1b03ef71764f8f7c3f5e8b1df59381592b65cbe63eedd18b77767e1cf7"
 }

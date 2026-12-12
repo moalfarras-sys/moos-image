@@ -91,6 +91,21 @@ class Transaction:
             if scoped != [authority['rule']]:
                 raise RuntimeError('runtime tmpfiles authority drifted: '+str(path))
 
+    def cups_spool_record(self, path, record):
+        # tmpfiles creates a missing directory as 0755 root:root. An RPM
+        # upgrade may already have populated its packaged directory instead.
+        if stat.S_IMODE(path.lstat().st_mode) != 0o1770:
+            return record
+        query = '%{NEVRA}\n[%{FILENAMES} %{FILEMODES:octal} %{FILEUSERNAME} %{FILEGROUPNAME}\n]'
+        header = subprocess.check_output(
+            ['rpm', '--root', str(self.root), '-q', '--qf', query, 'cups'], text=True
+        ).splitlines()
+        entries = [row for row in header[1:] if row.startswith('/var/spool/cups/tmp ')]
+        if (header[:1] != ['cups-1:2.4.20-1.fc44.x86_64']
+                or entries != ['/var/spool/cups/tmp 41770 root lp']):
+            raise RuntimeError('unreviewed CUPS spool RPM metadata')
+        return {**record, 'mode': 0o1770, 'group': 'lp'}
+
     def ssh_migration_authority(self):
         # The native14->16 upgrade runs POSTIN even in an OSTree build and
         # touches this empty completion marker. This is not permission to
@@ -194,6 +209,8 @@ class Transaction:
                 # The final component may be an exact reviewed runtime alias;
                 # every parent is still checked without following a link.
                 owned_path(self.root,str(child.parent.relative_to(self.root)))
+                if rel == 'var/spool/cups/tmp':
+                    record = self.cups_spool_record(child, record)
                 self.require(child,record['kind'],record['mode'],*self.ids(record))
                 self.authority(record)
                 if rel == 'var/lib/.ssh-host-keys-migration':

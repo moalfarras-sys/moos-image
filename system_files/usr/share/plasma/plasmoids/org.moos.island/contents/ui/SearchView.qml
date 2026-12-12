@@ -281,7 +281,7 @@ FocusScope {
                     id: deviceToolsButton
                     objectName: "searchDeviceTools"
                     visible: field.text.length === 0
-                    text: root.local("أدوات الجهاز", "Device tools")
+                    text: root.local("شريط اللمس", "Touch Bar")
                     icon.name: "moos-system-symbolic"
                     display: surface.compact ? PC3.AbstractButton.IconOnly : PC3.AbstractButton.TextBesideIcon
                     Layout.minimumWidth: root.design.targetCompact
@@ -293,7 +293,7 @@ FocusScope {
                     Keys.onTabPressed: event => { surface.focusContent(); event.accepted = true; }
                     Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked(); event.accepted = true; }
                     Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked(); event.accepted = true; }
-                    onClicked: root.openDeviceTools()
+                    onClicked: root.openDeviceTools(deviceToolsButton)
                 }
 
                 PC3.ToolButton {

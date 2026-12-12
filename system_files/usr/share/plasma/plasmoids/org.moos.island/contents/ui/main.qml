@@ -487,12 +487,12 @@ PlasmoidItem {
             onTriggered: root.openVoicePane()
         },
         PlasmaCore.Action {
-            text: root.local("أدوات الجهاز", "Device tools")
+            text: root.local("شريط اللمس", "Touch Bar")
             icon.name: "moos-system-symbolic"
             onTriggered: root.openDeviceTools()
         }
     ]
-    readonly property bool desktopTextFocus: MoKeyboard.PanelState.desktopTextFocus
+    readonly property bool desktopTextFocus: MoKeyboard.PanelState.desktopTextFocus && !MoKeyboard.PanelState.locked
     property bool stripDismissed: false
     onDesktopTextFocusChanged: stripDismissed = false
     readonly property bool showInlineTools: desktopTextFocus && !stripDismissed && !active && !expanded
@@ -523,7 +523,11 @@ PlasmoidItem {
         if (root.popupPage !== "voice" && !voice.pending) voice.result = "";
         openPopupPage("voice");
     }
-    function openDeviceTools() { openPopupPage("tools"); }
+    property Item toolsOpener: null
+    function openDeviceTools(opener) {
+        toolsOpener = opener || null;
+        openPopupPage("tools");
+    }
     function openPopupPage(page) {
         root.queuedRun = "";
         root.popupPage = page;
@@ -1427,7 +1431,13 @@ PlasmoidItem {
                 rtl: root.rtl
                 onBack: {
                     if (root.voiceForeground && root.selectedDetailContext === "") root.openVoicePane();
-                    else root.popupPage = "context";
+                    else {
+                        root.popupPage = "context";
+                        Qt.callLater(() => {
+                            if (root.expanded && root.contextPage && root.toolsOpener?.visible)
+                                root.toolsOpener.forceActiveFocus(Qt.BacktabFocusReason);
+                        });
+                    }
                 }
             }
             onLoaded: if (root.toolsPane && root.expanded) item.focusBack()
@@ -1750,11 +1760,29 @@ PlasmoidItem {
 
             Item { Layout.fillHeight: true }
 
-            PC3.Button {
+            RowLayout {
                 Layout.fillWidth: true
-                text: root.local("فتح مركز موج", "Open Mawj")
-                icon.name: "configure-symbolic"
-                onClicked: Qt.openUrlExternally("moos://app/remote")
+                layoutDirection: root.rtl ? Qt.RightToLeft : Qt.LeftToRight
+                spacing: root.design.space3
+
+                PC3.Button {
+                    id: remoteTouchBar
+                    objectName: "islandRemoteTouchBar"
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: root.design.targetComfortable
+                    text: root.local("شريط اللمس", "Touch Bar")
+                    icon.name: "moos-system-symbolic"
+                    onClicked: root.openDeviceTools(remoteTouchBar)
+                    Keys.onReturnPressed: event => { if (!event.isAutoRepeat) clicked(); event.accepted = true; }
+                    Keys.onEnterPressed: event => { if (!event.isAutoRepeat) clicked(); event.accepted = true; }
+                }
+                PC3.Button {
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: root.design.targetComfortable
+                    text: root.local("فتح مركز موج", "Open Mawj")
+                    icon.name: "configure-symbolic"
+                    onClicked: Qt.openUrlExternally("moos://app/remote")
+                }
             }
         }
 
