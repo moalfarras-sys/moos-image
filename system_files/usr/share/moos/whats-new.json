@@ -1,7 +1,33 @@
 {
  "schema": 1,
- "_": "What a person can SEE or DO after an update, newest first. One entry per user-visible change, written for the owner of the machine, not for a developer: what it is, where it is, and (when MoOS has a route to it) a way to try it now. 'merged' is when the change reached main (a little later is fine, earlier is not: an entry dated before a machine's previous system is never marked new there); a machine marks an entry new when the system it ran BEFORE the update was built earlier than that. tests/test_whats_new.py reads every entry the way MoOS Settings will.",
+ "_": "What a person can SEE or DO after an update, newest first. One entry per user-visible change, written for the owner of the machine, not for a developer: what it is, where it is, and (when MoOS has a route to it) a way to try it now. 'merged' is when the change reached main (a little later is fine, earlier is not: an entry dated before a machine's previous system is never marked new there); a machine marks an entry new when the system it ran BEFORE the update was built earlier than that. tests/test_whats_new.py reads every entry the way MoOS Settings will. The reader refuses a file above 64 KiB, which would hide every card: when a new entry does not fit, retire the oldest cards (Git history keeps them) instead of shortening new ones.",
  "entries": [
+  {
+   "id": "health-quiet-firewall",
+   "merged": "2026-12-16T12:00:00Z",
+   "glyph": "shield",
+   "title": {
+    "ar": "فحص ليلي بلا نافذة كلمة سر",
+    "en": "A nightly check without a password window"
+   },
+   "body": {
+    "ar": "كان فحص الصحة اليومي يسأل عن حالة الجدار الناري بطريقة تفتح نافذة كلمة سر في منتصف الليل. صار يسأل بصمت: يقرأ الحالة حين يُسمح له، وإلا يسجّلها غير مؤكَّدة دون أن يطلب منك شيئاً.",
+    "en": "The daily health check asked for the firewall's state in a way that opened a password window at midnight. It now asks quietly: it reads the state when allowed, and otherwise records it as unconfirmed without asking you for anything."
+   }
+  },
+  {
+   "id": "store-update-reasons",
+   "merged": "2026-12-16T12:00:00Z",
+   "glyph": "install",
+   "title": {
+    "ar": "سبب واضح لكل تحديث لم يكتمل",
+    "en": "A clear reason for every unfinished update"
+   },
+   "body": {
+    "ar": "عندما يحدّث Mo AI تطبيقاتك ويتعذّر تحديث بعضها، يذكر كل تطبيق وسببه، مثل أن ملفاته قيد الاستخدام، فتغلقه وتعيد المحاولة.",
+    "en": "When Mo AI updates your apps and some cannot be updated, it names each app and its reason, such as files in use, so you can close it and retry."
+   }
+  },
   {
    "id": "android-xapk",
    "merged": "2026-12-01T12:00:00Z",
@@ -869,33 +895,6 @@
    }
   },
   {
-   "id": "mira-assistant",
-   "merged": "2026-09-30T00:00:00Z",
-   "glyph": "ai",
-   "title": {
-    "ar": "ميرا صارت مساعدة MoOS",
-    "en": "Mira is now your MoOS assistant"
-   },
-   "body": {
-    "ar": "افتحها بـ Meta+Space. في نافذتها صفحات الكمبيوتر والتطبيقات والنظام والورشة والاتصال والعقل، وتحفظ محادثاتك (Ctrl+H)، وتسألك قبل أن يكتب وكيل البرمجة ملفاً أو يشغّل أمراً. التثبيت والتحديث والإصلاح ينتظر موافقتك في بطاقة، وتسمّي لك كل مكان بالكلمات التي تراها في نافذتها.",
-    "en": "Open her with Meta+Space. Her window has pages for This PC, Apps, System, Workbench, Connect and Brain, keeps your chats (Ctrl+H) and asks you before her coding agent writes a file or runs a command. Installs, updates and repairs wait for your yes on a card, and she names every place by the words her window shows."
-   },
-   "route": "moos://settings/assistant"
-  },
-  {
-   "id": "mira-computer-actions",
-   "merged": "2026-09-30T00:00:00Z",
-   "glyph": "ai",
-   "title": {
-    "ar": "ميرا تعيد التشغيل وتفحص التحديثات وتدير Mo PC Remote",
-    "en": "Mira restarts, checks for updates and runs Mo PC Remote"
-   },
-   "body": {
-    "ar": "اسألها «في تحديث؟» فتفحص دون أن تغيّر شيئاً، أو اطلب منها إعادة التشغيل، أو تشغيل Mo PC Remote وإيقافه والاتصال السريع، أو تثبيت وكلاء البرمجة وحزمة RPM من التنزيلات أو سطح المكتب. بطاقاتها وخطواتها بلغتك، وتقول ماذا سيحدث بعد موافقتك.",
-    "en": "Ask her “is there an update?” and she checks without changing anything, or ask her to restart, to turn Mo PC Remote on or off, to use Fast Remote, or to install coding agents and an RPM from Downloads or your desktop. Her cards and steps speak your language and say what happens after your yes."
-   }
-  },
-  {
    "id": "mira-in-plasma",
    "merged": "2026-09-30T00:00:00Z",
    "glyph": "ai",
@@ -907,104 +906,6 @@
     "ar": "انقر بزر الفأرة الأيمن على ملف في مدير الملفات (Dolphin) واختر «اسأل ميرا عن هذا»، أو على مجلد لتضيفه إلى مشاريع الورشة. وفي بحث الجزيرة يسألها Ctrl+Enter، ومن إعداداتها تستطيع أن تجعلها تبدأ بهدوء في شريط النظام مع تسجيل الدخول.",
     "en": "Right-click a file in the file manager (Dolphin) and choose “Ask Mira about this”, or a folder to add it to your Workbench projects. Ctrl+Enter in the Island search asks her, and her Settings can start her quietly in the tray when you sign in."
    }
-  },
-  {
-   "id": "moai-desktop-hands",
-   "merged": "2026-09-28T12:00:00Z",
-   "glyph": "ai",
-   "title": {
-    "ar": "ميرا صارت تتحكم بالنوافذ وأسطح المكتب",
-    "en": "Mira can now run your windows and desktops"
-   },
-   "body": {
-    "ar": "اطلب من ميرا أن تُظهر نافذة أو تصغّرها أو تكبّرها أو تغلقها بالاسم، أو تنقلها بين أسطح المكتب، أو توقف الموسيقى، أو تقفل الشاشة، أو تضبط تذكيراً، أو تفتح صفحة أو مجلداً. تعرض ما ستفعله، وإغلاق نافذة يسألك أولاً.",
-    "en": "Ask Mira to bring a window forward, minimize, maximize or close it by name, move it between desktops, pause the music, lock the screen, set a reminder, or open a page or folder. She shows what she will do, and closing a window asks first."
-   },
-   "route": "moos://settings/assistant"
-  },
-  {
-   "id": "remote-clipboard-auto-quality",
-   "merged": "2026-09-27T23:02:33Z",
-   "glyph": "video",
-   "title": {
-    "ar": "نسخ ولصق أوضح وصورة تتكيف أسرع",
-    "en": "Clearer copy and paste, faster picture adaptation"
-   },
-   "body": {
-    "ar": "في Mo PC Remote، ينقل زر النسخ النص المحدد من الكمبيوتر إلى جهازك، وينقل زر اللصق نص جهازك إلى الكمبيوتر قبل لصقه. إذا منع المتصفح الوصول للحافظة، تظهر طريقة يدوية. والعودة إلى جودة تلقائية تختار وضوحًا مناسبًا فورًا.",
-    "en": "In Mo PC Remote, Copy brings selected PC text to your device, and Paste sends your device text to the PC before pasting. If the browser blocks clipboard access, a manual path opens. Returning to Auto quality chooses a suitable picture immediately."
-   },
-   "route": "moos://settings/remote"
-  },
-  {
-   "id": "rounded-dock-material",
-   "merged": "2026-09-27T10:29:33Z",
-   "glyph": "ui",
-   "title": {
-    "ar": "حواف ناعمة بكل درجات الزجاج",
-    "en": "Soft dock edges at every glass clarity"
-   },
-   "body": {
-    "ar": "يحتفظ الدوك العائم بحوافه المستديرة حتى بجانب نافذة مكبّرة. ومن ثيمات MoOS جرّب الزجاج الصافي أو المتوازن أو المصمت؛ تبقى الحواف نفسها مع تغيّر وضوح السطح.",
-    "en": "The floating dock keeps its rounded edges beside a maximized window. In MoOS Themes, try Clear, Balanced or Solid glass: the surface changes while its soft edges stay the same."
-   },
-   "route": "moos://settings/themes"
-  },
-  {
-   "id": "hub-widget-reveal",
-   "merged": "2026-09-27T10:29:33Z",
-   "glyph": "spark",
-   "title": {
-    "ar": "حركة قصيرة للويجت، ثم سكون",
-    "en": "A brief widget entrance, then rest"
-   },
-   "body": {
-    "ar": "خيار حركة الويجت في ثيمات MoOS يضيف ظهورًا قصيرًا لبطاقات سطح المكتب، ثم تتوقف. اختر ثابت لإيقافها؛ ويظل تقليل حركة النظام محترمًا.",
-    "en": "Widget motion in MoOS Themes gives desktop cards one brief entrance, then stops. Choose Still to turn it off; the system’s reduced-motion setting is respected."
-   },
-   "route": "moos://settings/themes"
-  },
-  {
-   "id": "remote-current-interface",
-   "merged": "2026-09-27T10:29:33Z",
-   "glyph": "video",
-   "title": {
-    "ar": "واجهة Remote محدثة وتنقّل أوضح",
-    "en": "An up-to-date Remote interface and clearer navigation"
-   },
-   "body": {
-    "ar": "بعد التحديث يحمّل Mo PC Remote واجهته الجديدة بدل إبقاء نسخة قديمة. وأدوات التحكم المخفية لا تعترض التنقّل بلوحة المفاتيح؛ أظهرها عندما تحتاجها.",
-    "en": "After an update, Mo PC Remote loads its new interface instead of keeping an older copy. Hidden controls stay out of keyboard navigation; reveal them when you need them."
-   },
-   "route": "moos://settings/remote"
-  },
-  {
-   "id": "remote-trusted-device-opt-in",
-   "merged": "2026-09-25T17:00:00Z",
-   "glyph": "shield",
-   "title": {
-    "ar": "الثقة بجهاز Remote بقرارك",
-    "en": "You choose whether Remote trusts this device"
-   },
-   "body": {
-    "ar": "عند إعداد Mo PC Remote أو إدخال الرمز، يبدأ خيار الثقة بهذا الجهاز لمدة 30 يوماً غير محدد. فعّله فقط على جهازك الخاص إذا أردت إعادة الاتصال دون الرمز.",
-    "en": "When setting up Mo PC Remote or entering the PIN, 30-day device trust starts unchecked. Select it on your own device if you want to reconnect without the PIN."
-   },
-   "route": "moos://settings/remote"
-  },
-  {
-   "id": "moos-settings-group",
-   "merged": "2026-09-25T09:00:00Z",
-   "glyph": "grid",
-   "title": {
-    "ar": "لـ MoOS مجموعته في إعدادات النظام",
-    "en": "MoOS has its own group in System Settings"
-   },
-   "body": {
-    "ar": "النظرة العامة والتحديث وما الجديد وMo AI وMo PC Remote والاستعادة صارت صفحات في إعدادات النظام، أولها في الشريط الجانبي بجانب الشاشة والصوت والشبكة. في قائمة التطبيقات مدخل واحد اسمه إعدادات MoOS، ويفتحه Meta+I أيضاً.",
-    "en": "Overview, Update, What's new, Mo AI, Mo PC Remote and Recovery are now pages of System Settings, first in its sidebar next to display, sound and network. The app menu has one MoOS Settings entry, and Meta+I opens it too."
-   },
-   "route": "moos://settings/overview"
   }
  ]
 }
