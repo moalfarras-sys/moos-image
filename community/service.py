@@ -37,6 +37,9 @@ from community.proxy import forwarded_ip
 MAX_UPLOAD = 2 * 1024 * 1024
 MAX_BODY = MAX_UPLOAD + 64 * 1024
 MAX_PIXELS = 4_000_000
+# The only decoders an upload ever reaches: Pillow never hands the bytes to
+# its TIFF, GIF, BMP, PDF or other parsers, not even to identify them.
+IMAGE_FORMATS = ('PNG', 'JPEG', 'WEBP')
 MAX_ACCOUNT_IMAGES = 64 * 1024 * 1024
 SESSION_SECONDS = 7 * 24 * 3600
 EDITIONS = {'moos', 'moos-nvidia', 'moos-cloud', 'moos-arm'}
@@ -258,8 +261,8 @@ def normalized_image(data):
     try:
         with warnings.catch_warnings():
             warnings.simplefilter('error', Image.DecompressionBombWarning)
-            with Image.open(io.BytesIO(data)) as image:
-                if image.format not in ('PNG', 'JPEG', 'WEBP') or getattr(image, 'n_frames', 1) != 1:
+            with Image.open(io.BytesIO(data), formats=IMAGE_FORMATS) as image:
+                if image.format not in IMAGE_FORMATS or getattr(image, 'n_frames', 1) != 1:
                     fail(422, 'invalid_image')
                 if image.width * image.height > MAX_PIXELS:
                     fail(413, 'image_too_large')

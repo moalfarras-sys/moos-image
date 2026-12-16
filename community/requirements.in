@@ -1,5 +1,7 @@
-# Versions verified against PyPI on 2026-10-09. Desktop client needs no server dependencies.
+# Versions verified against PyPI on 2026-10-09; Pillow 13.0.0 on 2026-12-16 (12.3.0 has
+# 42 advisories, including JPEG decoder overflows, in the uploads this service decodes).
+# Desktop client needs no server dependencies.
 fastapi==0.143.0
 uvicorn==0.54.0
-Pillow==12.3.0
+Pillow==13.0.0
 argon2-cffi==25.1.0

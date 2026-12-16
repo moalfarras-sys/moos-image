@@ -159,6 +159,20 @@ class Participation(unittest.TestCase):
             self.assertIn(r.status_code,(413,422),r.text)
         self.assertEqual(self.client.get('/v1/threads/'+identity,headers=self.headers['alice']).json()['images'],[])
 
+    def test_unaccepted_formats_never_reach_their_pillow_decoders(self):
+        from PIL import BmpImagePlugin, GifImagePlugin, TiffImagePlugin
+        identity,_=self.thread();route='/v1/threads/'+identity+'/images'
+        for name,plugin in (('TIFF',TiffImagePlugin.TiffImageFile),('GIF',GifImagePlugin.GifImageFile),
+                            ('BMP',BmpImagePlugin.BmpImageFile)):
+            data=io.BytesIO();Image.new('RGB',(8,8),'teal').save(data,format=name)
+            with self.subTest(format=name),patch.object(plugin,'_open',
+                    side_effect=AssertionError(name+' decoder parsed an upload')) as parsed:
+                r=self.client.post(route,content=data.getvalue(),
+                    headers=self.headers['alice'] | {'Idempotency-Key':key()})
+                self.assertEqual(r.status_code,422,r.text)
+                parsed.assert_not_called()
+        self.assertEqual(self.client.get('/v1/threads/'+identity,headers=self.headers['alice']).json()['images'],[])
+
     def test_retry_identity_is_transactional_and_content_changes_are_refused(self):
         identity,body=self.thread()
         repeat=self.client.post('/v1/threads',json=body,headers=self.headers['alice'])
