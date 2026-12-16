@@ -119,14 +119,14 @@ Kirigami.ApplicationWindow {
             }
         }
 
-        QQC2.TabBar {
+        MoUI.TabStrip {
             id: tabs
-            Layout.fillWidth: true
+            Layout.maximumWidth: parent.width
             currentIndex: root.section
             onCurrentIndexChanged: root.section = currentIndex
-            QQC2.TabButton { text: root.local("بلاغاتي", "My conversations"); implicitHeight: 44 }
-            QQC2.TabButton { text: root.local("اقتراحات عامة", "Public suggestions"); implicitHeight: 44 }
-            QQC2.TabButton { text: root.local("الإشعارات", "Notifications"); implicitHeight: 44 }
+            labels: [root.local("بلاغاتي", "My conversations"),
+                     root.local("اقتراحات عامة", "Public suggestions"),
+                     root.local("الإشعارات", "Notifications")]
         }
 
         Panel {

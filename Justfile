@@ -438,6 +438,8 @@ check:
     # controls; an app-local copy cannot silently grow back.
     python3 artwork/extract_moos_brand_palette.py --check
     python3 tests/test_moos_design_core.py
+    # One page-tab control for first-party windows, driven with real keys and clicks.
+    python3 tests/test_tab_strip.py
     python3 tests/test_moos_bloom.py
     python3 tests/test_session_continuity.py
     python3 tests/test_login_handoff.py

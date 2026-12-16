@@ -16,6 +16,19 @@
    }
   },
   {
+   "id": "community-tabs",
+   "merged": "2026-12-16T18:00:00Z",
+   "glyph": "spark",
+   "title": {
+    "ar": "ألسنة مجتمع MoOS بتصميم النظام",
+    "en": "MoOS Community tabs in the system design"
+   },
+   "body": {
+    "ar": "صارت ألسنة بلاغاتي والاقتراحات العامة والإشعارات كبسولات MoOS بلون التمييز، وتتنقّل بينها بالأسهم بترتيب القراءة.",
+    "en": "My conversations, Public suggestions and Notifications are now MoOS capsules in your accent colour, and the arrow keys move between them in reading order."
+   }
+  },
+  {
    "id": "health-quiet-firewall",
    "merged": "2026-12-16T12:00:00Z",
    "glyph": "shield",
