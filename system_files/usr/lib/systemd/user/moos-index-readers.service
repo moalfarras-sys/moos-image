@@ -1,0 +1,16 @@
+[Unit]
+Description=Release file-index snapshots left by programs that exited
+Documentation=file:///usr/libexec/moos-index-policy
+# The greeter account runs no indexer; desktop maintenance stays out of it.
+ConditionUser=!@system
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/moos-index-policy --release-readers
+Nice=10
+IOSchedulingClass=idle
+# Every quarter hour: keep the manager's Starting/Finished lines out of the journal
+# (tests/test_frequent_timer_journal.py); the helper's own release line and any
+# failure stay above notice.
+LogLevelMax=notice
+SyslogLevel=notice

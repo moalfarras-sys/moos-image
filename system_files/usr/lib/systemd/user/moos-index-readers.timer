@@ -1,0 +1,20 @@
+[Unit]
+Description=Check the file index for snapshots left by programs that exited
+Documentation=file:///usr/libexec/moos-index-policy
+# Runs only while the indexer runs: a dead reader's slot pins a snapshot only
+# while baloo_file keeps the index open, and Baloo clears such slots itself
+# each time it opens the index. The overlay ships the vendor-preset link
+# kde-baloo.service.wants/moos-index-readers.timer, so no build step enables it.
+PartOf=kde-baloo.service
+ConditionUser=!@system
+
+[Timer]
+# On 2026-12-16 a killed reader let the index grow 73 GB in under an hour of
+# heavy file churn. A quarter hour bounds that window; each run opens the
+# index read-only, asks LMDB about 126 reader slots and exits.
+OnActiveSec=2min
+OnUnitActiveSec=15min
+AccuracySec=1min
+
+[Install]
+WantedBy=kde-baloo.service
