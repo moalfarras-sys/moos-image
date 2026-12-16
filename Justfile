@@ -440,6 +440,8 @@ check:
     python3 tests/test_moos_design_core.py
     # One page-tab control for first-party windows, driven with real keys and clicks.
     python3 tests/test_tab_strip.py
+    # A disabled MoUI.Button is dimmed once; its label stays readable on every scheme.
+    python3 tests/test_disabled_control_ink.py
     python3 tests/test_moos_bloom.py
     python3 tests/test_session_continuity.py
     python3 tests/test_login_handoff.py

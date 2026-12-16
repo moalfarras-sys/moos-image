@@ -14,11 +14,29 @@ QQC2.AbstractButton {
     property bool compact: false
     property bool motionEnabled: Kirigami.Units.longDuration > 1
 
-    property color surfaceColor: Kirigami.Theme.backgroundColor
+    // A disabled control is dimmed once, by its opacity, over the Active colour
+    // group. Kirigami answers a disabled item with the Disabled group, which the
+    // colour scheme has already faded toward the background (qqc2-desktop-style
+    // PlasmaDesktopTheme::syncColors); dimmed again, the label of a disabled
+    // "دخول" measured 1.3:1 under the KDE owner. The palette keeps the Active
+    // group in every state; Complementary has no palette role and stays Kirigami's.
+    readonly property var activeGroup: {
+        const group = palette.active
+        switch (Kirigami.Theme.colorSet) {
+        case Kirigami.Theme.View: return { text: group.text, background: group.base }
+        case Kirigami.Theme.Button: return { text: group.buttonText, background: group.button }
+        case Kirigami.Theme.Selection: return { text: group.highlightedText, background: group.highlight }
+        case Kirigami.Theme.Tooltip: return { text: group.toolTipText, background: group.toolTipBase }
+        case Kirigami.Theme.Complementary:
+            return { text: Kirigami.Theme.textColor, background: Kirigami.Theme.backgroundColor }
+        default: return { text: group.windowText, background: group.window }
+        }
+    }
+    property color surfaceColor: enabled ? Kirigami.Theme.backgroundColor : activeGroup.background
     property color accentColor: Kirigami.Theme.highlightColor
     property color dangerColor: Kirigami.Theme.negativeTextColor
-    property color textColor: Kirigami.Theme.textColor
-    property color mutedTextColor: Kirigami.Theme.disabledTextColor
+    property color textColor: enabled ? Kirigami.Theme.textColor : activeGroup.text
+    property color mutedTextColor: textColor
     property color accentForegroundColor: Kirigami.Theme.highlightedTextColor
     property color outlineColor: Qt.alpha(textColor, Tokens.glassBorderOpacity)
     property real cornerRadius: Tokens.radiusControl
