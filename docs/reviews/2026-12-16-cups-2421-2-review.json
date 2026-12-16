@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "date": "2026-12-16",
+  "plan": ["P0.1", "P6.7"],
+  "tier": "Tier1 exact stable compose-state review; image builds, a signed candidate and any printing journey remain separate",
+  "originalRefusals": {
+    "prImageGatesRun": 49893458785,
+    "plasmaNextCanaryRun": 49893459187,
+    "pr": 361,
+    "reason": "build_files/plasma_stable/runtime_state.py: unreviewed CUPS spool RPM metadata. The stable distro-sync replaced the base's cups 1:2.4.19-3.fc44 with 1:2.4.21-2.fc44 from Fedora updates; the finalizer admitted the packaged 1770 root:lp /var/spool/cups/tmp only for the reviewed 1:2.4.20-1.fc44. The canary base refused the same way.",
+    "relaxed": "No gate was relaxed and no failed job was rerun."
+  },
+  "bodhi": "FEDORA-2026-c54089fb98, security/medium, stable 2026-12-16: CUPS 2.4.21 (CVE-2026-107885 job-submission timeout DoS, CVE-2026-107655 NULL dereference via job-ticket comments, CVE-2026-118978 stalled chunked HTTP requests) and the fix for 'After update to 2.4.20-1 cups can not create a printer' (rhbz 2596881)",
+  "publisherPackages": [
+    {"name": "cups-2.4.21-2.fc44.x86_64.rpm", "bytes": 1592397, "sha256": "3ee5fc40f189d62ed77187f4d2c52507e0c101f56f5494a63d9c22a6af6c461d"},
+    {"name": "cups-2.4.21-2.fc44.src.rpm", "bytes": 8424676, "sha256": "c65e86dc19e2b45bc5a2a782dfeaec860b00641aabec7712cef2672e43fcce9c"}
+  ],
+  "previousPackages": [
+    {"name": "cups-2.4.20-1.fc44.x86_64.rpm", "bytes": 1588672, "sha256": "1d86e67c754524c3afc1d8a8ce118f2bef6c64c967116a1f9c1e431a168acd0e"},
+    {"name": "cups-2.4.20-1.fc44.src.rpm", "bytes": 8414052, "sha256": "d34b5c12396388dd8f78baff372af49dcbff7f670a0298138e38d6c79bae2e07"}
+  ],
+  "rpmVerification": {
+    "allFourDigestsAndSignatures": "OK",
+    "source": "kojipkgs.fedoraproject.org packages/cups/<version>/<release>/data/signed/6d9f90a6",
+    "keyring": "private rpmdb holding only /etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-44-primary",
+    "signingKeyId": "dbfcf71c6d9f90a6",
+    "trustedFingerprint": "36F612DCF27F7D1A48A835E4DBFCF71C6D9F90A6",
+    "binarySourceRpm": "cups-2.4.21-2.fc44.src.rpm, built 2026-12-14 on a Fedora x86_64 builder"
+  },
+  "source": {
+    "specSha256": {
+      "2.4.20-1": "552ce6d7644c2ebf5dc3d72250cd3b5e19a269df15ab2850f097b823da6ef27f",
+      "2.4.21-2": "b5b533d826bc139b4acb847f4c0084469b671dcdd5409361a3812e46ad5712cd"
+    },
+    "upstreamArchiveSha256": "7ec48cf2a818266a31f8c38cb4c986c689f7776605de83b352a55e7281bea70f",
+    "upstreamSignatureSha256": "eef1e1aaa6042191a4c34ea20e00b7bdf3c0876e133c754177f335ad4dac5306",
+    "specDelta": "Version 2.4.21, Release 2; two new downstream patches applied after the existing set: Patch1000 0001-scheduler-Fix-logical-expression-in-job-priority.patch (0e4ca9d7...) and Patch1001 0001-ippeveprinter-Allow-binding-on-actual-localhost.patch (6cdeef4f...); changelog entries for -1 (2.4.21) and -2. No %files, permission, scriptlet or tmpfiles change."
+  },
+  "binaries": {
+    "spoolEntryBothVersions": ["/var/spool/cups 40710 root lp", "/var/spool/cups/tmp 41770 root lp"],
+    "varEntriesIdentical": true,
+    "filesIdenticalTo20_1": "identical non-build-id file lists with modes and owners (789 paths); only /usr/lib/.build-id links differ",
+    "scriptletsIdentical": "rpm --scripts output byte-identical (sha256 a400274401b489b31e8ce062a65c022223f9bb2d4c207aa1f478cdcaf461d34b); --triggers identical",
+    "tmpfilesAuthority": "usr/lib/tmpfiles.d/cups.conf byte-identical in both (sha256 0a92740def995ee78266f1d461bc018f2574e18fcbb7f433bfbd4d6b981885b5) and still holds the reviewed rule 'd /var/spool/cups/tmp - - - 30d'; cups-lp.conf identical",
+    "requiresDelta": "only the package's own version-release in config(cups), cups-client, cups-filesystem and cups-libs"
+  },
+  "admission": "build_files/plasma_stable/runtime_state.py admits the packaged spool only for cups-1:2.4.21-2.fc44.x86_64 with '/var/spool/cups/tmp 41770 root lp'; tests refuse 2.4.20-1, 2.4.21-1, 2.4.21-3, 2.4.22-1, a 41777 spool, a root:root spool and an aarch64 header.",
+  "arm": "The native ARM edition does not run this x86 stable-compose finalizer; its own image gates qualify the aarch64 cups it installs.",
+  "notClaimed": "No printer, print queue or ippeveprinter journey was run. Whether later finalizer records accept the rest of this distro-sync is decided by the x86 image gates on the next PR run, not by this review."
+}
