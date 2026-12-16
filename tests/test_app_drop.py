@@ -1579,6 +1579,31 @@ class ThroughTheStore(Home):
 
 
 class TheDialogHalf(unittest.TestCase):
+    def test_xapk_requires_each_declared_split_before_asking_to_install(self):
+        namespace = self.cli()
+        with tempfile.TemporaryDirectory() as raw:
+            path = Path(raw) / "editor.xapk"
+            manifest = {"split_apks": [{"file": "base.apk", "id": "base"},
+                                       {"file": "splits/ar.apk", "id": "config.ar"}]}
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("base.apk", b"fixture-base")
+                archive.writestr("manifest.json", json.dumps(manifest))
+            with mock.patch.object(appdrop, "check_source", return_value=path), \
+                    mock.patch.object(appdrop, "WAYDROID_BINARY", sys.executable), \
+                    mock.patch.dict(namespace, {"ask": mock.Mock(return_value=False), "tell": mock.Mock(),
+                                                "storectl": mock.Mock()}):
+                self.assertEqual(namespace["handle"](str(path)), 2)
+                namespace["tell"].assert_called_once_with(namespace["words"]("xapk_split"), error=True)
+                namespace["ask"].assert_not_called()
+                namespace["storectl"].assert_not_called()
+
+            with zipfile.ZipFile(path, "a") as archive:
+                archive.writestr("splits/ar.apk", b"fixture-arabic")
+            self.assertEqual(appdrop.sniff(path), "xapk")
+            parts = appdrop.unpack_xapk(path, Path(raw), lambda: False)
+            self.assertEqual([(name, part.read_bytes()) for name, part in parts],
+                             [("base.apk", b"fixture-base"), ("ar.apk", b"fixture-arabic")])
+
     def test_xapk_extracts_only_private_names_and_refuses_missing_game_data(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)

@@ -978,8 +978,8 @@ do_setup_waydroid() {
 do_setup_gaming() {
     hdr "تجهيز الألعاب" "Set up gaming"
     if ! pc_games_supported; then
-        echo "${Y}ألعاب Windows وبرامجها مبنية لمعالجات x86؛ هذا الجهاز بمعالج ARM ولا يشغّلها. لم يتغير شيء.${N}"
-        echo "${Y}Windows games and programs are built for x86 processors; this ARM computer cannot run them. Nothing changed.${N}"
+        echo "${Y}يتوفر إعداد ألعاب الكمبيوتر على أجهزة MoOS بمعالج x86-64؛ لم يتغير شيء على هذا الجهاز.${N}"
+        echo "${Y}PC gaming setup is available on x86-64 MoOS computers; nothing changed on this one.${N}"
         return 1
     fi
     if ! command -v moos-setup >/dev/null 2>&1; then
@@ -1018,8 +1018,8 @@ do_smart_setup() {
 do_setup_windows() {
     hdr "تجهيز تطبيقات Windows" "Set up Windows apps"
     if ! pc_games_supported; then
-        echo "${Y}ألعاب Windows وبرامجها مبنية لمعالجات x86؛ هذا الجهاز بمعالج ARM ولا يشغّلها. لم يتغير شيء.${N}"
-        echo "${Y}Windows games and programs are built for x86 processors; this ARM computer cannot run them. Nothing changed.${N}"
+        echo "${Y}يتوفر إعداد تطبيقات Windows على أجهزة MoOS بمعالج x86-64؛ لم يتغير شيء على هذا الجهاز.${N}"
+        echo "${Y}Windows app setup is available on x86-64 MoOS computers; nothing changed on this one.${N}"
         return 1
     fi
     need flatpak || return 1

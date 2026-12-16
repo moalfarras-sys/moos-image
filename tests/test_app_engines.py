@@ -261,6 +261,21 @@ echo '{"name":{"ar":"اختبار","en":"Test"},"ready":true,"chosen":{"id":"com
                 self.assertFalse(result["needs_setup"])
                 self.assertEqual(result["preflight"]["code"],"unsupported-windows-architecture")
 
+    def test_unavailable_runtime_does_not_offer_setup_for_an_unsupported_processor(self):
+        windows = next(row for row in DOCUMENT["engines"] if row["id"] == "windows")
+        unavailable = {"ready": False, "needs_setup": False}
+        target = self.pe(machine=0x8664, magic=0x20b)
+        with mock.patch.object(self.engine, "runtime_state", return_value=unavailable):
+            with mock.patch.object(self.engine.platform, "machine", return_value="aarch64"):
+                decision = self.engine.describe(windows, str(target))
+                self.assertEqual(decision["preflight"]["code"], "unsupported-windows-architecture")
+                self.assertFalse(decision["ready"])
+                self.assertIsNone(decision["provision_route"])
+            with mock.patch.object(self.engine.platform, "machine", return_value="x86_64"):
+                decision = self.engine.describe(windows, str(target))
+                self.assertEqual(decision["preflight"]["status"], "unknown")
+                self.assertEqual(decision["provision_route"], "moos://do/setup-windows")
+
     def test_malformed_and_unavailable_inputs_are_unknown(self):
         path = self.pe()
         original = path.read_bytes()
