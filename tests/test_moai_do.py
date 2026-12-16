@@ -491,6 +491,29 @@ with tempfile.TemporaryDirectory() as tmp:
     check(completed.returncode != 0 and "system-wide" in completed.stdout,
           "a failed Store job must fail the action and show the backend's own reason")
 
+    # Update all puts its count in the job message and the actionable reasons on the items.
+    items = [
+        {"id": "chatgpt", "state": "failed", "message_key": "vendor_app_in_use",
+         "message": "The app or its previous version is in use"},
+        {"id": "org.example.Reader", "state": "failed", "message": "Download failed"},
+        {"id": "org.example.Updated", "state": "done", "message": "Updated"},
+    ]
+    (bindir / "moos-storectl").write_text(
+        '#!/bin/sh\nprintf "%s\\n" "$MOOS_TEST_JOB"\nexit 1\n', encoding="utf-8")
+    for state, rows in (("failed", items[:1]), ("partial", items)):
+        store_env["MOOS_TEST_JOB"] = json.dumps(
+            {"state": state, "message": "Update incomplete", "items": rows})
+        completed, _ = store_run(["update-apps"], "y\n")
+        check(completed.returncode == 1 and "Update incomplete" in completed.stdout,
+              "the action must retain the failed or partial Store result")
+        check("chatgpt" in completed.stdout and "قيد الاستخدام" in completed.stdout
+              and "in use" in completed.stdout,
+              "the owner must see which app is in use and why the update cannot finish")
+        if state == "partial":
+            check("org.example.Reader" in completed.stdout and "Download failed" in completed.stdout
+                  and "org.example.Updated" not in completed.stdout,
+                  "only failed items should add their own reason to the update result")
+
 # ── 3b. After an install the app OPENS, whatever kind Mo Store installed ─────
 # launch_app used to try `flatpak run <id>` and then `gtk-launch <id>`. A web app's launcher is
 # org.moos.webapp.<id>, a Windows program's org.moos.windows.<id>, a publisher's app's
