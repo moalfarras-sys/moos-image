@@ -453,7 +453,9 @@ set -uo pipefail
 #      keyboard, helpers for the field and the program, clipboard, resting pill.
 # 206: org.moos.ui gains TabStrip, the shared page tabs first-party windows draw instead of
 #      the platform style's tab shape.
-THEME_REV=206
+# 207: a disabled MoUI.Button is dimmed once, by its opacity, over the Active colour group;
+#      the KDE theme had already given the disabled item its faded Disabled group.
+THEME_REV=207
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}"
 mkdir -p "$state_dir" 2>/dev/null || true
 marker="${state_dir}/moos-ui2-theme-applied.v${THEME_REV}"

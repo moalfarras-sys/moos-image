@@ -26,7 +26,6 @@ MoUI.Button {
     accentColor: win.accent
     dangerColor: win.dangerInk
     textColor: win.txt
-    mutedTextColor: win.txt2
     accentForegroundColor: win.accentText
     outlineColor: win.cardBorder
     leftPadding: design.space4
