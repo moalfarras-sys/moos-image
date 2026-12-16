@@ -10,7 +10,12 @@ import select
 import threading
 import time
 
-POINTER, ABSOLUTE, KEYBOARD, SCROLL, BUTTON = 1, 2, 4, 16, 32
+POINTER, ABSOLUTE, KEYBOARD, TOUCH, SCROLL, BUTTON = 1, 2, 4, 8, 16, 32
+# KWin's connectToEIS takes the portal's device types, not libei capability bits
+# (kwin src/plugins/eis/eisbackend.cpp: keyboard 1, pointer 2, touchscreen 4).
+PORTAL_KEYBOARD, PORTAL_POINTER, PORTAL_TOUCHSCREEN = 1, 2, 4
+# A phone reports at most ten fingers; anything beyond is a client bug, not a hand.
+MAX_TOUCHES = 10
 
 
 class EisInput:
@@ -19,6 +24,9 @@ class EisInput:
         self.lock = threading.RLock()
         self.devices = {}
         self.held = {}
+        # Viewer slot -> (ei_touch, device). A touch belongs to the device that began it:
+        # its motion and lift go there even if KWin adds another device meanwhile.
+        self.touches = {}
         self.sequence = 0
         self.cookie = None
         self.ctx = None
@@ -52,6 +60,13 @@ class EisInput:
             "ei_keymap_get_fd": (C.c_int, [C.c_void_p]),
             "ei_keymap_get_size": (C.c_size_t, [C.c_void_p]),
             "ei_keymap_get_type": (C.c_int, [C.c_void_p]),
+            "ei_device_touch_new": (C.c_void_p, [C.c_void_p]),
+            "ei_touch_down": (None, [C.c_void_p, C.c_double, C.c_double]),
+            "ei_touch_motion": (None, [C.c_void_p, C.c_double, C.c_double]),
+            "ei_touch_up": (None, [C.c_void_p]),
+            # libei falls back to an ordinary lift when the server predates cancellation.
+            "ei_touch_cancel": (None, [C.c_void_p]),
+            "ei_touch_unref": (C.c_void_p, [C.c_void_p]),
         }
         for name in ("x", "y", "width", "height"):
             signatures["ei_region_get_" + name] = (C.c_uint32, [C.c_void_p])
@@ -64,7 +79,10 @@ class EisInput:
             reply, fds = bus.call_with_unix_fd_list_sync(
                 "org.kde.KWin", "/org/kde/KWin/EIS/RemoteDesktop",
                 "org.kde.KWin.EIS.RemoteDesktop", "connectToEIS",
-                GLib.Variant("(i)", (3,)), GLib.VariantType.new("(hi)"),
+                # The phone is this desktop's keyboard, mouse AND touchscreen. Touch is
+                # optional: a compositor that offers none still gets mouse and keys.
+                GLib.Variant("(i)", (PORTAL_KEYBOARD | PORTAL_POINTER | PORTAL_TOUCHSCREEN,)),
+                GLib.VariantType.new("(hi)"),
                 Gio.DBusCallFlags.NO_AUTO_START, 5000, None, None)
             fd_index, self.cookie = reply.unpack()
             fd = fds.get(fd_index)
@@ -91,6 +109,12 @@ class EisInput:
     def ready(self):
         return all(self.device(cap, required=False) for cap in (POINTER, ABSOLUTE, KEYBOARD, BUTTON))
 
+    @property
+    def touch_ready(self):
+        """KWin offers a resumed touchscreen device for this client right now."""
+        with self.lock:
+            return self.device(TOUCH, required=False) is not None
+
     def device(self, cap, required=True):
         for device, resumed in self.devices.items():
             if resumed and self.lib.ei_device_has_capability(device, cap):
@@ -111,7 +135,7 @@ class EisInput:
                     if kind == 3:
                         seat = self.lib.ei_event_get_seat(event)
                         self.lib.ei_seat_bind_capabilities(seat, POINTER, ABSOLUTE,
-                                                           KEYBOARD, SCROLL, BUTTON, C.c_void_p())
+                                                           KEYBOARD, TOUCH, SCROLL, BUTTON, C.c_void_p())
                     elif kind == 5:
                         self.devices[device] = False
                         self.lib.ei_device_ref(device)
@@ -122,6 +146,12 @@ class EisInput:
                     elif kind in (6, 7):
                         self.devices[device] = False
                         self.held = {k: d for k, d in self.held.items() if d != device}
+                        # KWin cancels a paused or removed device's touches itself
+                        # (EisDevice::releasePressedAndTouches); only our handles remain.
+                        for slot, (touch, owner) in list(self.touches.items()):
+                            if owner == device:
+                                del self.touches[slot]
+                                self.lib.ei_touch_unref(touch)
                         if kind == 6:
                             self.devices.pop(device, None)
                             self.lib.ei_device_unref(device)
