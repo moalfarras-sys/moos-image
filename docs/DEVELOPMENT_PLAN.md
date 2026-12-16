@@ -530,7 +530,7 @@ M0 evidence as measured performance or require another local VM image.
 
 | العمل | المكان | الحالة | الخطوة التالية |
 | --- | --- | --- | --- |
-| صيانة Oracle وأربعة إصلاحات | الفرع `fix/oracle-maintenance-20261216` فوق `255df3e2` | يقرأ `moos-health` حالة الجدار الناري دون نافذة كلمة سر. يذكر تقرير المتجر كل تطبيق لم يكتمل تحديثه وسببه. يرفض App Drop حزمة XAPK ناقصة، ويرفض إعداد Windows والألعاب على ARM قبل أي تغيير. أُضيفت بطاقتان في `whats-new.json` وأُزيلت أقدم بطاقات سبتمبر ضمن حد 64 KiB | `just check`، ثم PR، ثم انتظار فحوص المستودع وARM وصورة PR |
+| صيانة Oracle وخمسة إصلاحات | الفرع `fix/oracle-maintenance-20261216` فوق `255df3e2` | يقرأ `moos-health` حالة الجدار الناري دون نافذة كلمة سر. يذكر تقرير المتجر كل تطبيق لم يكتمل تحديثه وسببه. يرفض App Drop حزمة XAPK ناقصة، ويرفض إعداد Windows والألعاب على ARM قبل أي تغيير. أُضيفت بطاقتان في `whats-new.json` وأُزيلت أقدم بطاقات سبتمبر ضمن حد 64 KiB. لم تعد خدمتا `moos-keyboard-policy` و`moos-material-state` تطبعان تحذيرات PyGObject. نجح `just check` في 2312 ثانية | `just check`، ثم PR، ثم انتظار فحوص المستودع وARM وصورة PR |
 | شاشة لمس Mawj عبر EIS | الفرع المحلي `feat/mawj-touchscreen-20261203` (`1e86e573`، غير مكتمل) | الطبقة السفلى فقط في `moremote/agent-linux/mo_remote_eis.py`: قدرة TOUCH، ونوع الجهاز `1\|2\|4` في `connectToEIS`، وتتبع اللمس. توجيه العارض والوكيل لم يُنفَّذ | أكمل التوجيه مع مسجّل خاص، ولا تختبر على مقبس إدخال المالك |
 | PR #356 | `fix/post-update-mawj-dock-20261202` | يوائم فحص ما بعد التحديث مع إزالة تثبيت Mawj من الشريط | راجعه، وحدّث أساسه على main، وادمجه بعد الفحوص |
 | PR #359 | Dependabot في `scripts/workstation/analysis-tools` | يحدّث cross-spawn وrea-agents | طبّق قاعدة أجيال قفل REA في AGENTS.md قبل الدمج |
@@ -558,7 +558,7 @@ M0 evidence as measured performance or require another local VM image.
 3. تحديث القاعدة وSMOCF05 كما سبق، ثم دورة إصدار جديدة.
 4. صقل الهوية الموحدة للتطبيقات المرفقة (M1/M2). افحص بالأدوات الخاصة `scripts/review/render-app.sh` و`scripts/review/*-native.py`، لا بجلسة المالك. احفظ صور قبل/بعد في مسار المهمة لا في الشجرة.
 5. سجل الجلسة: أُزيل تحذيرا PyGObject من `moos-keyboard-policy` (`register_object`) و`moos-material-state`
-   (`GLib.unix_signal_add`) في الفرع `fix/glib-deprecations-20261216`، مع بديل للإصدارات الأقدم. لا يحرّر
+   (`GLib.unix_signal_add`) في فرع الصيانة، مع بديل للإصدارات الأقدم. لا يحرّر
    `moos-reclaim-disk` طبقات تثبّتها حاويات Buildah العاملة القديمة، وتعليقه يمنعه من أي قرار يخص الحاويات.
    إن أُضيف شيء فليكن تقريراً فقط من `podman ps --all --external`؛ يبقى الحذف خطوة يدوية مراجَعة وفق AGENTS.md.
 6. شاشة لمس Mawj.
