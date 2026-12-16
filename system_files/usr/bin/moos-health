@@ -29,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -552,6 +553,54 @@ def broad_app_access(findings):
     return broad
 
 
+def user_firewall_state():
+    # firewalld protects Properties.Get with its config action and can ask Polkit
+    # to display a password dialog even for --state. Check this same bus sender's
+    # authorization without interaction before reading the already running daemon.
+    try:
+        import dbus
+    except ImportError:
+        return "unknown"
+
+    service = "org.fedoraproject.FirewallD1"
+    try:
+        with closing(dbus.SystemBus(private=True)) as bus:
+            def owner():
+                return bus.call_blocking(
+                    "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                    "GetNameOwner", "s", (service,), timeout=2)
+
+            try:
+                daemon = owner()
+            except dbus.DBusException as error:
+                if error.get_dbus_name() == "org.freedesktop.DBus.Error.NameHasNoOwner":
+                    unit = tool(["systemctl", "show", "firewalld.service", "-p", "ActiveState", "--value"],
+                                timeout=2)
+                    if unit and unit.strip() in ("inactive", "failed"):
+                        return "not running"
+                return "unknown"
+
+            subject = ("system-bus-name", {"name": bus.get_unique_name()})
+            granted, challenge, details = bus.call_blocking(
+                "org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority",
+                "org.freedesktop.PolicyKit1.Authority", "CheckAuthorization", "(sa{sv})sa{ss}us",
+                (subject, service + ".config", {}, 0, ""), timeout=2)
+            if not isinstance(granted, dbus.Boolean) or not granted:
+                return "unknown"
+            # A cached interactive authorization can expire before firewalld asks.
+            if (not isinstance(challenge, dbus.Boolean) or challenge or not isinstance(details, dict)
+                    or "polkit.temporary_authorization_id" in details):
+                return "unknown"
+            state = bus.call_blocking(
+                daemon, "/org/fedoraproject/FirewallD1", "org.freedesktop.DBus.Properties",
+                "Get", "ss", (service, "state"), timeout=2)
+            if daemon == owner() and isinstance(state, str):
+                return {"RUNNING": "running", "FAILED": "failed"}.get(state, "unknown")
+    except (dbus.DBusException, OSError, TypeError, ValueError):
+        pass
+    return "unknown"
+
+
 def firewall_state():
     """What firewalld says about itself: "running", "not running", "failed" or "unknown".
 
@@ -560,9 +609,13 @@ def firewall_state():
     code: 0 is running, 252 NOT_RUNNING, 251 RUNNING_BUT_FAILED. Anything else, such as exit 36
     with DBUS_ERROR when the system bus cannot be reached, is unknown and never "off".
     """
+    if shutil.which("firewall-cmd") is None:
+        return None
+    if os.geteuid() != 0:
+        return user_firewall_state()
     result = run(["firewall-cmd", "--state"], timeout=10)
     if result is None:
-        return None if shutil.which("firewall-cmd") is None else "unknown"
+        return "unknown"
     if result.returncode == 0 and result.stdout.strip() == "running":
         return "running"
     return {252: "not running", 251: "failed"}.get(result.returncode, "unknown")
