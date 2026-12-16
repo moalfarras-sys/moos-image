@@ -557,9 +557,10 @@ M0 evidence as measured performance or require another local VM image.
 2. دورة إصدار x86 من main الحالي بـ `scripts/release-candidate.sh --expected-revision <SHA> --promote`، بعد فحص التشغيلات الجارية.
 3. تحديث القاعدة وSMOCF05 كما سبق، ثم دورة إصدار جديدة.
 4. صقل الهوية الموحدة للتطبيقات المرفقة (M1/M2). افحص بالأدوات الخاصة `scripts/review/render-app.sh` و`scripts/review/*-native.py`، لا بجلسة المالك. احفظ صور قبل/بعد في مسار المهمة لا في الشجرة.
-5. إصلاحان صغيران:
-   - `moos-keyboard-policy` يطبع `DeprecationWarning` من `Gio.DBusConnection.register_object`.
-   - `moos-reclaim-disk` لا يحرّر طبقات تثبّتها حاويات Buildah العاملة القديمة. أضف لها إيصالاً، واستثنِ أي بناء جارٍ.
+5. سجل الجلسة: أُزيل تحذيرا PyGObject من `moos-keyboard-policy` (`register_object`) و`moos-material-state`
+   (`GLib.unix_signal_add`) في الفرع `fix/glib-deprecations-20261216`، مع بديل للإصدارات الأقدم. لا يحرّر
+   `moos-reclaim-disk` طبقات تثبّتها حاويات Buildah العاملة القديمة، وتعليقه يمنعه من أي قرار يخص الحاويات.
+   إن أُضيف شيء فليكن تقريراً فقط من `podman ps --all --external`؛ يبقى الحذف خطوة يدوية مراجَعة وفق AGENTS.md.
 6. شاشة لمس Mawj.
 
 تفاصيل دمج الفروع السابقة في [تدقيق PR313](reviews/2026-11-18-unified-oracle-integration.json)، وخطوات التوقيع والتحديث في [عقد الإصدار](../RELEASE.md).

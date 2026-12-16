@@ -517,6 +517,52 @@ class NativeJourney(unittest.TestCase):
         self.call("Remove", "event8")
         self.wait_mode(1)
 
+    def test_the_presence_object_answers_without_a_deprecated_registration(self):
+        """GLib 2.84 deprecated the closure registration PyGObject names register_object, and
+        every session start printed that warning into the owner's journal. The object must
+        answer through register_object_with_closures2 with no warning. A planted copy with the
+        old call first proves this runtime prints the warning at all; without it the clean
+        stderr would prove nothing."""
+        if not shutil.which("gdbus"):
+            self.skipTest("gdbus is not installed")
+        self.no_desktop_bar()
+        self.fake(mode=1, tablet=True)
+        fixed = "register = getattr(self.bus, \"register_object_with_closures2\", None) or self.bus.register_object\n"
+        source = SCRIPT.read_text(encoding="utf-8")
+        self.assertEqual(source.count(fixed), 1, "the registration line this test plants against has changed")
+        mutant = self.tmp / "old-registration"
+        mutant.write_text(source.replace(fixed, "register = self.bus.register_object\n"), encoding="utf-8")
+
+        def answer(script, name):
+            log = self.tmp / f"{name}.stderr"
+            with log.open("w", encoding="utf-8") as stderr:
+                process = self.start([sys.executable, "-s", "-B", str(script)],
+                                     stdout=subprocess.DEVNULL, stderr=stderr)
+            argv = ["gdbus", "call", "--session", "--dest", "org.moos.KeyboardPolicy", "--object-path",
+                    "/KeyboardPolicy", "--method"]
+            deadline, got = time.monotonic() + 10, None
+            while time.monotonic() < deadline and got is None:
+                out = subprocess.run(argv + ["org.freedesktop.DBus.Properties.Get", "org.moos.KeyboardPolicy",
+                                             "PhysicalKeyboard"], env=self.env, capture_output=True, text=True,
+                                     timeout=10)
+                got = out.stdout.strip() if out.returncode == 0 else None
+                if got is None:
+                    time.sleep(0.1)
+            self.assertEqual(got, "(<false>,)", f"{name}: the presence object never answered")
+            subprocess.run(argv + ["org.moos.KeyboardPolicy.SetActiveApp", "org.kde.dolphin"], env=self.env,
+                           check=True, capture_output=True, timeout=10)
+            out = subprocess.run(argv + ["org.freedesktop.DBus.Properties.Get", "org.moos.KeyboardPolicy",
+                                         "ActiveApp"], env=self.env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(out.stdout.strip(), "(<'org.kde.dolphin'>,)", f"{name}: the method closure")
+            process.terminate()
+            process.wait(timeout=5)
+            return log.read_text(encoding="utf-8")
+
+        warning = "register_object is deprecated"
+        if warning not in answer(mutant, "old"):
+            self.skipTest("this PyGObject/GLib does not deprecate register_object")
+        self.assertNotIn(warning, answer(SCRIPT, "fixed"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

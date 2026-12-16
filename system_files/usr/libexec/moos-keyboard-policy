@@ -200,7 +200,10 @@ class Policy:
             '<property name="ActiveApp" type="s" access="read"/>'
             '<method name="SetActiveApp"><arg name="app" type="s" direction="in"/></method>'
             '</interface></node>')
-        self.bus.register_object(PRESENCE_PATH, schema.interfaces[0], self.method_call, self.get_property, None)
+        # PyGObject deprecated register_object for the closures2 form (GLib 2.84); keep the
+        # old call only where that form is absent, as the KRunner helpers do.
+        register = getattr(self.bus, "register_object_with_closures2", None) or self.bus.register_object
+        register(PRESENCE_PATH, schema.interfaces[0], self.method_call, self.get_property, None)
         self.name_id = Gio.bus_own_name_on_connection(self.bus, PRESENCE, Gio.BusNameOwnerFlags.NONE,
                                                       lambda *_: self.republish_context(), None)
         self.bus.signal_subscribe(KWIN, "org.freedesktop.DBus.Properties", "PropertiesChanged", None,
