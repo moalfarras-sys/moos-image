@@ -18,6 +18,7 @@ claims. For cross-engine/system work load the engineering skill's
 agent tasks and a frozen qualification SHA. Preserve all identity, authentication,
 signing, isolation, licences and recovery requirements below. Documentation
 improvement does not itself deliver a new operating system.
+Read [the Oracle checkpoint](docs/RESUME_AR.md) for running checks and storage evidence. A captured window can still be a blank frame. Inspect pixels before accepting the app.
 To resume interrupted work, follow the plan's next-agent handoff: its resume
 protocol, in-flight branch table and blockers come before new work. For
 hardware/performance targets, use the matching plan section; dependency choices

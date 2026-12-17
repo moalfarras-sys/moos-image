@@ -300,6 +300,20 @@ def complaints(log: Path, base: Path) -> dict[str, int]:
     return found
 
 
+def check_frame(path: Path) -> None:
+    """A mapped window can still contain only a dark startup frame."""
+    from PySide6.QtGui import QImage
+    frame = QImage(str(path))
+    if frame.isNull():
+        raise RuntimeError(f"unreadable capture: {path.name}")
+    # Exclude shadows and the title bar. Sample all three channels so that
+    # saturated icons on a dark background still count as content.
+    w, h = frame.width(), frame.height()
+    sample = frame.copy(w // 8, h // 8, max(1, w * 3 // 4), max(1, h * 3 // 4)).scaled(64, 64)
+    if all(max(sample.pixelColor(x, y).getRgb()[:3]) < 16 for y in range(64) for x in range(64)):
+        raise RuntimeError(f"near-black capture: {path.name}, inspect and repeat with a longer --settle")
+
+
 def run_app(kwin: PrivateKWin, key: str, argv: list[str], wrap: list[str], env: dict,
             out: Path, settle: float, timeout: float) -> dict:
     log = out / f"{key}.log"
@@ -334,6 +348,7 @@ def run_app(kwin: PrivateKWin, key: str, argv: list[str], wrap: list[str], env: 
         for index, window in enumerate(new_windows()):
             name = f"{key}-{index}.png"
             window["size"] = kwin.capture(window["id"], out / name)
+            check_frame(out / name)
             window["file"] = name
             result["windows"].append(window)
         result["alive_after_settle"] = app.poll() is None
