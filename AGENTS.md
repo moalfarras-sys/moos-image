@@ -19,6 +19,7 @@ agent tasks and a frozen qualification SHA. Preserve all identity, authenticatio
 signing, isolation, licences and recovery requirements below. Documentation
 improvement does not itself deliver a new operating system.
 Read [the Oracle checkpoint](docs/RESUME_AR.md) for running checks and storage evidence. A captured window can still be a blank frame. Inspect pixels before accepting the app.
+An OSTree checksum diagnosis is not a successful fsck. Compare the bare object with the mounted view and preserve the original refusal. Never remove overlay attributes from the running repository.
 To resume interrupted work, follow the plan's next-agent handoff: its resume
 protocol, in-flight branch table and blockers come before new work. For
 hardware/performance targets, use the matching plan section; dependency choices
