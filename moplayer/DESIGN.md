@@ -190,7 +190,7 @@ The whole tree flips for Arabic: the rail, the shelves, the seek bar, the chevro
 Every offset in this codebase is `EdgeInsetsDirectional` / `start` / `end` —
 never `left` / `right`.
 
-Two things do *not* flip: the timecode (a clock reads left-to-right in every
-language) and the window buttons, which keep the physical position MoOS's own
-decoration puts them in. A user does not re-learn where the close button is
-because they switched the interface to Arabic.
+Timecodes always read left to right. Window actions follow the desktop
+session, independently of the language selected inside MoPlayer. On the
+standard MoOS frame, close is nearest the right edge in Arabic and the left
+edge in English and German. Minimize and maximize follow toward the centre.

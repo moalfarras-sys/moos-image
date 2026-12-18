@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../core/l10n/strings.dart';
 import '../core/theme/app_colors.dart';
 import '../core/theme/app_typography.dart';
 import '../core/theme/motion.dart';
@@ -127,6 +128,12 @@ class WindowCaption extends ConsumerWidget {
     final s = ref.watch(stringsProvider);
     final desktop = ref.watch(desktopServiceProvider);
 
+    // KWin mirrors the desktop's XIA group for Arabic. A language
+    // selected inside MoPlayer affects the catalogue and its labels only.
+    final sessionDirection = Lang.fromSystem(
+      WidgetsBinding.instance.platformDispatcher.locale,
+    ).direction;
+
     return SizedBox(
       height: height,
       child: ColoredBox(
@@ -135,24 +142,15 @@ class WindowCaption extends ConsumerWidget {
         // top edge of the window, where there is nothing behind it to blur,
         // and a blur here would cost a save-layer for an effect with no source.
         color: AppColors.surface1,
-        child: Stack(
-          fit: StackFit.expand,
+        child: Row(
+          textDirection: sessionDirection,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Physical window chrome is not language direction. Reserve the
-            // left edge explicitly, then let the identity/status row below
-            // inherit RTL normally.
-            const Positioned(
-              left: 0,
-              top: 0,
-              bottom: 0,
-              width: windowControlsWidth,
-              child: Directionality(
-                textDirection: TextDirection.ltr,
-                child: _WindowButtons(),
-              ),
+            Directionality(
+              textDirection: sessionDirection,
+              child: const _WindowButtons(),
             ),
-            Positioned.fill(
-              left: windowControlsWidth,
+            Expanded(
               child: Row(
                 children: [
                   const SizedBox(width: Nova.space4),
@@ -416,7 +414,7 @@ class _WindowButtons extends ConsumerWidget {
     final maximized = ref.watch(windowMaximizedProvider);
 
     return Padding(
-      padding: const EdgeInsets.only(left: Nova.space2),
+      padding: const EdgeInsetsDirectional.only(start: Nova.space2),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
