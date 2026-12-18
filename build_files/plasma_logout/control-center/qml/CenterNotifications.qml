@@ -14,6 +14,8 @@ import org.moos.ui as MoUI
 
 Item {
     id: pane
+    LayoutMirroring.enabled: MoUI.Locale.rtl
+    LayoutMirroring.childrenInherit: true
     required property var appletInterface
     signal historyRequested()
     property var modelOverride: null
@@ -77,7 +79,7 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             PC3.Label { text: MoUI.Locale.local("الإشعارات", "Notifications"); font.pixelSize: 18; font.weight: Font.DemiBold; Layout.fillWidth: true }
-            PC3.ToolButton { icon.name: "go-next-symbolic"; implicitWidth: 44; implicitHeight: 44; Accessible.name: MoUI.Locale.local("كل الإشعارات", "All notifications"); onClicked: pane.historyRequested() }
+            PC3.ToolButton { icon.name: MoUI.Locale.rtl ? "go-previous-symbolic" : "go-next-symbolic"; implicitWidth: 44; implicitHeight: 44; Accessible.name: MoUI.Locale.local("كل الإشعارات", "All notifications"); onClicked: pane.historyRequested() }
             PC3.ToolButton { icon.name: "edit-clear-history"; implicitWidth: 44; implicitHeight: 44; enabled: clearHistory.visible; Accessible.name: MoUI.Locale.local("مسح الإشعارات المنتهية", "Clear expired notifications"); onClicked: clearHistory.trigger() }
         }
         ListView {
@@ -87,16 +89,15 @@ Item {
             model: pane.appletInterface.expanded === true ? pane.owner : null
             boundsBehavior: Flickable.StopAtBounds
             QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
-            delegate: Rectangle {
+            delegate: MoUI.NotificationSurface {
                 id: notice
                 required property int index
                 objectName: "centerNotification_" + index
                 required property var model
                 width: ListView.view.width
                 height: content.implicitHeight + 24
-                radius: 16
-                color: Qt.alpha(Kirigami.Theme.textColor, 0.045)
-                border.color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
+                rtl: MoUI.Locale.rtl
+                critical: model.urgency === NotificationManager.Notifications.CriticalUrgency
                 function row() { return pane.owner.index(index, 0); }
                 function behavior() { return model.resident ? NotificationManager.Notifications.None : NotificationManager.Notifications.Close; }
                 ColumnLayout {
@@ -105,12 +106,38 @@ Item {
                     spacing: 6
                     RowLayout {
                         Layout.fillWidth: true
-                        Kirigami.Icon { source: notice.model.applicationIconName || "notifications"; implicitWidth: 22; implicitHeight: 22 }
-                        PC3.Label { Layout.fillWidth: true; text: notice.model.applicationName || ""; textFormat: Text.PlainText; elide: Text.ElideRight; opacity: 0.78; font.pixelSize: 12 }
+                        Rectangle {
+                            objectName: "notificationSource"
+                            implicitWidth: 34
+                            implicitHeight: 34
+                            radius: MoUI.Tokens.radiusControl
+                            color: Qt.alpha(notice.accent, 0.12)
+                            Kirigami.Icon {
+                                anchors.centerIn: parent
+                                source: notice.model.applicationIconName || "notifications"
+                                implicitWidth: 22
+                                implicitHeight: 22
+                            }
+                        }
+                        PC3.Label {
+                            Layout.fillWidth: true
+                            text: notice.model.applicationName || ""
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            font.pixelSize: 14
+                            font.weight: Font.Medium
+                        }
                         PC3.ToolButton { icon.name: "moos-settings-symbolic"; implicitWidth: 44; implicitHeight: 44; visible: notice.model.configurable === true; Accessible.name: MoUI.Locale.local("إعدادات إشعارات التطبيق", "Application notification settings"); onClicked: pane.owner.configure(notice.row()) }
                         PC3.ToolButton { icon.name: "moos-close-symbolic"; implicitWidth: 44; implicitHeight: 44; visible: notice.model.closable === true; Accessible.name: MoUI.Locale.local("إغلاق الإشعار", "Dismiss notification"); onClicked: pane.owner.close(notice.row()) }
                     }
-                    PC3.Label { Layout.fillWidth: true; text: notice.model.summary || ""; textFormat: Text.PlainText; wrapMode: Text.Wrap; font.weight: Font.DemiBold }
+                    PC3.Label {
+                        Layout.fillWidth: true
+                        text: notice.model.summary || ""
+                        visible: text.length > 0
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        font.weight: Font.DemiBold
+                    }
                     PC3.Label { Layout.fillWidth: true; text: notice.model.body || ""; visible: text.length > 0; textFormat: Text.StyledText; wrapMode: Text.Wrap; onLinkActivated: link => Qt.openUrlExternally(link) }
                     PC3.ProgressBar { Layout.fillWidth: true; visible: notice.model.type === NotificationManager.Notifications.JobType; from: 0; to: 100; value: notice.model.percentage || 0 }
                     Flow {

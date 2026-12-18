@@ -455,7 +455,9 @@ set -uo pipefail
 #      the platform style's tab shape.
 # 207: a disabled MoUI.Button is dimmed once, by its opacity, over the Active colour group;
 #      the KDE theme had already given the disabled item its faded Disabled group.
-THEME_REV=207
+# 208: shared native notification surface for Plasma popups and history cards.
+# 209: align the notification accent with the source icon in Arabic sessions.
+THEME_REV=209
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}"
 mkdir -p "$state_dir" 2>/dev/null || true
 marker="${state_dir}/moos-ui2-theme-applied.v${THEME_REV}"

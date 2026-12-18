@@ -6,6 +6,7 @@
 
 import QtQuick
 import QtQuick.Layouts
+import org.moos.ui as MoUI
 
 import org.kde.kquickcontrolsaddons as KQuickAddons
 import org.kde.kirigami as Kirigami
@@ -24,7 +25,7 @@ NotificationsApplet.NotificationWindow {
     // Maximum width the popup can take to not break out of the screen geometry.
     readonly property int availableWidth: NotificationsApplet.Globals.screenRect.width - NotificationsApplet.Globals.popupEdgeDistance * 2 - leftPadding - rightPadding
 
-    readonly property int minimumContentWidth: popupWidth
+    readonly property int minimumContentWidth: Math.min(popupWidth, maximumContentWidth)
     readonly property int maximumContentWidth: Math.min((availableWidth > 0 ? availableWidth : Number.MAX_VALUE), popupWidth * 3)
 
     property alias modelInterface: notificationItem.modelInterface
@@ -81,6 +82,16 @@ NotificationsApplet.NotificationWindow {
             } else {
                 onExited: notificationPopup.hoverExited()
             }
+        }
+
+        MoUI.NotificationSurface {
+            anchors.fill: parent
+            anchors.leftMargin: -notificationPopup.leftPadding + 2
+            anchors.rightMargin: -notificationPopup.rightPadding + 2
+            anchors.topMargin: -notificationPopup.topPadding + 2
+            anchors.bottomMargin: -notificationPopup.bottomPadding + 2
+            rtl: MoUI.Locale.rtl
+            critical: notificationPopup.modelInterface.urgency === NotificationManager.Notifications.CriticalUrgency
         }
 
         // Activate default action when dragging a file over the notification.

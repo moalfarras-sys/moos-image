@@ -29,6 +29,28 @@ def native():
  _,running=block(popup,'                running: {')
  a=popup.index('readonly property bool moosPresentationSuppressed:')+len('readonly property bool moosPresentationSuppressed:')
  suppression=popup[a:popup.index('\n    visible:',a)].strip()
+ # Exercise the actual minimum, maximum and delegate width bindings.
+ start = popup.index('    readonly property int minimumContentWidth:')
+ bounds = popup[start:popup.index('    property alias modelInterface:', start)]
+ width = next(line for line in popup.splitlines() if 'implicitWidth: Math.min(' in line)
+ source = """import QtQuick
+ import QtQuick.Layouts
+ Item {
+     id: notificationPopup
+     property int popupWidth: 360
+     property int availableWidth: 240
+     Item { id: notificationItem; Layout.preferredWidth: 720 }
+ """ + bounds + width + "\n}"
+ for old in (True, False):
+  text = source.replace("Math.min(popupWidth, maximumContentWidth)", "popupWidth") if old else source
+  component = QQmlComponent(engine)
+  component.setData(text.encode(), QUrl())
+  item = component.create()
+  assert item is not None, [e.toString() for e in component.errors()]
+  for available, expected in ((240, 360 if old else 240), (480, 480), (0, 720), (1500, 720)):
+   item.setProperty("availableWidth", available)
+   assert item.property("implicitWidth") == expected, (old, available, item.property("implicitWidth"))
+  item.deleteLater()
  cases=[('represented',{},1,False),('overflow',{'moosNativeVisible':False},0,False),('permanent',{'deadline':0},0,False),
         ('hover',{'hovered':True},0,False),('menu',{'menuOpen':True},0,True),('drag',{'dragging':True},0,True),
         ('drop',{'acceptableDrop':True},0,True),('reply',{'replying':True,'pendingReply':True},0,True),
@@ -80,6 +102,15 @@ class Presentation(unittest.TestCase):
   original_globals=globals_source.replace('\n'+function+'\n','').replace('popup.moosNativeVisible = visible;','popup.visible = visible;').replace('object.moosNativeVisible = true;','object.visible = true;').replace('            moosCenterHistoryVisible: globals.isRepresentedByCenter(notificationId)\n','')
   popup=(PAYLOAD/'NotificationPopup.qml').read_text();start=popup.index('    // Keep delegates, sound');end=popup.index('\n',popup.index('    visible: moosNativeVisible && !moosPresentationSuppressed',start))
   original_popup=(popup[:start]+'    visible: false'+popup[end:]).replace('!notificationPopup.visible && !notificationPopup.moosPresentationSuppressed','!notificationPopup.visible')
+  # Reverse only the reviewed paint and minimum-size changes. All remaining
+  # bytes, including every delegate, event handler and timer, must match KDE.
+  surface = original_popup[original_popup.index('        MoUI.NotificationSurface {'):
+                           original_popup.index('        // Activate default action when dragging')]
+  self.assertEqual(hashlib.sha256(surface.encode()).hexdigest(), "fe5a8d94e0d276f72dfd7cf8f64bc7aae42a24f1ec4ff088189f266fec32af39")
+  original_popup = (original_popup.replace(surface, '', 1)
+                    .replace('import org.moos.ui as MoUI\n', '', 1)
+                    .replace('minimumContentWidth: Math.min(popupWidth, maximumContentWidth)',
+                             'minimumContentWidth: popupWidth', 1))
   for name,data in [('main.qml',main),('global/Globals.qml',original_globals),('NotificationPopup.qml',original_popup)]:
    self.assertEqual(hashlib.sha256(data.encode()).hexdigest(),ORIGINAL[name],name+' changed beyond the reviewed presentation seam')
  def test_native_timeout_and_representation(self):

@@ -373,10 +373,24 @@ Item {
     assert not nc.isError(),[e.toString() for e in nc.errors()]
     notices=nc.createWithInitialProperties({'appletInterface':item.property('host'),'modelOverride':history})
     assert notices is not None,[e.toString() for e in nc.errors()]
-    nw=QQuickWindow();notices.setParentItem(nw.contentItem());notices.setWidth(360);notices.setHeight(520);nw.resize(360,520);nw.show();QTest.qWait(60)
+    nw=QQuickWindow();nw.setColor(palette.color(QPalette.Window));notices.setParentItem(nw.contentItem());notices.setWidth(360);notices.setHeight(520);nw.resize(360,520);nw.show();QTest.qWait(60)
     assert notices.property('presentedCount')==0,'closed center presented notification history'
     item.property('host').setProperty('expanded',True);QTest.qWait(120)
     assert notices.property('presentedCount')==1,'open center did not present notification history'
+    for card_width in (280, 360):
+        notices.setWidth(card_width)
+        nw.resize(card_width, 520)
+        QTest.qWait(120)
+        accent_mark = visual('notificationAccent', notices)
+        source_icon = visual('notificationSource', notices)
+        assert accent_mark and source_icon, 'missing notification identity'
+        assert 0 < accent_mark['x'] < card_width
+        assert (accent_mark['x'] > source_icon['x'] > card_width/2 if '--rtl' in sys.argv
+                else accent_mark['x'] < source_icon['x'] < card_width/2), (accent_mark, source_icon)
+        assert not clipped_text(notices), clipped_text(notices)
+        if os.environ.get('MOOS_CENTER_CAPTURE_DIR'):
+            name = ('ar-' if '--rtl' in sys.argv else 'en-') + scheme
+            assert nw.grabWindow().save(str(capture / f'notification-{name}-{card_width}.png'))
     from PySide6.QtQml import QQmlExpression
     expression=QQmlExpression(engine.rootContext(),notices,'''JSON.stringify((function find(items) {
         for (let i=0;i<items.length;i++) {
