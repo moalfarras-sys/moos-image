@@ -725,8 +725,8 @@ class _MethodTabsState extends State<_MethodTabs> {
   }
 
   void _move(int from, int physicalDelta) {
-    // Arrow keys describe a physical direction. The Row mirrors in Arabic, so
-    // the corresponding enum step mirrors too.
+    // Horizontal movement follows the mirrored order. A two-place
+    // jump swaps rows in the same column in either direction.
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final logicalDelta = rtl ? -physicalDelta : physicalDelta;
     final next = (from + logicalDelta) % _Method.values.length;
@@ -752,21 +752,40 @@ class _MethodTabsState extends State<_MethodTabs> {
         borderRadius: BorderRadius.circular(Nova.radiusControl + 2),
         border: Border.all(color: AppColors.borderSubtle),
       ),
-      child: Row(
-        children: [
-          for (var index = 0; index < tabs.length; index++)
-            Expanded(
-              child: _Tab(
-                label: tabs[index].$2,
-                icon: tabs[index].$3,
-                selected: tabs[index].$1 == widget.method,
-                focusNode: _nodes[index],
-                onTap: () => widget.onChanged(tabs[index].$1),
-                onMoveLeft: () => _move(index, -1),
-                onMoveRight: () => _move(index, 1),
-              ),
-            ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // Keep the four methods in one row when their actual labels fit.
+          // The form is narrower in the two-pane window than in tablet mode.
+          final width = constraints.maxWidth;
+          final room = width / tabs.length - _Tab.iconSize - 3 * Nova.space2;
+          final singleRow = tabs.every(
+            (tab) =>
+                TextPainter.computeMaxIntrinsicWidth(
+                  text: TextSpan(text: tab.$2, style: AppText.button),
+                  textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
+                ).ceil() <=
+                room,
+          );
+          return Wrap(
+            children: [
+              for (var index = 0; index < tabs.length; index++)
+                SizedBox(
+                  width: width / (singleRow ? tabs.length : 2),
+                  child: _Tab(
+                    label: tabs[index].$2,
+                    icon: tabs[index].$3,
+                    selected: tabs[index].$1 == widget.method,
+                    focusNode: _nodes[index],
+                    onTap: () => widget.onChanged(tabs[index].$1),
+                    onMoveLeft: () => _move(index, -1),
+                    onMoveRight: () => _move(index, 1),
+                    onSwitchRow: singleRow ? null : () => _move(index, 2),
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -781,6 +800,7 @@ class _Tab extends StatefulWidget {
     required this.onTap,
     required this.onMoveLeft,
     required this.onMoveRight,
+    required this.onSwitchRow,
   });
 
   final String label;
@@ -790,6 +810,8 @@ class _Tab extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback onMoveLeft;
   final VoidCallback onMoveRight;
+  final VoidCallback? onSwitchRow;
+  static const double iconSize = 16;
 
   @override
   State<_Tab> createState() => _TabState();
@@ -821,6 +843,10 @@ class _TabState extends State<_Tab> {
               widget.onMoveLeft,
           const SingleActivator(LogicalKeyboardKey.arrowRight):
               widget.onMoveRight,
+          if (widget.onSwitchRow case final switchRow?) ...{
+            const SingleActivator(LogicalKeyboardKey.arrowUp): switchRow,
+            const SingleActivator(LogicalKeyboardKey.arrowDown): switchRow,
+          },
         },
         child: FocusableActionDetector(
           focusNode: widget.focusNode,
@@ -846,8 +872,8 @@ class _TabState extends State<_Tab> {
             behavior: HitTestBehavior.opaque,
             child: AnimatedContainer(
               duration: Motion.duration(context, Nova.fast),
-              height: 40,
-              padding: const EdgeInsets.symmetric(horizontal: Nova.space2),
+              constraints: const BoxConstraints(minHeight: 40),
+              padding: const EdgeInsets.all(Nova.space2),
               decoration: BoxDecoration(
                 color: selected
                     ? AppColors.primary
@@ -858,13 +884,12 @@ class _TabState extends State<_Tab> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(widget.icon, size: 16, color: color),
+                  Icon(widget.icon, size: _Tab.iconSize, color: color),
                   const SizedBox(width: Nova.space2),
                   Flexible(
                     child: Text(
                       widget.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
                       style: AppText.button.copyWith(color: color),
                     ),
                   ),

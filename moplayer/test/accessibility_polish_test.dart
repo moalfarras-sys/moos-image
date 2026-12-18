@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -242,6 +243,69 @@ void main() {
   });
 
   group('login method tabs', () {
+    for (final language in Lang.values) {
+      testWidgets('${language.name}: all four method names fit the form', (
+        tester,
+      ) async {
+        final strings = S(language);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+
+        for (final width in [540.0, 1180.0]) {
+          tester.view.physicalSize = Size(width, 900);
+          await tester.pumpWidget(
+            _providerHost(
+              strings: strings,
+              direction: language.direction,
+              child: const LoginScreen(),
+            ),
+          );
+
+          for (final label in [
+            'Xtream',
+            strings.m3u,
+            strings.portal,
+            strings.activation,
+          ]) {
+            final finder = find.bySemanticsLabel(label);
+            final text = find.descendant(
+              of: finder,
+              matching: find.text(label),
+            );
+            final paragraph = tester.renderObject<RenderParagraph>(text);
+            expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+            expect(tester.getSize(finder).height, greaterThanOrEqualTo(40));
+          }
+          final first = find.bySemanticsLabel('Xtream');
+          final portal = find.bySemanticsLabel(strings.portal);
+          if (tester.getTopLeft(portal).dy > tester.getTopLeft(first).dy) {
+            final tab = find.descendant(
+              of: first,
+              matching: find.byType(FocusableActionDetector),
+            );
+            tester
+                .widget<FocusableActionDetector>(tab)
+                .focusNode!
+                .requestFocus();
+            await tester.pump();
+            await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+            await tester.pump();
+            expect(
+              tester.getSemantics(portal).flagsCollection.isFocused,
+              Tristate.isTrue,
+            );
+            await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+            await tester.pump();
+            expect(
+              tester.getSemantics(first).flagsCollection.isSelected,
+              Tristate.isTrue,
+            );
+          }
+        }
+      });
+    }
+
     for (final direction in TextDirection.values) {
       testWidgets('${direction.name}: arrows select and focus the visual peer', (
         tester,
