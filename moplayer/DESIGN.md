@@ -24,8 +24,10 @@ were measured on the owner's station rather than argued.
    4.5:1 whatever the hue (`test/palette_test.dart` pins nine awkward hues),
    and tints the near-black canvas a quarter-strength toward the palette's
    window colour. It watches `kdeglobals` and recolours while running. The
-   surfaces stay near-neutral on purpose: chrome with a strong hue casts it
-   onto the picture beside it.
+   playback canvas stays dark. The title bar uses the desktop's active
+   background and foreground from the WM group. A missing or unreadable
+   pair falls back together. The normal and hover fills must both keep
+   a contrast of at least 4.5 to 1 with the caption and its actions.
 2. **The rail, because MoOS already has a dock.** A maximised MoPlayer stacked
    its floating dock directly above the MoOS Bar — two capsules, both claiming
    to be where you go next. A rail costs no height, nothing scrolls under it,

@@ -137,11 +137,7 @@ class WindowCaption extends ConsumerWidget {
     return SizedBox(
       height: height,
       child: ColoredBox(
-        // The caption and the navigation rail are one frame, in one colour,
-        // around the content panel. Not glass: the caption sits against the
-        // top edge of the window, where there is nothing behind it to blur,
-        // and a blur here would cost a save-layer for an effect with no source.
-        color: AppColors.surface1,
+        color: AppColors.palette.caption.background,
         child: Row(
           textDirection: sessionDirection,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -192,6 +188,7 @@ class _SearchPillState extends State<_SearchPill> {
 
   @override
   Widget build(BuildContext context) {
+    final caption = AppColors.palette.caption;
     final width = MediaQuery.sizeOf(context).width;
     if (width < 900) return const SizedBox.shrink();
     return Semantics(
@@ -210,24 +207,20 @@ class _SearchPillState extends State<_SearchPill> {
             width: width < 1200 ? 240 : 320,
             padding: const EdgeInsets.symmetric(horizontal: Nova.space3),
             decoration: BoxDecoration(
-              color: _hovered ? AppColors.surface3 : AppColors.surface2,
+              color: _hovered ? caption.hover : caption.plate,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.borderSubtle),
+              border: Border.all(color: caption.edge),
             ),
             child: Row(
               children: [
-                Icon(
-                  Icons.search_rounded,
-                  size: 17,
-                  color: AppColors.textMuted,
-                ),
+                Icon(Icons.search_rounded, size: 17, color: caption.foreground),
                 const SizedBox(width: Nova.space2),
                 Expanded(
                   child: Text(
                     widget.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppText.caption.copyWith(color: AppColors.textMuted),
+                    style: AppText.caption.copyWith(color: caption.foreground),
                   ),
                 ),
                 Container(
@@ -237,12 +230,15 @@ class _SearchPillState extends State<_SearchPill> {
                   ),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: AppColors.borderStrong),
+                    border: Border.all(color: caption.edge),
                   ),
                   child: Text(
                     'Ctrl F',
                     textDirection: TextDirection.ltr,
-                    style: AppText.caption.copyWith(fontSize: 10.5),
+                    style: AppText.caption.copyWith(
+                      fontSize: 10.5,
+                      color: caption.foreground,
+                    ),
                   ),
                 ),
               ],
@@ -299,6 +295,7 @@ class _HomeButtonState extends State<_HomeButton> {
   @override
   Widget build(BuildContext context) {
     final title = widget.title;
+    final ink = AppColors.palette.caption.foreground;
     final identity = Padding(
       padding: const EdgeInsets.symmetric(horizontal: Nova.space2),
       child: title != null
@@ -306,7 +303,7 @@ class _HomeButtonState extends State<_HomeButton> {
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppText.section.copyWith(fontSize: 16),
+              style: AppText.section.copyWith(fontSize: 16, color: ink),
             )
           : Row(
               mainAxisSize: MainAxisSize.min,
@@ -318,6 +315,7 @@ class _HomeButtonState extends State<_HomeButton> {
                 Text(
                   'MoPlayer',
                   style: AppText.control.copyWith(
+                    color: ink,
                     fontWeight: FontWeight.w600,
                     letterSpacing: 0.2,
                   ),
@@ -367,7 +365,10 @@ class _SourceStatus extends ConsumerWidget {
     if (playlist == null) return const SizedBox.shrink();
 
     final online = ref.watch(connectivityProvider).value ?? true;
-    final color = online ? AppColors.success : AppColors.warning;
+    final caption = AppColors.palette.caption;
+    final color = caption.action(
+      online ? AppColors.success : AppColors.warning,
+    );
 
     return Tooltip(
       message: online ? s.connected : s.offline,
@@ -390,7 +391,7 @@ class _SourceStatus extends ConsumerWidget {
             constraints: const BoxConstraints(maxWidth: 220),
             child: Text(
               playlist.name,
-              style: AppText.caption,
+              style: AppText.caption.copyWith(color: caption.foreground),
               overflow: TextOverflow.ellipsis,
               maxLines: 1,
             ),
@@ -470,41 +471,26 @@ class _WindowButtonState extends State<_WindowButton> {
   bool _focused = false;
   bool _pressed = false;
 
-  Color get _semanticColor {
-    switch (widget.kind) {
-      case _WindowButtonKind.close:
-        return AppColors.danger;
-      case _WindowButtonKind.maximize:
-      case _WindowButtonKind.restore:
-        return AppColors.primary;
-      case _WindowButtonKind.minimize:
-        return AppColors.textSecondary;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final active = _hovered || _focused || _pressed;
-    final semantic = _semanticColor;
-    final plateColor = switch ((widget.kind, active, _pressed)) {
-      (_, _, true) => semantic.withValues(alpha: 0.82),
-      (_WindowButtonKind.close, true, false) => semantic.withValues(
-        alpha: 0.20,
-      ),
-      (_WindowButtonKind.maximize, true, false) ||
-      (
-        _WindowButtonKind.restore,
-        true,
-        false,
-      ) => semantic.withValues(alpha: 0.18),
-      (_WindowButtonKind.minimize, true, false) => AppColors.surface3,
-      _ => AppColors.surface2,
+    final caption = AppColors.palette.caption;
+    final semantic = switch (widget.kind) {
+      _WindowButtonKind.close => caption.action(AppColors.danger),
+      _WindowButtonKind.maximize ||
+      _WindowButtonKind.restore => caption.action(AppColors.primary),
+      _WindowButtonKind.minimize => caption.foreground,
     };
+    final plateColor = _pressed
+        ? semantic
+        : active
+        ? caption.hover
+        : caption.plate;
     final glyphColor = _pressed
-        ? AppColors.surface0
+        ? caption.background
         : active
         ? semantic
-        : AppColors.textSecondary;
+        : caption.foreground;
 
     return Tooltip(
       message: widget.tooltip,
@@ -545,10 +531,10 @@ class _WindowButtonState extends State<_WindowButton> {
                       borderRadius: BorderRadius.circular(6.2),
                       border: Border.all(
                         color: _focused
-                            ? AppColors.focus
+                            ? semantic
                             : active
                             ? semantic.withValues(alpha: 0.34)
-                            : AppColors.borderSubtle,
+                            : caption.edge,
                         width: _focused ? 2 : 1,
                       ),
                     ),
