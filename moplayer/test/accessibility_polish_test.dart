@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -186,54 +187,125 @@ void main() {
       expect(find.bySemanticsLabel(strings.windowMaximize), findsOneWidget);
     });
 
-    testWidgets('window actions stay physical-left and at least 40 px', (
-      tester,
-    ) async {
-      final rects = <TextDirection, List<Rect>>{};
+    for (final session in Lang.values) {
+      testWidgets(
+        '${session.name}: window actions follow the desktop, not the content',
+        (tester) async {
+          tester.platformDispatcher.localeTestValue = session.locale;
+          addTearDown(tester.platformDispatcher.clearLocaleTestValue);
+          List<Rect>? previous;
 
-      for (final direction in TextDirection.values) {
-        final strings = S(direction == TextDirection.rtl ? Lang.ar : Lang.en);
-        await tester.pumpWidget(
-          _providerHost(
-            strings: strings,
-            direction: direction,
-            child: const Align(
-              alignment: Alignment.topCenter,
-              child: WindowCaption(),
-            ),
-          ),
-        );
+          for (final direction in TextDirection.values) {
+            final strings = S(
+              direction == TextDirection.rtl ? Lang.ar : Lang.en,
+            );
+            await tester.pumpWidget(
+              _providerHost(
+                strings: strings,
+                direction: direction,
+                child: const Align(
+                  alignment: Alignment.topCenter,
+                  child: WindowCaption(),
+                ),
+              ),
+            );
 
-        final labels = [
-          strings.windowClose,
-          strings.windowMinimize,
-          strings.windowMaximize,
-        ];
-        rects[direction] = [
-          for (final label in labels)
-            tester.getRect(find.bySemanticsLabel(label)),
-        ];
-
-        for (final rect in rects[direction]!) {
-          expect(rect.width, greaterThanOrEqualTo(40));
-          expect(rect.height, greaterThanOrEqualTo(40));
-          expect(
-            rect.right,
-            lessThanOrEqualTo(WindowCaption.windowControlsWidth),
-          );
-        }
-      }
-
-      final ltr = rects[TextDirection.ltr]!;
-      final rtl = rects[TextDirection.rtl]!;
-      for (var index = 0; index < ltr.length; index++) {
-        expect(rtl[index].left, closeTo(ltr[index].left, 0.01));
-        expect(rtl[index].top, closeTo(ltr[index].top, 0.01));
-      }
-    });
+            final caption = tester.getRect(find.byType(WindowCaption));
+            final buttons = [
+              for (final label in [
+                strings.windowClose,
+                strings.windowMinimize,
+                strings.windowMaximize,
+              ])
+                tester.getRect(find.bySemanticsLabel(label).hitTestable()),
+            ];
+            final rtl = session.direction == TextDirection.rtl;
+            var previousEnd = 0.0;
+            for (final rect in buttons) {
+              expect(rect.width, greaterThanOrEqualTo(40));
+              expect(rect.height, greaterThanOrEqualTo(40));
+              final start = rtl
+                  ? caption.right - rect.right
+                  : rect.left - caption.left;
+              expect(start, greaterThanOrEqualTo(previousEnd));
+              previousEnd = start + rect.width;
+              expect(
+                previousEnd,
+                lessThanOrEqualTo(WindowCaption.windowControlsWidth),
+              );
+            }
+            if (previous != null) expect(buttons, previous);
+            previous = buttons;
+          }
+        },
+      );
+    }
   });
 
   group('login method tabs', () {
+    for (final language in Lang.values) {
+      testWidgets('${language.name}: all four method names fit the form', (
+        tester,
+      ) async {
+        final strings = S(language);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+
+        for (final width in [540.0, 1180.0]) {
+          tester.view.physicalSize = Size(width, 900);
+          await tester.pumpWidget(
+            _providerHost(
+              strings: strings,
+              direction: language.direction,
+              child: const LoginScreen(),
+            ),
+          );
+
+          for (final label in [
+            'Xtream',
+            strings.m3u,
+            strings.portal,
+            strings.activation,
+          ]) {
+            final finder = find.bySemanticsLabel(label);
+            final text = find.descendant(
+              of: finder,
+              matching: find.text(label),
+            );
+            final paragraph = tester.renderObject<RenderParagraph>(text);
+            expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+            expect(tester.getSize(finder).height, greaterThanOrEqualTo(40));
+          }
+          final first = find.bySemanticsLabel('Xtream');
+          final portal = find.bySemanticsLabel(strings.portal);
+          if (tester.getTopLeft(portal).dy > tester.getTopLeft(first).dy) {
+            final tab = find.descendant(
+              of: first,
+              matching: find.byType(FocusableActionDetector),
+            );
+            tester
+                .widget<FocusableActionDetector>(tab)
+                .focusNode!
+                .requestFocus();
+            await tester.pump();
+            await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+            await tester.pump();
+            expect(
+              tester.getSemantics(portal).flagsCollection.isFocused,
+              Tristate.isTrue,
+            );
+            await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+            await tester.pump();
+            expect(
+              tester.getSemantics(first).flagsCollection.isSelected,
+              Tristate.isTrue,
+            );
+          }
+        }
+      });
+    }
+
     for (final direction in TextDirection.values) {
       testWidgets('${direction.name}: arrows select and focus the visual peer', (
         tester,

@@ -93,6 +93,53 @@ BackgroundNormal=216,235,231
     expect(palette.canvas.computeLuminance(), lessThan(0.02));
   });
 
+  group('desktop frame', () {
+    Palette frame(String pair) => Palette.fromKdeglobals(
+      '[General]\nAccentColor=78,215,200\n[WM]\n$pair',
+    )!;
+
+    test(
+      'a frame-only change invalidates the palette without tinting video',
+      () {
+        const pair = 'activeBackground=224,223,245\nactiveForeground=23,48,46';
+        final light = frame(pair);
+        final dark = frame(
+          'activeBackground=26,30,44\nactiveForeground=236,239,250',
+        );
+        expect(light.caption.background, const Color(0xFFE0DFF5));
+        expect(light.caption.foreground, const Color(0xFF17302E));
+        expect(light.canvas, dark.canvas);
+        expect(light, isNot(dark));
+        expect(light, frame(pair));
+        expect(light.hashCode, frame(pair).hashCode);
+        for (final caption in [light.caption, dark.caption]) {
+          for (final color in [...accents.values, const Color(0xFFFF6B7A)]) {
+            final ink = caption.action(color);
+            for (final fill in [
+              caption.background,
+              caption.plate,
+              caption.hover,
+            ]) {
+              expect(Palette.contrast(ink, fill), greaterThanOrEqualTo(4.5));
+            }
+          }
+        }
+      },
+    );
+
+    test('partial or low-contrast pairs keep the readable fallback', () {
+      for (final pair in [
+        'activeBackground=240,240,240',
+        'activeBackground=240,240,240\nactiveForeground=bad',
+        'activeBackground=240,240,240\nactiveForeground=220,220,220',
+      ]) {
+        final palette = frame(pair);
+        expect(palette.caption.background, palette.surface1);
+        expect(palette.caption.readable(palette.caption.foreground), isTrue);
+      }
+    });
+  });
+
   test('an unreadable file yields no palette rather than a crash', () {
     expect(Palette.fromKdeglobals(''), isNull);
     expect(Palette.fromKdeglobals('[General]\nAccentColor=nope'), isNull);

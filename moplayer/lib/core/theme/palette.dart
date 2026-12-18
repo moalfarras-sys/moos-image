@@ -3,6 +3,43 @@ import 'dart:math' as math;
 
 import 'package:flutter/painting.dart';
 
+/// The desktop title bar surrounds a separate, dark playback canvas.
+/// Keep text readable on the actual button fills, including hover.
+class CaptionColors {
+  CaptionColors._(this.background, this.foreground)
+    : plate = Color.lerp(background, foreground, 0.075)!,
+      hover = Color.lerp(background, foreground, 0.14)!,
+      edge = Color.lerp(background, foreground, 0.18)!;
+
+  final Color background;
+  final Color foreground;
+  final Color plate;
+  final Color hover;
+  final Color edge;
+
+  static CaptionColors? fromDesktop(Color? background, Color? foreground) {
+    if (background == null || foreground == null) return null;
+    final colors = CaptionColors._(background, foreground);
+    return colors.readable(foreground) ? colors : null;
+  }
+
+  bool readable(Color color) => [
+    background,
+    plate,
+    hover,
+  ].every((fill) => Palette.contrast(color, fill) >= 4.5);
+
+  /// Keep the hue of a control where possible. Bright player colours
+  /// (such as the mint accent) can disappear on a light title bar.
+  Color action(Color color) {
+    for (var step = 0; step < 10; step++) {
+      final tone = Color.lerp(color, foreground, step / 10)!;
+      if (readable(tone)) return tone;
+    }
+    return foreground;
+  }
+}
+
 /// The colours MoPlayer is drawn in *on this desktop*.
 ///
 /// MoPlayer is part of MoOS, and MoOS has one colour system with several
@@ -30,6 +67,7 @@ class Palette {
     required this.surface2,
     required this.surface3,
     required this.surfaceWarm,
+    required this.caption,
     this.schemeName,
   });
 
@@ -37,6 +75,7 @@ class Palette {
   factory Palette.from({
     required Color accent,
     Color? tint,
+    CaptionColors? caption,
     PaletteSource source = PaletteSource.system,
     String? schemeName,
   }) {
@@ -66,6 +105,7 @@ class Palette {
     final wash = tint ?? const Color(0xFF14191C);
     Color mix(Color a, Color b, double t) => Color.lerp(a, b, t)!;
     final canvas = mix(ink, wash, 0.22);
+    final panel = mix(canvas, const Color(0xFFFFFFFF), 0.035);
 
     return Palette._(
       source: source,
@@ -74,7 +114,8 @@ class Palette {
       accentDeep: deep,
       onAccent: _readableOn([bright, base, deep]),
       canvas: canvas,
-      surface1: mix(canvas, const Color(0xFFFFFFFF), 0.035),
+      surface1: panel,
+      caption: caption ?? CaptionColors._(panel, const Color(0xFFF3F5F9)),
       surface2: mix(canvas, const Color(0xFFFFFFFF), 0.065),
       surface3: mix(canvas, const Color(0xFFFFFFFF), 0.11),
       surfaceWarm: mix(canvas, base, 0.10),
@@ -110,6 +151,7 @@ class Palette {
   final Color surface2;
   final Color surface3;
   final Color surfaceWarm;
+  final CaptionColors caption;
 
   /// The desktop colour scheme this was read from, if any.
   final String? schemeName;
@@ -147,10 +189,18 @@ class Palette {
       other is Palette &&
       other.source == source &&
       other.accent == accent &&
-      other.canvas == canvas;
+      other.canvas == canvas &&
+      other.caption.background == caption.background &&
+      other.caption.foreground == caption.foreground;
 
   @override
-  int get hashCode => Object.hash(source, accent, canvas);
+  int get hashCode => Object.hash(
+    source,
+    accent,
+    canvas,
+    caption.background,
+    caption.foreground,
+  );
 
   // ── Reading the desktop ────────────────────────────────────────────────────
 
@@ -201,14 +251,17 @@ class Palette {
         _rgb(groups['Colors:Selection']?['BackgroundNormal']);
     if (accent == null) return null;
     final window = _rgb(groups['Colors:Window']?['BackgroundNormal']);
-    // A light scheme's window colour would wash the canvas out; only a dark
-    // one is a useful tint for a player that is always dark.
+    // Only dark window colours tint video. The caption has its own WM pair.
     final tint = (window != null && window.computeLuminance() < 0.2)
         ? window
         : null;
     return Palette.from(
       accent: accent,
       tint: tint,
+      caption: CaptionColors.fromDesktop(
+        _rgb(groups['WM']?['activeBackground']),
+        _rgb(groups['WM']?['activeForeground']),
+      ),
       schemeName: general['ColorScheme'],
     );
   }
