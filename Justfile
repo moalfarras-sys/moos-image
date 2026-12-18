@@ -283,6 +283,7 @@ check:
     # Execute the real signed-origin parser against rpm-ostree-shaped fixtures;
     # string checks cannot detect a JSON path that is absent on deployed MoOS.
     python3 tests/test_moos_verify_origin.py
+    python3 tests/test_ostree_origin.py
     # Troubleshooting reports must not commit an owner's phone number or an
     # allow-all phone-channel policy as though it were a safe product default.
     python3 tests/test_docs_privacy.py
