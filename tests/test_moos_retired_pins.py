@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BAR_APPLY = ROOT / "system_files/usr/bin/moos-bar-apply"
 BAR_CONF = ROOT / "system_files/usr/share/moos/moos-bar.conf"
 APPLY_THEME = ROOT / "system_files/usr/bin/moos-apply-theme"
+POST_UPDATE = ROOT / "tests/post-update-check.sh"
 
 FAKE_SHELL = r'''
 const fs = require("fs");
@@ -128,6 +129,40 @@ class RetiredPins(unittest.TestCase):
         self.assertIn('if moos-bar-apply retire-pins >>"$log" 2>&1; then', caller, "marked only on success")
         self.assertLess(theme.index("retired_pins_marker="), theme.index('\nif [ -e "$marker" ]; then'),
                         "runs before the revision fast path, so a failed attempt retries at the next login")
+
+    def test_post_update_accepts_mawj_retirement_and_personal_repinning(self):
+        source = POST_UPDATE.read_text()
+        start = source.index('head_ "The dock actually has MoOS')
+        end = source.index('head_ "The disk cannot fill itself"', start)
+        dock_check = source[start:end]
+        commands = r'''
+head_() { :; }
+ok() { :; }
+bad() { printf '%s\n' "$1"; failures=$((failures + 1)); }
+kreadconfig6() { printf '%s\n' "$DOCK_LAUNCHERS"; }
+failures=0
+'''
+        seed = next(line for line in BAR_CONF.read_text().splitlines() if line.startswith("defaultLaunchers="))
+        default_pins = seed.split("=", 1)[1]
+        moai = "applications:org.moos.moai.desktop"
+        moplayer = "applications:org.moos.moplayer.desktop"
+        mawj = "applications:org.moos.remote.desktop"
+        cases = [
+            (default_pins, None),
+            (f"{default_pins},{mawj}", None),
+            (f"{moai},{mawj}", "org.moos.moplayer"),
+            (moplayer, "org.moos.moai"),
+        ]
+        for launchers, missing_app in cases:
+            with self.subTest(launchers=launchers):
+                result = subprocess.run(
+                    ["bash", "-c", commands + dock_check + 'exit "$failures"'],
+                    env={**self.env, "DOCK_LAUNCHERS": launchers},
+                    capture_output=True, text=True, timeout=5,
+                )
+                self.assertEqual(result.returncode, int(missing_app is not None), result.stdout + result.stderr)
+                if missing_app:
+                    self.assertIn(missing_app + " is NOT in the dock", result.stdout)
 
 
 if __name__ == "__main__":

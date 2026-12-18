@@ -803,9 +803,9 @@ fi
 
 head_ "The dock actually has MoOS's apps in it"
 
-# The image has pinned MoPlayer and Mo PC Remote in layout.js for a long time, and the
-# maintainer's dock still did not have them: a layout template only runs for a user with no
-# panel. So ask the dock the user is looking at, not the file we shipped.
+# A layout template only runs for a user with no panel, so inspect the current
+# dock. Mo AI and MoPlayer remain required pins. Mawj is available through the
+# app menu and the retired seed is optional for users who choose to pin it.
 dock="$(kreadconfig6 --file plasma-org.kde.plasma.desktop-appletsrc \
         --group Containments --group 52 --group Applets --group 54 \
         --group Configuration --group General --key launchers 2>/dev/null)"
@@ -813,7 +813,7 @@ dock="$(kreadconfig6 --file plasma-org.kde.plasma.desktop-appletsrc \
 if [ -z "$dock" ]; then
     printf '  · could not read the dock (no panel config?) — skipped\n'
 else
-    for app in org.moos.moai org.moos.moplayer org.moos.remote; do
+    for app in org.moos.moai org.moos.moplayer; do
         case "$dock" in
             *"${app}.desktop"*) ok "${app} is pinned in the dock" ;;
             *) bad "${app} is NOT in the dock — moos-apply-theme's reconcile did not reach this user (a THEME_REV bump + relogin is what applies it)" ;;
