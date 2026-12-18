@@ -1,0 +1,65 @@
+--- a/glnx-xattrs.c
++++ b/glnx-xattrs.c
+@@ -105,6 +105,7 @@
+           goto out;
+         }
+-      if (bytes_read == 0)
+-        continue;
++      /* An empty attribute still has a name. Read it again with nonzero
++       * capacity so growth either returns data or triggers the ERANGE retry. */
++      bytes_read = MAX (bytes_read, 1);
+
+       buf = g_malloc (bytes_read);
+@@ -127,5 +128,5 @@
+         }
+
+-      bytes = g_bytes_new_take (g_steal_pointer (&buf), bytes_read);
++      bytes = g_bytes_new_take (g_steal_pointer (&buf), r);
+       g_variant_builder_add (builder, "(@ay@ay)",
+                              g_variant_new_bytestring (p),
+--- a/tests/test-libglnx-xattrs.c
++++ b/tests/test-libglnx-xattrs.c
+@@ -275,4 +275,36 @@
+ }
+
++static void
++test_empty_xattr (void)
++{
++  g_autoptr(GError) error = NULL;
++  g_autofree char *path = NULL;
++  glnx_autofd int fd = g_file_open_tmp ("glnx-origin-XXXXXX", &path, &error);
++  g_assert_no_error (error);
++  g_assert_cmpint (fsetxattr (fd, "user.empty", "", 0, 0), ==, 0);
++  g_assert_cmpint (fsetxattr (fd, "user.full", "abc", 3, 0), ==, 0);
++
++  g_autoptr(GVariant) by_fd = NULL;
++  g_autoptr(GVariant) by_name = NULL;
++  g_assert_true (glnx_fd_get_all_xattrs (fd, &by_fd, NULL, &error));
++  g_assert_true (glnx_dfd_name_get_all_xattrs (AT_FDCWD, path, &by_name, NULL, &error));
++  g_assert_cmpint (unlink (path), ==, 0);
++  g_assert_true (g_variant_equal (by_fd, by_name));
++
++  gboolean empty = FALSE, full = FALSE;
++  for (gsize i = 0; i < g_variant_n_children (by_fd); i++)
++    {
++      const char *name;
++      g_autoptr(GVariant) value = NULL;
++      g_variant_get_child (by_fd, i, "(^&ay@ay)", &name, &value);
++      if (g_str_equal (name, "user.empty"))
++        empty = g_variant_get_size (value) == 0;
++      if (g_str_equal (name, "user.full"))
++        full = g_variant_get_size (value) == 3 && memcmp (g_variant_get_data (value), "abc", 3) == 0;
++    }
++  g_assert_true (full);
++  g_assert_true (empty);
++}
++
+ int main (int argc, char **argv)
+ {
+@@ -281,5 +313,6 @@
+   g_test_init (&argc, &argv, NULL);
+
++  g_test_add_func ("/xattr-empty", test_empty_xattr);
+   g_test_add_func ("/xattr-races", test_xattr_races);
+
+   ret = g_test_run();

@@ -216,6 +216,7 @@ Item {
                     model: win.updatesState === "known" ? win.updateItems() : []
                     delegate: Rectangle {
                         id: pendingRow
+                        objectName: "updateRow-" + pendingRow.modelData.id
                         required property var modelData
                         readonly property var app: updatesPage.win.appById(pendingRow.modelData.id)
                         readonly property string from: pendingRow.modelData.kind === "pin"
@@ -225,7 +226,8 @@ Item {
                             : (pendingRow.app && pendingRow.app.version && pendingRow.app.version !== pendingRow.from
                                ? pendingRow.app.version : "")
                         Layout.fillWidth: true
-                        Layout.preferredHeight: updatesPage.win.fs(72)
+                        Layout.preferredHeight: Math.max(updatesPage.win.fs(72),
+                            updateLine.implicitHeight + 2 * updatesPage.design.space2)
                         radius: updatesPage.design.radiusCard
                         // The MoOS corner: the top-trailing corner is square.
                         topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, updatesPage.design.radiusSquare) : radius
@@ -236,7 +238,10 @@ Item {
                         HoverHandler { id: rowHover }
                         TapHandler { enabled: pendingRow.app !== null; onTapped: updatesPage.win.openDetails(pendingRow.app) }
                         RowLayout {
+                            id: updateLine
                             anchors.fill: parent
+                            anchors.topMargin: updatesPage.design.space2
+                            anchors.bottomMargin: updatesPage.design.space2
                             anchors.leftMargin: updatesPage.design.space4
                             anchors.rightMargin: updatesPage.design.space4
                             spacing: updatesPage.design.space4
@@ -279,15 +284,34 @@ Item {
                                     font.pixelSize: updatesPage.win.typePx(12)
                                     elide: Text.ElideRight
                                 }
+                                Text {
+                                    id: retryHint
+                                    objectName: "updateHint-" + pendingRow.modelData.id
+                                    Layout.fillWidth: true
+                                    visible: !updatesPage.win.jobIsActive()
+                                        && updatesPage.win.updatesBlockedByUse.includes(pendingRow.modelData.id)
+                                    text: updatesPage.win.local(
+                                        "كان التطبيق قيد الاستخدام في المحاولة السابقة. احفظ عملك وأغلقه، ثم أعد المحاولة.",
+                                        "The app was in use on the last attempt. Save your work, close the app and retry.")
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.WordWrap
+                                    horizontalAlignment: Text.AlignLeft
+                                    color: updatesPage.win.warningInk
+                                    font.family: updatesPage.win.uiFont
+                                    font.pixelSize: updatesPage.win.typePx(13)
+                                }
                             }
                             ActionButton {
                                 win: updatesPage.win
                                 pill: true
                                 compact: true
-                                label: updatesPage.win.local("تحديث", "Update")
+                                objectName: "updateButton-" + pendingRow.modelData.id
+                                label: retryHint.visible ? updatesPage.win.local("إعادة المحاولة", "Retry")
+                                                         : updatesPage.win.local("تحديث", "Update")
                                 glyphName: "download"
                                 enabled: !updatesPage.win.jobIsActive()
-                                Accessible.name: updatesPage.win.local("حدّث ", "Update ")
+                                Accessible.description: retryHint.visible ? retryHint.text : ""
+                                Accessible.name: label + " "
                                                  + (pendingRow.modelData.name || pendingRow.modelData.id)
                                 triggered: function() {
                                     updatesPage.win.updateOne(pendingRow.app || { id: pendingRow.modelData.id })

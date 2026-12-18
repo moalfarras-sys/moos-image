@@ -102,6 +102,7 @@ Item {
                 }
                 GridLayout {
                     Layout.fillWidth: true
+                    uniformCellWidths: true
                     columns: discoverBody.width > discover.win.fs(900) ? 4 : 2
                     columnSpacing: discover.design.space4
                     rowSpacing: discover.design.space4
@@ -114,7 +115,11 @@ Item {
                             readonly property color tone: discover.kindTone(source.modelData.id)
                             readonly property int count: discover.win.kindCountIn(source.modelData.id)
                             Layout.fillWidth: true
-                            Layout.preferredHeight: discover.win.fs(148)
+                            // A wrapped Meyar caption sets the row height. Keep both
+                            // insets even when the platform names occupy different lines.
+                            Layout.minimumHeight: Math.max(discover.win.fs(148),
+                                platformBody.implicitHeight + 2 * discover.design.space4)
+                            Layout.fillHeight: true
                             radius: discover.design.radiusCard + 2
                             color: discover.win.cardColor
                             border.width: 1
@@ -150,6 +155,7 @@ Item {
                                 }
                             }
                             ColumnLayout {
+                                id: platformBody
                                 anchors.fill: parent
                                 anchors.margins: discover.design.space4
                                 spacing: discover.design.space1
@@ -179,7 +185,6 @@ Item {
                                         font.weight: Font.Bold
                                     }
                                 }
-                                Item { Layout.fillHeight: true }
                                 Text {
                                     horizontalAlignment: Text.AlignLeft
                                     Layout.fillWidth: true
@@ -193,6 +198,7 @@ Item {
                                 Text {
                                     horizontalAlignment: Text.AlignLeft
                                     Layout.fillWidth: true
+                                    objectName: "platform-caption-" + source.modelData.id
                                     text: discover.win.rtl ? source.modelData.ar2 : source.modelData.en2
                                     color: discover.win.txt2
                                     font.family: discover.win.uiFont
@@ -201,6 +207,7 @@ Item {
                                     maximumLineCount: 2
                                     elide: Text.ElideRight
                                 }
+                                Item { Layout.fillHeight: true }
                             }
                         }
                     }

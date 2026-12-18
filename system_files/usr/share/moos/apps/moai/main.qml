@@ -2631,7 +2631,6 @@ Kirigami.ApplicationWindow {
         accentColor: root.novaBlue
         dangerColor: root.badColor
         textColor: root.textHi
-        mutedTextColor: root.textLo
         accentForegroundColor: root.accentText
         outlineColor: root.hairline
     }

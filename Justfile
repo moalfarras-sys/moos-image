@@ -245,6 +245,9 @@ check:
     # sees until they look. One was live on the A1 for eight days.
     python3 tests/test_no_privileged_user_writable_units.py
     python3 tests/test_index_policy_consumer.py
+    # A program killed while reading Baloo's LMDB index pins a snapshot; the release
+    # timer frees it (a real dead reader grows a private index until it does).
+    python3 tests/test_index_readers.py
     # Every failure dump in the x86 boot proofs was written `2>/dev/null >&2`,
     # which points stdout at the /dev/null fd 2 was just set to. All 14 printed
     # a heading and nothing else, so the ISO gate that blocks the x86 release
@@ -280,6 +283,7 @@ check:
     # Execute the real signed-origin parser against rpm-ostree-shaped fixtures;
     # string checks cannot detect a JSON path that is absent on deployed MoOS.
     python3 tests/test_moos_verify_origin.py
+    python3 tests/test_ostree_origin.py
     # Troubleshooting reports must not commit an owner's phone number or an
     # allow-all phone-channel policy as though it were a safe product default.
     python3 tests/test_docs_privacy.py
@@ -435,6 +439,10 @@ check:
     # controls; an app-local copy cannot silently grow back.
     python3 artwork/extract_moos_brand_palette.py --check
     python3 tests/test_moos_design_core.py
+    # One page-tab control for first-party windows, driven with real keys and clicks.
+    python3 tests/test_tab_strip.py
+    # A disabled MoUI.Button is dimmed once; its label stays readable on every scheme.
+    python3 tests/test_disabled_control_ink.py
     python3 tests/test_moos_bloom.py
     python3 tests/test_session_continuity.py
     python3 tests/test_login_handoff.py

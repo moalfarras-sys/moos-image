@@ -607,6 +607,46 @@ def lifecycle_contract_walk() -> list[dict]:
 
 @unittest.skipUnless(RUNTIME, "requires the native MoOS Qt runtime (moos-qml-shell)")
 class StoreLifecycleContract(unittest.TestCase):
+    def test_update_history_is_scoped_to_the_pending_app(self):
+        hint = "harness.byName('updateHint-photo-tool')"
+        button = "harness.byName('updateButton-photo-tool')"
+        steps = [
+            ("open updates", "app.navigate('updates')", "app.page === 'updates'"),
+            ("history without a live job", None,
+             f"{hint}.visible && {hint}.text.includes(app.local('المحاولة السابقة','last attempt'))"
+             f" && !{hint}.text.includes('private') && !app.job.job_id"
+             " && !harness.shown('jobShelf') && !harness.shown('updateHint-org.example.Paint')"),
+            ("only this app offers retry", None,
+             f"{button}.enabled && {button}.label === app.local('إعادة المحاولة','Retry')"
+             " && harness.byName('updateButton-org.example.Paint').label === app.local('تحديث','Update')"),
+            ("wrapped text fits", None,
+             f"!{hint}.truncated && {hint}.paintedHeight <= {hint}.height + 1"
+             f" && {hint}.mapToItem(harness.byName('updateRow-photo-tool'), 0, {hint}.height).y"
+             " <= harness.byName('updateRow-photo-tool').height - 7"),
+            ("retry cannot accept cached receipt",
+             "app.expectJob('update', []); app.loadJob()",
+             f"app.waitingForJob && !app.job.job_id && !{hint}.visible && !{button}.enabled"
+             " && app.previousJobId === 'fixture-update-in-use'"),
+            ("a successful retry clears the previous reason",
+             "app.waitingForJob = false; app.rememberUpdateResult({action:'update',state:'success'})",
+             f"!{hint}.visible && {button}.enabled && {button}.label === app.local('تحديث','Update')"),
+        ]
+        for change in ("state:'cancelled'", "action:'install'", "updated_at:'invalid'",
+                       "updated_at:'2000-01-01T00:00:00Z'", "updated_at:'2999-01-01T00:00:00Z'",
+                       "items:[null]", "items:[{id:'photo-tool',state:'failed',message_key:'unknown'}]"):
+            steps.append(("ignore " + change, "app.rememberUpdateResult(Object.assign("
+                          "harness.fixture('job-update-in-use.json'), {" + change + "}))", f"!{hint}.visible"))
+        walk_steps = [dict(label=label, do=action, until=check, settle=100, timeout=3000)
+                      for label, action, check in steps]
+        for locale in ("ar", "en"):
+            with self.subTest(locale=locale), tempfile.TemporaryDirectory() as directory:
+                variant = dict(VARIANTS[0], language=locale, size=(1000, 800), font=15,
+                               scale="1", job="job-update-in-use.json")
+                result = run_walk(variant, STORE, Path(directory) / "store", steps=walk_steps)
+                self.assertEqual(result.returncode, 0, result.stderr[-3500:])
+                self.assertIn(f"STORE WALK DONE {len(steps)}", result.stderr)
+                self.assertEqual(problems(result.stderr), [], result.stderr[-3500:])
+
     def test_search_by_task_and_platform(self):
         # The production window, query field, platform controls and details/back navigation.
         rows = [

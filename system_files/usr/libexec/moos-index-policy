@@ -38,11 +38,20 @@ the Places page's "file search covers your home folder" promise, and it is
 cheap. Content EXTRACTION is the sustained CPU, IO and disk cost, and that is
 the only thing a small machine stops paying. A machine whose budget says
 "content" gets content extraction turned back on by this same script.
+
+ITS SECOND DUTY
+
+`--release-readers` keeps the index from growing without bound when a program
+dies while reading it (see release_stale_readers). moos-index-readers.timer
+runs it every quarter hour while kde-baloo.service runs; it reads and changes
+no policy.
 """
 
 from __future__ import annotations
 
 import argparse
+import ctypes
+import errno
 import json
 import os
 import pathlib
@@ -51,6 +60,15 @@ import subprocess
 import sys
 
 VISUAL_TIER = "/usr/bin/moos-visual-tier"
+
+# LMDB, the store under Baloo's index. Fedora's lmdb-libs ships it, for Baloo, under its full
+# SONAME and nothing else; other distributions name it liblmdb.so.0.
+LMDB = ("liblmdb.so.0.0.0", "liblmdb.so.0")
+MDB_NOSUBDIR = 0x4000
+MDB_RDONLY = 0x20000
+# Baloo maps its index with this size on 64-bit (baloo 6.32 src/engine/database.cpp).
+BALOO_MAP_BYTES = 256 * 1024 ** 3
+
 BALOO_RC = "baloofilerc"
 # Baloo reads this key from [General]; the [Basic Settings] group holds a
 # different option entirely. A key written under the wrong group reads back
@@ -263,6 +281,91 @@ def purge_content_index() -> None:
             f"the filename index rebuilds in the background")
 
 
+def index_path() -> pathlib.Path:
+    base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    return pathlib.Path(base) / "baloo" / "index"
+
+
+def load_lmdb(names: tuple[str, ...] = LMDB) -> ctypes.CDLL:
+    for name in names:
+        try:
+            return ctypes.CDLL(name, use_errno=True)
+        except OSError:
+            continue
+    raise OSError(errno.ENOENT, f"no LMDB library ({', '.join(names)})")
+
+
+def release_stale_readers(index: pathlib.Path) -> int | None:
+    """Release the index snapshots of programs that died while reading it.
+
+    Returns how many reader slots were released, or None when there is no index.
+
+    Every program that searches files (Dolphin, KRunner, the Launcher, balooctl6)
+    opens Baloo's LMDB index and, while it reads, owns a slot that pins one
+    snapshot. LMDB cannot reuse any page freed after the oldest pinned snapshot.
+    A program killed mid-read leaves its slot behind, and LMDB clears such
+    slots only in mdb_reader_check(), which Baloo calls once, when baloo_file
+    opens the index. Until the indexer restarts, every change it records then
+    appends pages and the file only grows.
+
+    Measured on the Oracle A1 on 2026-12-16: a timeout killed `balooctl6 status`
+    while it read, a full test run churned thousands of files, and the index
+    grew from 3.0 GB to 76 GB in under an hour, filled /var to zero bytes free
+    and took the browser down with it. The rebuilt index holds the same home
+    in 17.7 MB.
+
+    This calls LMDB's own check (what `mdb_stat -rr` does) from outside the
+    indexer. A slot counts as dead only when no process holds the slot's
+    per-process lock on the lock file, so a live reader is never touched. It
+    opens the index read-only, starts no transaction and changes no page.
+    """
+    lock = index.with_name(index.name + "-lock")
+    if not index.is_file() or not lock.is_file():
+        return None
+    lmdb = load_lmdb()
+    lmdb.mdb_env_create.argtypes = [ctypes.POINTER(ctypes.c_void_p)]
+    lmdb.mdb_env_set_mapsize.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+    lmdb.mdb_env_open.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint, ctypes.c_uint]
+    lmdb.mdb_reader_check.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int)]
+    lmdb.mdb_env_close.argtypes = [ctypes.c_void_p]
+    lmdb.mdb_env_close.restype = None
+    lmdb.mdb_strerror.argtypes = [ctypes.c_int]
+    lmdb.mdb_strerror.restype = ctypes.c_char_p
+
+    def check(rc: int, step: str) -> None:
+        if rc:
+            raise OSError(rc, f"{step}: {lmdb.mdb_strerror(rc).decode(errors='replace')}")
+
+    env = ctypes.c_void_p()
+    check(lmdb.mdb_env_create(ctypes.byref(env)), "mdb_env_create")
+    try:
+        check(lmdb.mdb_env_set_mapsize(env, BALOO_MAP_BYTES), "mdb_env_set_mapsize")
+        rc = lmdb.mdb_env_open(env, os.fsencode(index), MDB_NOSUBDIR | MDB_RDONLY, 0o664)
+        if rc == errno.ENOENT:  # the index went away between the check and the open
+            return None
+        check(rc, "mdb_env_open")
+        dead = ctypes.c_int(0)
+        check(lmdb.mdb_reader_check(env, ctypes.byref(dead)), "mdb_reader_check")
+        return dead.value
+    finally:
+        lmdb.mdb_env_close(env)
+
+
+def release_readers_command() -> int:
+    index = index_path()
+    try:
+        released = release_stale_readers(index)
+    except OSError as exc:
+        log(f"could not check {index} for abandoned readers ({exc})")
+        return 1
+    # Quiet when there is nothing to do: this runs every quarter hour.
+    if released:
+        size = index.stat().st_size
+        log(f"released {released} index snapshot(s) left by programs that exited; "
+            f"the index ({size / 1024 ** 2:.0f} MiB) can reuse its free pages again")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true",
@@ -270,7 +373,13 @@ def main() -> int:
     parser.add_argument("--purge", action="store_true",
                         help="also rebuild the index when tightening the policy, "
                              "reclaiming the disk an obsolete content index holds")
+    parser.add_argument("--release-readers", action="store_true",
+                        help="only release index snapshots left by programs that exited "
+                             "(moos-index-readers.timer); the policy is not read or changed")
     args = parser.parse_args()
+
+    if args.release_readers:
+        return release_readers_command()
 
     wanted_budget = read_budget()
     if wanted_budget is None:

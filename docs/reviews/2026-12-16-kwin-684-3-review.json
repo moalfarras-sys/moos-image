@@ -1,0 +1,86 @@
+{
+ "schema": 1,
+ "date": "2026-12-16",
+ "plan": [
+  "P0.1",
+  "P6.7"
+ ],
+ "tier": "Tier1 exact stable package-input review; image builds, a signed candidate and physical screen-cast/presentation journeys remain separate",
+ "originalRefusals": {
+  "prImageGatesRun": 49829092765,
+  "pr": 361,
+  "reason": "build_files/plasma_stable/compose.py: stable desktop package inputs drifted: kwin 6.8.4-3.fc44 (Fedora updates) where 6.8.4-1.fc44 was reviewed; the other five packages stayed 6.8.4-1.fc44",
+  "relaxed": "No gate was relaxed and no failed job was rerun."
+ },
+ "bodhi": "FEDORA-2026-a75bf3fe3f \"Kwin hotfix for screen sharing\", stable 2026-12-16",
+ "publisherPackages": [
+  {
+   "name": "kwin-6.8.4-3.fc44.x86_64.rpm",
+   "bytes": 536552,
+   "sha256": "456de39e0af03c53aa8f72b4b4fc49d9acc7097a073d0b61462df2e492e7b1c2"
+  },
+  {
+   "name": "kwin-common-6.8.4-3.fc44.x86_64.rpm",
+   "bytes": 3950329,
+   "sha256": "4509ad41c0992fd86ac12899eca69cabd73c0d1df5e7d1e88a681580bfd2be3c"
+  },
+  {
+   "name": "kwin-libs-6.8.4-3.fc44.x86_64.rpm",
+   "bytes": 2966635,
+   "sha256": "57798afcf32c70e615398fa87c520b3ea74a3124072f830fe1a5f641f01a1c82"
+  },
+  {
+   "name": "kwin-6.8.4-3.fc44.src.rpm",
+   "bytes": 9125533,
+   "sha256": "9b2057ac19258708c70f8fca2357b92857013c6e7feaad060bc689222f9f85dd"
+  }
+ ],
+ "rpmVerification": {
+  "allFourDigestsAndSignatures": "OK",
+  "keyring": "private rpmdb holding only /etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-44-primary",
+  "signingKeyId": "dbfcf71c6d9f90a6",
+  "trustedFingerprint": "36F612DCF27F7D1A48A835E4DBFCF71C6D9F90A6",
+  "binarySourceRpm": "all three binaries name kwin-6.8.4-3.fc44.src.rpm; built 2026-12-15 on a Fedora x86_64 builder",
+  "previousSourceRpm": {
+   "name": "kwin-6.8.4-1.fc44.src.rpm",
+   "fedoraSignedSha256": "e159dafa252765ae350860996192152a3476645f0021360fae21b63ccf7aaf39",
+   "signature": "36f612dcf27f7d1a48a835e4dbfcf71c6d9f90a6 OK; equals the digest recorded in 2026-12-03-plasma-684-review.json",
+   "kojiCopySha256": "0be4ad3c16bb4dbdb07fd4a763157d8cd8bffd077f98645748e098da09d16ec4",
+   "payloadSha256BothCopies": "2f13b40936ecfc3cc5d087ea53a3cdc19e4199ba1dc5e54be1665e375875282e"
+  }
+ },
+ "source": {
+  "upstreamArchiveSha256": "f5aab060c861f0961b747585da631d7bd781052d5096335af2afbec535daad2b",
+  "upstreamSignatureSha256": "40e8f0838a8bdbbfd4f23ed9c9edb30e488bc8246d14738eab94584c9c501e36",
+  "macrosSha256": "5a9e14f71d794d479b7e11163c5ed796c6d8acdea98031758e5b7f6447b125a9",
+  "archiveSignatureAndMacrosUnchangedFromReviewed1": true,
+  "specSha256": {
+   "6.8.4-1": "04dd10d698d4fd56201c9c1af773e9664430a14067c20414f7a8719f1f50e6b0",
+   "6.8.4-3": "141874380a5f2dc2be9b8da8a5bed5465095e770ac3b44129fd9495ced13cbf4"
+  },
+  "specDelta": "Release 3; Patch0 610e4f3b0fa4c97838f28c981321e8ec2068aef2.patch; changelog entries for -3 (upstream patch) and -2 (Rebuild (qt6), 2026-12-08). No Requires, BuildRequires, build flag, file list, authentication, identity, theme or kernel change.",
+  "patches": [
+   {
+    "commit": "https://invent.kde.org/plasma/kwin/-/commit/610e4f3b0fa4c97838f28c981321e8ec2068aef2",
+    "cherryPickOf": "https://invent.kde.org/plasma/kwin/-/commit/37020f046980a61498fdc15f6556dc9057844f09",
+    "subject": "scene/surfaceitem_wayland: ignore screencast views for primary view selection",
+    "change": "SurfaceItemWayland::primaryView() iterates views | std::views::filter(&SceneView::backendOutput): a screencast view has no backend output and no render loop, so a surface keeps the screen's frame pacing (one line, src/scene/surfaceitem_wayland.cpp)",
+    "bug": "https://bugs.kde.org/show_bug.cgi?id=529231 [Regression 6.8.2 -> 6.8.3] Vulkan FIFO client covering a whole output gets ~28 presents/s on a 120 Hz output and no presentation timestamps (RESOLVED FIXED)",
+    "vendorPatchSha256": "82e522e47e8eb316a6a4c75c602c32226687678d21267889bf6066900022c8f2",
+    "upstreamPatchSha256": "82e522e47e8eb316a6a4c75c602c32226687678d21267889bf6066900022c8f2",
+    "vendorPatchByteIdenticalToUpstream": true,
+    "masterPatchSha256": "9ba583330e167015ab49a4983dbac990340f0fc191f331aa77b278e365ec9798",
+    "addedAndRemovedLinesIdenticalToMaster": true,
+    "appliesToReviewedArchive": "git apply --check against kwin-6.8.4/src/scene/surfaceitem_wayland.cpp: clean; SceneView::backendOutput() const is declared in src/scene/scene.h"
+   }
+  ]
+ },
+ "binaries": {
+  "requiresIdenticalTo1": "kwin, kwin-common and kwin-libs -1 (Fedora-signed Koji copies, signatures OK) and -3 declare identical Requires after normalizing their own version-release; Qt private API is the generic Qt_6.11_PRIVATE_API symbol version",
+  "filesIdenticalTo1": "identical non-build-id path lists (5, 1212 and 5 paths); only /usr/lib/.build-id links differ",
+  "transaction": "the same distro-sync installs qt6-qtbase/qt6-qtdeclarative 6.11.3-1.fc44, which build_files/qtquick already admits (sources-6.11.3.json, commit 13ddf03c); -1 was built against Qt 6.11.2"
+ },
+ "admission": "build_files/plasma_stable/compose.py EXPECTED['kwin'] = 6.8.4-3.fc44 only; tests keep 6.8.2-1, 6.8.3-1, 6.8.3-2, 6.8.4-1, 6.8.4-2, 6.8.4-4, 6.8.5-1 and any other package's -3 refused",
+ "arm": "The native ARM edition installs Fedora's aarch64 kwin without this x86-only admission; its own image gates qualify it.",
+ "notClaimed": "No physical screen-cast, Mo PC Remote or 120 Hz presentation journey was run with -3. The x86 image gates, a signed candidate and the stations' boots qualify it separately."
+}

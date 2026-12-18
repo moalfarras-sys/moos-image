@@ -260,6 +260,7 @@ ApplicationWindow {
     property string updatesState: "unknown"
     property bool updatesChecking: false
     property string updatesCheckedAt: ""
+    property var updatesBlockedByUse: []
 
     // The owner's automatic-update choice, as the backend persisted it (absent means on).
     property bool autoUpdates: true
@@ -1575,10 +1576,27 @@ ApplicationWindow {
         }
     }
 
+    // Keep only the IDs needed for pending rows. Never replay a completed job
+    // as a live notification or expose its diagnostic text (paths and PIDs).
+    function rememberUpdateResult(document) {
+        var age = Date.now() - Date.parse(document.updated_at || "")
+        var blocked = []
+        if (document.action === "update" && document.schema === 1
+                && (document.state === "failed" || document.state === "partial")
+                && age >= 0 && age < 86400000 && Array.isArray(document.items)) {
+            for (var item of document.items) {
+                if (item && item.state === "failed" && item.message_key === "vendor_app_in_use"
+                        && typeof item.id === "string" && item.id.length > 0)
+                    blocked.push(item.id)
+            }
+        }
+        win.updatesBlockedByUse = blocked
+    }
+
     function loadJob() {
         try {
             var document = win.readJson(win.jobPath)
-            if (!document || !document.job_id) return false
+            if (!document || typeof document.job_id !== "string" || !document.job_id) return false
             var active = document.state === "starting" || document.state === "running"
             var updated = Date.parse(document.updated_at || "")
             if (active && (!isFinite(updated) || Date.now() - updated > 120000)) {
@@ -1600,7 +1618,11 @@ ApplicationWindow {
                 || document.state === "busy"
             // A finished job from a previous Store session is history, not a new
             // notification. The freshly generated index already reflects it.
-            if (!win.waitingForJob && !win.job.job_id && terminal) return false
+            if (!win.waitingForJob && !win.job.job_id && terminal) {
+                win.previousJobId = document.job_id
+                win.rememberUpdateResult(document)
+                return false
+            }
             if (win.waitingForJob) {
                 if (document.job_id === win.previousJobId
                         || !win.matchesExpectedJob(document)) {
@@ -1619,7 +1641,9 @@ ApplicationWindow {
             }
             win.job = document
             if (win.jobIsTerminal()) {
+                win.previousJobId = document.job_id
                 jobPoll.stop()
+                win.rememberUpdateResult(document)
                 win.applyJobInstalledState(document)
                 win.forgetDeletedKept(document)
                 if (document.action === "refresh-index"
@@ -1777,7 +1801,7 @@ ApplicationWindow {
     }
 
     function expectJob(action, ids) {
-        win.previousJobId = win.job.job_id || ""
+        win.previousJobId = win.job.job_id || win.previousJobId
         win.expectedAction = action
         win.expectedIds = ids.slice(0)
         win.requestEpoch = Date.now()

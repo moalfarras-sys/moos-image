@@ -20,11 +20,14 @@ This gate builds a synthetic machine with one of each sign and proves the scanne
 """
 import json
 import os
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, call, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 HEALTH = ROOT / "system_files/usr/bin/moos-health"
@@ -38,7 +41,9 @@ from unittest.mock import patch
 free = int(os.environ.pop('PRIVATE_HEALTH_DISK_FREE'))
 disk = os.statvfs_result((4096, 4096, 100000, free, free, 1000, 500, 500, 0, 255))
 sys.argv = sys.argv[1:]
-with patch('os.statvfs', return_value=disk):
+# The stub firewall-cmd covers the privileged command path. The account path
+# has its own isolated D-Bus tests below.
+with patch('os.statvfs', return_value=disk), patch('os.geteuid', return_value=0):
     runpy.run_path(sys.argv[0], run_name='__main__')
 """
 
@@ -389,6 +394,75 @@ JSON
         # Never "ok" when a probe could not look, and nothing to act on is nothing to notify.
         self.assertEqual(report["summary"]["status"], "incomplete")
         self.assertEqual([call for call in machine.calls() if call[0] == "notify-send"], [])
+
+
+class UserFirewallTests(unittest.TestCase):
+    service = "org.fedoraproject.FirewallD1"
+    daemon = ":1.21"
+
+    class BusError(Exception):
+        def get_dbus_name(self):
+            return self.args[0]
+
+    def setUp(self):
+        self.bus = Mock()
+        self.bus.get_unique_name.return_value = ":1.32"
+        self.dbus = SimpleNamespace(SystemBus=Mock(return_value=self.bus),
+                                    DBusException=self.BusError, Boolean=bool)
+        self.enterContext(patch.dict(sys.modules, dbus=self.dbus))
+        self.enterContext(patch("shutil.which", return_value="/usr/bin/firewall-cmd"))
+        self.enterContext(patch("os.geteuid", return_value=1000))
+        self.probe = runpy.run_path(str(HEALTH))["firewall_state"]
+        self.unit = Mock(return_value="active")
+        self.enterContext(patch.dict(self.probe.__globals__, tool=self.unit,
+                                     run=Mock(side_effect=AssertionError("unexpected firewall-cmd"))))
+
+    def test_checks_the_same_sender_then_reads_and_rechecks_the_daemon(self):
+        owner = call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                     "GetNameOwner", "s", (self.service,), timeout=2)
+        authorize = call("org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority",
+                         "org.freedesktop.PolicyKit1.Authority", "CheckAuthorization", "(sa{sv})sa{ss}us",
+                         (("system-bus-name", {"name": ":1.32"}), self.service + ".config", {}, 0, ""), timeout=2)
+        read = call(self.daemon, "/org/fedoraproject/FirewallD1", "org.freedesktop.DBus.Properties",
+                    "Get", "ss", (self.service, "state"), timeout=2)
+        for state, final_owner, expected in (("RUNNING", self.daemon, "running"),
+                                             ("FAILED", self.daemon, "failed"),
+                                             ("INIT", self.daemon, "unknown"),
+                                             ("RUNNING", ":1.22", "unknown")):
+            with self.subTest(state=state, owner=final_owner):
+                self.bus.reset_mock()
+                self.bus.call_blocking.side_effect = [self.daemon, (True, False, {}), state, final_owner]
+                self.assertEqual(self.probe(), expected)
+                self.assertEqual(self.bus.call_blocking.call_args_list, [owner, authorize, read, owner])
+                self.bus.close.assert_called_once_with()
+        self.dbus.SystemBus.assert_called_with(private=True)
+        self.unit.assert_not_called()
+
+    def test_refuses_to_request_a_property_after_a_challenge_or_transport_error(self):
+        for response in ((False, True, {}), (False, False, {}), (True, False, {"polkit.temporary_authorization_id": "1"}),
+                         ("yes", False, {}), self.BusError("org.freedesktop.DBus.Error.NoReply")):
+            with self.subTest(response=response):
+                self.bus.reset_mock()
+                self.bus.call_blocking.side_effect = [self.daemon, response]
+                self.assertEqual(self.probe(), "unknown")
+                self.assertEqual(self.bus.call_blocking.call_count, 2)
+                self.bus.close.assert_called_once_with()
+        self.unit.assert_not_called()
+
+    def test_missing_owner_and_finished_stop_are_required_for_not_running(self):
+        for unit, expected in (("inactive", "not running"), ("failed", "not running"),
+                               ("active", "unknown"), ("activating", "unknown"), (None, "unknown")):
+            with self.subTest(unit=unit):
+                self.unit.return_value = unit
+                self.unit.reset_mock()
+                self.bus.call_blocking.side_effect = self.BusError("org.freedesktop.DBus.Error.NameHasNoOwner")
+                self.assertEqual(self.probe(), expected)
+                self.unit.assert_called_once_with(
+                    ["systemctl", "show", "firewalld.service", "-p", "ActiveState", "--value"], timeout=2)
+        self.unit.reset_mock()
+        self.bus.call_blocking.side_effect = self.BusError("org.freedesktop.DBus.Error.NoReply")
+        self.assertEqual(self.probe(), "unknown")
+        self.unit.assert_not_called()
 
 
 class MoaiControlHealthTests(unittest.TestCase):

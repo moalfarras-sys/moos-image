@@ -73,6 +73,20 @@ same dump hash. This is local configuration recovery on the same disk: it
 neither replicates original photos nor survives loss of the Oracle volume.
 An external destination requires the owner's selection and its credentials.
 
+**An active photo unit does not mean its containers are running.**
+`moos-photos.service` and `moos-smb.service` are oneshot units with
+`RemainAfterExit=yes`. When `toolbox` sees a new Podman version, it runs
+`podman system migrate`, which stops every rootless container. Both units still
+report active. On 2026-12-16 the 03:15 backup failed with `can only create exec
+sessions on running containers`. After a Podman update, or the first toolbox
+entry after one, compare `podman ps --all` with the unit state. To recover:
+
+1. Run `systemctl --user restart moos-photos.service moos-smb.service`.
+2. Verify the Immich ping on loopback 2283 and the SMB port.
+3. Run `systemctl --user start moos-cloud-backup.service` and read its result.
+
+Never prune volumes or images to recover the stack.
+
 `systemd-oomd` still monitors no cgroup on this ARM host (P5.7). Memory pressure
 was zero while this batch ran; caps on new services do not qualify a global OOM
 policy. Cloud graphics still use software rendering, so bandwidth/frame and

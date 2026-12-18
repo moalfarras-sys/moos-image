@@ -90,13 +90,17 @@ class PackageCommandLogs(unittest.TestCase):
     def test_the_exact_684_package_set_is_admitted(self):
         expected={name:'6.8.4-1.fc44' for name in ('plasma-workspace','plasma-desktop',
             'kwin','libplasma','kscreenlocker','plasma-login-manager')}
+        expected['kwin']='6.8.4-3.fc44'
         self.assertEqual(M.EXPECTED,expected)
         self.assertEqual(self.execute(overrides=expected),expected)
 
     def test_previous_and_unknown_kwin_builds_still_refuse_before_cleanup_success(self):
         # 6.8.3-2's two upstream fixes are inside the 6.8.4 archive; the old
         # rebuild is a downgrade now and must not be admitted beside 6.8.4.
-        for release in ('6.8.2-1.fc44','6.8.3-1.fc44','6.8.3-2.fc44','6.8.4-2.fc44','6.8.5-1.fc44'):
+        # -1 was built against Qt 6.11.2's private API and -2 was never
+        # reviewed: only the reviewed -3 is admitted beside Qt 6.11.3.
+        for release in ('6.8.2-1.fc44','6.8.3-1.fc44','6.8.3-2.fc44','6.8.4-1.fc44',
+                        '6.8.4-2.fc44','6.8.4-4.fc44','6.8.5-1.fc44'):
             with self.subTest(release=release),self.assertRaisesRegex(RuntimeError,'inputs drifted'):
                 self.execute(overrides={'kwin':release})
             self.assertEqual(len(self.commands),1)
@@ -107,6 +111,13 @@ class PackageCommandLogs(unittest.TestCase):
             with self.subTest(name=name),self.assertRaisesRegex(RuntimeError,'inputs drifted'):
                 self.execute(overrides={name:'6.8.3-1.fc44'})
             self.assertEqual(len(self.commands),1)
+
+    def test_the_kwin_rebuild_admits_no_other_packages_rebuild(self):
+        for name in sorted(set(M.EXPECTED)-{'kwin'}):
+            with self.subTest(name=name),self.assertRaisesRegex(RuntimeError,'inputs drifted'):
+                self.execute(overrides={name:'6.8.4-3.fc44'})
+            self.assertEqual(len(self.commands),1)
+            self.assertTrue(all(not p.exists() for p in self.directories))
 
 import sys
 sys.path.insert(0, str(ROOT/'build_files'))

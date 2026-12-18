@@ -131,6 +131,18 @@ def read_clarity_preference():
     return "clear"
 
 
+def unix_signal_add():
+    """GLib 2.80 moved Unix signal sources to GLibUnix; PyGObject warns on the old name."""
+    import gi
+    try:
+        gi.require_version("GLibUnix", "2.0")
+        from gi.repository import GLibUnix
+        return GLibUnix.signal_add
+    except (ImportError, ValueError):
+        from gi.repository import GLib
+        return GLib.unix_signal_add
+
+
 def main():
     from gi.repository import Gio, GLib
 
@@ -200,8 +212,9 @@ def main():
         loop.quit()
         return False
 
+    signal_add = unix_signal_add()
     for sig in (signal.SIGTERM, signal.SIGINT):
-        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, stop)
+        signal_add(GLib.PRIORITY_DEFAULT, sig, stop)
     bus.connect("closed", stop)
     try:
         watch_configs()

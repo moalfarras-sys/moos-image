@@ -21,6 +21,13 @@ EXPECTED={name:'6.8.4-1.fc44' for name in ('plasma-workspace','plasma-desktop',
 # until KWin's filters exist; KDE bug 528936). Both are upstream in the 6.8.4
 # archive (each upstream patch reverse-applies), so the plain -1 build carries
 # them. docs/reviews/2026-12-03-plasma-684-review.json
+# Exact Fedora -3 (2026-12-16) adds only KDE 610e4f3b, the 6.8-branch pick of
+# 37020f04: a Wayland surface no longer picks a screencast view (it has no
+# render loop) as the view whose frame pacing it follows (KDE bug 529231, a
+# 6.8.3 regression: a FIFO client on a 120 Hz output got ~28 presents/s). The
+# archive, its signature and macros equal -1's; -2 was a Qt 6.11.3 rebuild, and
+# this transaction installs 6.11.3. docs/reviews/2026-12-16-kwin-684-3-review.json
+EXPECTED['kwin']='6.8.4-3.fc44'
 
 def run(*args):
     return subprocess.check_output(list(args),text=True).strip()

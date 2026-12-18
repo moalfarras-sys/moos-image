@@ -87,9 +87,12 @@ with PR_SET_DUMPABLE, not just a zero RLIMIT_CORE on a piped collector.
   late work from the previous account. A separate selection generation prevents
   the old conversation replacing the newly selected one.
 - Upload limits: 2 MiB, 4 million pixels, still PNG/JPEG/WebP, max 1920 edge after
-  orientation. Decode after authorization. Strip EXIF/GPS/text/ICC; flatten alpha
+  orientation. Only those three Pillow decoders ever parse an upload, even to
+  identify it. Decode after authorization. Strip EXIF/GPS/text/ICC; flatten alpha
   over white so hidden RGB cannot become visible. Server quota 64 MiB/account;
   client cache max 32 MiB. Bodies max 2 MiB+64 KiB, reads bounded to 30 seconds.
+  Pillow is 13.0.0 since 2026-12-16: 12.3.0 carried 42 advisories, including
+  JPEG decoder overflows.
 - Explicit conversation deletion removes that report/messages/images/notifications;
   a local draft discard only removes the local retry copy. The UI distinguishes
   these and asks for the destructive action the member chooses.

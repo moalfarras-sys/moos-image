@@ -149,7 +149,7 @@ def file_preflight(target: str, chosen: dict | None) -> dict:
     architecture = pe_architecture(target)
     answer = {"architecture": architecture, "status": "unknown"}
     # An executable on PATH is not processor translation or a qualified ARM runtime.
-    if chosen and chosen["id"] in ("wine", "com.usebottles.bottles") and (
+    if (chosen is None or chosen["id"] in ("wine", "com.usebottles.bottles")) and (
             platform.machine().lower() not in ("x86_64", "amd64")
             or architecture in ("arm64", "unsupported")):
         answer.update(status="blocked", code="unsupported-windows-architecture", reason={
@@ -214,6 +214,7 @@ def describe(engine: dict, target: str | None = None) -> dict:
     if preflight and preflight["status"] == "blocked":
         chosen = None
         pending = None
+        provision = {}
     return {
         "engine": engine["id"],
         "name": engine["name"],

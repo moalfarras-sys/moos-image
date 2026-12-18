@@ -349,20 +349,35 @@ PY
 # apps Mo AI installed that Mo Store could never remove (measured 2026-09-11 on
 # the daily driver: 22 user apps, 3 system apps). Every app transaction now goes
 # through moos-storectl, the same trusted backend the Store window uses, and
-# store_job turns its final JSON document into one bilingual result line.
+# store_job reports the final result and the reason for each failed item.
 # -----------------------------------------------------------------------------
 store_job() {
     local out code parsed state message
     if out="$(moos-storectl "$@" 2>/dev/null)"; then code=0; else code=$?; fi
-    parsed="$(printf '%s\n' "$out" | tail -n 1 | python3 -c 'import json, sys
+    parsed="$(printf '%s\n' "$out" | tail -n 1 | python3 -c 'import json, re, sys
 try:
     document = json.loads(sys.stdin.read())
 except ValueError:
     document = {}
 if not isinstance(document, dict):
     document = {}
-print(str(document.get("state") or ""))
-print(" ".join(str(document.get("message") or "").split()))' 2>/dev/null)"
+state = document.get("state")
+print(state or "")
+print(" ".join(str(document.get("message") or "").split()))
+items = document.get("items")
+if state in ("failed", "partial") and isinstance(items, list):
+    for item in items:
+        if not isinstance(item, dict) or item.get("state") != "failed":
+            continue
+        app = item.get("id")
+        if not isinstance(app, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,254}", app):
+            continue
+        if item.get("message_key") == "vendor_app_in_use":
+            print(f"ملفات {app} قيد الاستخدام. أغلق التطبيق الذي يستخدمها وأعد المحاولة. | Files for {app} are in use. Close the app using them and retry.")
+        elif isinstance(item.get("message"), str):
+            reason = " ".join(item["message"].split())
+            if reason:
+                print(f"{app} — {reason}")' 2>/dev/null)"
     state="${parsed%%$'\n'*}"
     message="${parsed#*$'\n'}"
     [ "$message" = "$parsed" ] && message=""
@@ -963,8 +978,8 @@ do_setup_waydroid() {
 do_setup_gaming() {
     hdr "تجهيز الألعاب" "Set up gaming"
     if ! pc_games_supported; then
-        echo "${Y}ألعاب Windows وبرامجها مبنية لمعالجات x86؛ هذا الجهاز بمعالج ARM ولا يشغّلها. لم يتغير شيء.${N}"
-        echo "${Y}Windows games and programs are built for x86 processors; this ARM computer cannot run them. Nothing changed.${N}"
+        echo "${Y}يتوفر إعداد ألعاب الكمبيوتر على أجهزة MoOS بمعالج x86-64؛ لم يتغير شيء على هذا الجهاز.${N}"
+        echo "${Y}PC gaming setup is available on x86-64 MoOS computers; nothing changed on this one.${N}"
         return 1
     fi
     if ! command -v moos-setup >/dev/null 2>&1; then
@@ -1003,8 +1018,8 @@ do_smart_setup() {
 do_setup_windows() {
     hdr "تجهيز تطبيقات Windows" "Set up Windows apps"
     if ! pc_games_supported; then
-        echo "${Y}ألعاب Windows وبرامجها مبنية لمعالجات x86؛ هذا الجهاز بمعالج ARM ولا يشغّلها. لم يتغير شيء.${N}"
-        echo "${Y}Windows games and programs are built for x86 processors; this ARM computer cannot run them. Nothing changed.${N}"
+        echo "${Y}يتوفر إعداد تطبيقات Windows على أجهزة MoOS بمعالج x86-64؛ لم يتغير شيء على هذا الجهاز.${N}"
+        echo "${Y}Windows app setup is available on x86-64 MoOS computers; nothing changed on this one.${N}"
         return 1
     fi
     need flatpak || return 1

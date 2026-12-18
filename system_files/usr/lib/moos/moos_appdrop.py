@@ -338,8 +338,8 @@ def _xapk_archive(path: Path):
 def _xapk_members(archive, *, data: bool = False):
     """The APK members of an XAPK (and, with data=True, its game data as a second list).
 
-    Game data is accepted only under Android's own expansion name; data the package's
-    manifest.json declares but does not carry makes it incomplete (refused before consent).
+    Game data is accepted only under Android's own expansion name. Declared APKs and
+    expansions must be among the files we will actually install.
     """
     members = archive.infolist()
     if not members or len(members) > 1024:
@@ -347,7 +347,7 @@ def _xapk_members(archive, *, data: bool = False):
     apks, obbs = [], []
     seen = set()
     obb_names = set()
-    declared = set()
+    metadata = {}
     total = 0
     for member in members:
         rel = _member_rel(member.filename)
@@ -364,14 +364,6 @@ def _xapk_members(archive, *, data: bool = False):
                 raise DropError("invalid_xapk") from error
             if not isinstance(metadata, dict):
                 raise DropError("invalid_xapk")
-            expansions = metadata.get("expansions") or []
-            if not isinstance(expansions, list):
-                raise DropError("invalid_xapk")
-            for expansion in expansions:
-                declared_file = expansion.get("file") if isinstance(expansion, dict) else None
-                if not isinstance(declared_file, str):
-                    raise DropError("invalid_xapk")
-                declared.add(str(_member_rel(declared_file)).casefold())
         if member.is_dir():
             continue
         if name.endswith(".obb"):
@@ -390,8 +382,19 @@ def _xapk_members(archive, *, data: bool = False):
                 or member.file_size > MAX_RATIO * max(1, member.compress_size)):
             raise DropError("archive_bomb")
         target.append(member)
-    if declared - seen:
-        raise DropError("xapk_expansion")
+    for field, files, missing in (("expansions", obbs, "xapk_expansion"), ("split_apks", apks, "xapk_split")):
+        declared = metadata.get(field)
+        if declared is None:
+            continue
+        if not isinstance(declared, list):
+            raise DropError("invalid_xapk")
+        installed_paths = {str(_member_rel(item.filename)).casefold() for item in files}
+        for item in declared:
+            filename = item.get("file") if isinstance(item, dict) else None
+            if not isinstance(filename, str):
+                raise DropError("invalid_xapk")
+            if str(_member_rel(filename)).casefold() not in installed_paths:
+                raise DropError(missing)
     if not apks:
         raise DropError("invalid_xapk")
     return (apks, obbs) if data else apks

@@ -426,6 +426,18 @@ flick.setProperty("contentY", 0)
 QTest.qWait(150)
 for family in ("linux", "windows", "android", "web"):
     platform = named("platform-"+family)
+    # Measure painted text inside each card, including a wrapped second line.
+    caption = named("platform-caption-" + family)
+    # Stress fallback metrics independently of the test host's installed fonts.
+    normal_height = caption.property("lineHeight")
+    caption.setProperty("lineHeight", 2.0)
+    QTest.qWait(100)
+    bottom = caption.mapToItem(platform, QPointF(0, caption.property("paintedHeight"))).y()
+    inset = evaluate("design.space4")
+    check(f"{family} text keeps the bottom inset", bottom <= platform.height() - inset + 1,
+          bottom=bottom, height=platform.height(), inset=inset)
+    caption.setProperty("lineHeight", normal_height)
+    QTest.qWait(100)
     point = bring(flick, platform)
     QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, point.toPoint())
     QTest.qWait(150)
