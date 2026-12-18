@@ -123,17 +123,8 @@ No other product, API, DNS, WAF, authentication or billing setting changed.
 Native aarch64, 2vCPU/11.6GiB, no GPU; Arabic Wayland virtual1280×720 at100%. The Nov9 native receipt records boot44.20261109.908, with signed890 rollback and boot/backend receipts above. Temporary updater repair retirement has exact recovery; owner wallet Off and existing services return within the native receipt scope. Earlier tagged-cache ancestor retirement and unavailable old registry digests remain a material exception; no new pruning or owner input/security policy change occurs. [Native signed delivery](docs/releases/2026-11-09-oracle-native-upgrade-proof.json).
 Earlier .775 diagnostics and .763 small-silent-video URI/play/pause/seek evidence remain historical in [their receipt](docs/releases/2026-10-14-oracle-775-native-proof.json). Those bounded player, native KCM/.NET and private TLS controls are not GPU/audio/endurance or current908 qualification. Pre-login remains off; the previously selected paid gateway policy was not exercised or inspected for secrets.
 
-Seven exact unused audit images retired only after container/ancestry/replacement
-checks: total physical free-space gain 33,544,560,640 bytes (~31.2 GiB).
-Earlier exact local .1042/.1044 archive retirement preserves proofs, public
-.1026, current .1046 and signed rollback; writable /var measures 23 GiB free after the local build. One exact unused
-local greeter audit image was untagged with no parent prune; its shared layers
-produced no measured free-space gain. Current image/SDK/owner containers stay. Composefs /
-100% is not writable disk exhaustion. One unused Oct8 generated audit ISO
-retired after signatures/ancestry/no-holder checks: 5,808,128,179 logical bytes;
-concurrent immediate free-space delta=0. [Receipt](docs/releases/2026-10-14-old-audit-iso-retirement.json).
-Obsolete completed retirement units are archived. Mo Store updated available
-user apps. Core/journal bounds and weekly cleanup are active.
+Historical storage measurements use writable `/var`. Seven unused audit images freed 33,544,560,640 bytes after container, ancestry and replacement checks. Retiring .1042/.1044 kept their proofs, .1026, .1046 and signed rollback. The subsequent local build left 23 GiB free.
+Untagging the unused greeter image without pruning parents and [removing the Oct8 audit ISO](docs/releases/2026-10-14-old-audit-iso-retirement.json) (5,808,128,179 logical bytes) showed no immediate gain. Current SDK and owner containers were retained. Core and journal limits and weekly cleanup were active.
 A 30 s editor/services sample has 7.17–7.28 GiB available; KWin uses 5.59%
 of one core, plasmashell .14%, idle Remote .04%, Baloo <.001%. This is not
 idle/phone/load-pressure qualification. A later native 20 s sample after owned
