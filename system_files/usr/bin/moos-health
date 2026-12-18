@@ -15,12 +15,12 @@ ports are open to the network and who owns them; did anything add itself to the
 session, the user's services or the shell; is a program running from a
 temporary folder; which apps can read every file in the home.
 
-moos-health.timer runs it daily at idle priority. `--notify` raises one
-notification when something needs attention, and never twice for the same
-findings on the same day.
+moos-health.timer runs daily at idle priority. Only new warnings and
+important daily reminders interrupt the session. Updates have their own UI.
 """
 import argparse
 import hashlib
+import html
 import ipaddress
 import json
 import os
@@ -746,43 +746,72 @@ def session_is_arabic():
     return language.split(".")[0].split("@")[0].split("_")[0] in ("ar", "fa", "he", "ur")
 
 
-def notify(report):
-    summary = report["summary"]
-    counts = summary["counts"]
-    # A probe that could not answer is nothing to act on: it never notifies on its own, is not
-    # counted as a warning, and does not change the fingerprint of what was already notified.
-    warnings = real_warnings(report["findings"])
-    worth = counts["important"] or warnings or summary["app_updates"] \
-        or summary["system_update_staged"]
-    if not worth:
-        return False
-    fingerprint = hashlib.sha256(json.dumps(
-        [report["generated_at"][:10],
-         sorted(item["id"] for item in report["findings"] if not is_incomplete(item))]
-    ).encode()).hexdigest()
-    marker = STATE / "notified"
-    if read_text(marker).strip() == fingerprint:
-        return False
-    if session_is_arabic():
-        title = "Mo AI · الفحص اليومي"
-        body = (f"مهم: {counts['important']} · تنبيهات: {warnings} · "
-                f"تحديثات تطبيقات: {summary['app_updates']}"
-                + (" · تحديث النظام جاهز" if summary["system_update_staged"] else "")
-                + " — افتح Mo AI للتفاصيل.")
+def alert_key(item, day):
+    """Keep transient port numbers in the report, not in the reminder identity."""
+    identity = item["id"]
+    if identity.startswith("open-port-"):
+        probe = "security.ports"
+    elif identity in ("firewall-off", "selinux-not-enforcing"):
+        probe = "security." + identity.split("-", 1)[0]
+    elif identity.startswith(("disk-", "memory-")):
+        probe = "resources"
+    elif identity.startswith("device-"):
+        probe = "hardware"
+    elif identity == "unsigned-origin":
+        probe = "system"
+    elif identity == "nightly-update-failed":
+        probe = "updates"
     else:
-        title = "Mo AI · Daily check"
-        body = (f"Important: {counts['important']} · Warnings: {warnings} · "
-                f"App updates: {summary['app_updates']}"
-                + (" · System update ready" if summary["system_update_staged"] else "")
-                + " — open Mo AI for details.")
-    # Filed under Mo AI's own entry, so System Settings › Notifications lists "Mo AI" and the
-    # person can mute the daily check there.
-    if tool(["notify-send", "--app-name=Mo AI", "--icon=moai",
-             "--hint=string:desktop-entry:org.moos.moai", title, body], timeout=15) is None:
-        return False
-    STATE.mkdir(parents=True, exist_ok=True)
-    marker.write_text(fingerprint, encoding="utf-8")
-    return True
+        probe = "security"
+    if identity.startswith("open-port-udp-") and int(identity.rsplit("-", 1)[1]) >= 32768:
+        # Each new listener owner still gets its own warning. The scanner
+        # records the same owner label for sockets without visible process data.
+        identity = "udp-high:" + item["detail"].partition(" — ")[2]
+    reminder = day if item["severity"] == "important" else ""
+    digest = hashlib.sha256(json.dumps([identity, item["severity"], reminder]).encode()).hexdigest()
+    return f"{probe}:{digest}"
+
+
+def notify(report):
+    # Store and update-ready already own update notifications. Keep all findings
+    # in Mo AI, but only interrupt for new warnings and daily important reminders.
+    findings = report["findings"]
+    day = report["generated_at"][:10]
+    alerts = {alert_key(item, day): item for item in findings
+              if item["severity"] in ("important", "warning") and not is_incomplete(item)}
+    marker = STATE / "notified"
+    previous = set(read_text(marker).splitlines())
+    fresh = [item for key, item in alerts.items() if key not in previous]
+    if fresh:
+        primary = min(fresh, key=lambda item: SEVERITIES.index(item["severity"]))
+        arabic = session_is_arabic()
+        ar, _, en = primary["title"].partition(" | ")
+        title = "الفحص اليومي" if arabic else "Daily check"
+        body = html.escape(ar if arabic else en or ar, quote=False)
+        if len(fresh) > 1:
+            body += ("\nراجع بقية التنبيهات في Mo AI" if arabic
+                     else "\nReview the other alerts in Mo AI")
+        args = ["notify-send", "--app-name=Mo AI", "--icon=moai",
+                "--hint=string:desktop-entry:org.moos.moai"]
+        if primary["severity"] != "important":
+            args.append("--hint=boolean:suppress-sound:true")
+        if tool([*args, "--", title, body], timeout=15) is None:
+            return False  # Delivery failed. Retry on the next scheduled check.
+
+    # A complete clean scan rearms a resolved incident. Missing probe data
+    # cannot prove recovery. Retain the old keys until that probe answers.
+    current = set(alerts)
+    unavailable = {item["id"].removeprefix(INCOMPLETE) for item in findings if is_incomplete(item)}
+    for key in previous:
+        probe, separator, _ = key.partition(":")
+        if separator and unavailable.intersection(probe.split(".")):
+            current.add(key)
+    if previous != current:
+        STATE.mkdir(parents=True, exist_ok=True)
+        temporary = STATE / ".notified.tmp"
+        temporary.write_text("\n".join(sorted(current)), encoding="utf-8")
+        os.replace(temporary, marker)
+    return bool(fresh)
 
 
 def main(argv):

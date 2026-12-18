@@ -279,6 +279,61 @@ class MoosHealthScanTests(unittest.TestCase):
         self.assertEqual(json.loads(printed.stdout)["summary"]["status"], "action-needed")
 
 
+class NotificationPolicy(unittest.TestCase):
+    def setUp(self):
+        scope = runpy.run_path(str(HEALTH))
+        self.notify = scope["notify"]
+        self.send = Mock(return_value="")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        changes = patch.dict(self.notify.__globals__, STATE=Path(tmp.name), tool=self.send,
+                             session_is_arabic=lambda: True)
+        changes.start()
+        self.addCleanup(changes.stop)
+
+    def report(self, day, *items):
+        return self.notify({"generated_at": day + "T12:00:00Z", "findings": [
+            {"id": fid, "severity": severity, "title": "تنبيه | Alert",
+             "detail": "udp *:40000 — " + owner} for fid, severity, owner in items]})
+
+    def test_quiet_updates_and_recovery(self):
+        warning = ("firewall-off", "warning", "")
+        self.assertFalse(self.report("2026-12-17", ("app-updates", "info", ""),
+                                    ("update-staged", "info", "")))
+        self.assertTrue(self.report("2026-12-17", warning))
+        self.assertIn("--hint=boolean:suppress-sound:true", self.send.call_args.args[0])
+        self.assertFalse(self.report("2026-12-18", warning))
+        self.assertFalse(self.report("2026-12-18", ("check-incomplete-firewall", "warning", "")))
+        self.assertFalse(self.report("2026-12-18", warning))
+        self.assertFalse(self.report("2026-12-18"))
+        self.assertTrue(self.report("2026-12-18", warning))
+        self.assertEqual(self.send.call_count, 2)
+
+    def test_unrelated_unknown_probe_does_not_hide_recurring_disk_pressure(self):
+        disk = ("disk-system", "warning", "")
+        unknown = ("check-incomplete-firewall", "warning", "")
+        self.assertTrue(self.report("2026-12-17", disk, unknown))
+        self.assertFalse(self.report("2026-12-18", unknown))
+        self.assertTrue(self.report("2026-12-18", disk, unknown))
+
+    def test_escalation_reminder_and_failed_send(self):
+        important = ("disk-system", "important", "")
+        self.assertTrue(self.report("2026-12-17", ("disk-system", "warning", "")))
+        self.send.return_value = None
+        self.assertFalse(self.report("2026-12-17", important))
+        self.send.return_value = ""
+        self.assertTrue(self.report("2026-12-17", important))
+        self.assertNotIn("--hint=boolean:suppress-sound:true", self.send.call_args.args[0])
+        self.assertFalse(self.report("2026-12-17", important))
+        self.assertTrue(self.report("2026-12-18", important))
+
+    def test_ephemeral_rotation_keeps_new_owner_and_remote_alerts(self):
+        for port, owner, expected in [(40000, "a", True), (41000, "a", False),
+                                      (41000, "b", True), (3389, "b", True), (5900, "b", True)]:
+            self.assertEqual(self.report("2026-12-18", (f"open-port-udp-{port}", "warning", owner)),
+                             expected)
+
+
 class MoosHealthUnknownIsNotHealthyTests(unittest.TestCase):
     """A probe that cannot answer is unknown: never "ok", never a notification of its own, never
     ahead of a real warning, and never a stand-in for a firewall that really is off."""
