@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "job_id": "fixture-update-in-use",
+  "action": "update",
+  "state": "partial",
+  "started_at": "@NOW@",
+  "updated_at": "@NOW@",
+  "items": [
+    {"id": "org.example.Paint", "state": "done", "message_key": "completed"},
+    {"id": "photo-tool", "state": "failed", "message_key": "vendor_app_in_use",
+     "message": "private process detail"}
+  ]
+}
