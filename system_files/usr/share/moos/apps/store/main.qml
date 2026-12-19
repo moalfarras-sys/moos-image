@@ -1177,7 +1177,7 @@ ApplicationWindow {
     // unknown filters nothing.
     property string machineArch: ""
 
-    // Written by the launcher before the first frame (moos-store --print-machine).
+    // Written by the launcher before the first frame (moos-store-index --print-machine).
     function loadMachine() {
         try {
             if (!win.machinePath) return
@@ -1984,6 +1984,21 @@ ApplicationWindow {
     function kindCountIn(family) {
         if (family === "all") return win.uniqueProducts(win.browseOrder).length
         return win.kindCounts[family] || 0
+    }
+
+    // Zero catalogue entries alone say nothing about runtime support.
+    // A missing machine report must not disqualify an entire platform.
+    function missingRuntime(family) {
+        return (family === "windows" || family === "android")
+            && win.kindCountIn(family) === 0 && Array.isArray(win.indexEngines)
+            && win.indexEngines.every(id => typeof id === "string" && id.length > 0)
+            && !win.curatedRunsHere({engine: family})
+    }
+
+    function platformCaption(kind) {
+        return win.missingRuntime(kind.id)
+            ? win.local("التشغيل غير متاح على هذا الجهاز", "Unavailable on this device")
+            : (win.rtl ? kind.ar2 : kind.en2)
     }
 
     // ── My apps ─────────────────────────────────────────────────────────────────

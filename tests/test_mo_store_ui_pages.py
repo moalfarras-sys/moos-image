@@ -607,6 +607,40 @@ def lifecycle_contract_walk() -> list[dict]:
 
 @unittest.skipUnless(RUNTIME, "requires the native MoOS Qt runtime (moos-qml-shell)")
 class StoreLifecycleContract(unittest.TestCase):
+    def test_platform_zero_distinguishes_unavailable_runtime_from_empty_catalogue(self):
+        steps = [{"label": "catalogue", "until": "app.indexReady", "timeout": 15000},
+                 {"label": "only Linux here",
+                  "do": "app.adoptCatalogue([{id:'demo',name:'Demo',kind:'flatpak'}], {}); "
+                        "app.indexEngines=['linux']; app.navigate('discover')",
+                  "until": "!app.missingRuntime('web') && !app.missingRuntime('linux')"}]
+        for family in ("windows", "android"):
+            caption = f"harness.byName('platform-caption-{family}')"
+            title = "harness.byName('storeEmptyTitle')"
+            steps.extend([
+                {"label": "discover " + family, "do": "app.navigate('discover'); app.indexEngines=['linux']",
+                 "until": f"{caption}.visible && !{caption}.truncated && {caption}.text === "
+                          "app.local('التشغيل غير متاح على هذا الجهاز','Unavailable on this device')"},
+                {"label": "device explanation", "do": f"app.openKind('{family}')",
+                 "until": f"{title}.visible && {title}.text === app.local('التشغيل غير متاح','Runtime unavailable')"},
+                {"label": "unknown report", "do": "app.indexEngines=null",
+                 "until": f"{title}.text === app.local('لا تطبيقات هنا','No apps here')"},
+                {"label": "invalid report", "do": "app.indexEngines=[null]",
+                 "until": f"!app.missingRuntime('{family}')"},
+                {"label": "runtime without listings", "do": f"app.indexEngines=['linux','{family}']",
+                 "until": f"{title}.text === app.local('لا تطبيقات هنا','No apps here')"},
+                {"label": "back to available apps", "do": "harness.byName('storeShowEverything').triggered()",
+                 "until": "app.activeKind === 'all' && app.visibleApps.length === 1"},
+            ])
+        for step in steps:
+            step.setdefault("settle", 160)
+            step.setdefault("timeout", 5000)
+        for locale in ("ar", "en"):
+            with self.subTest(locale=locale), tempfile.TemporaryDirectory() as directory:
+                result = run_walk(dict(VARIANTS[0], language=locale), STORE, Path(directory) / "store", steps=steps)
+                self.assertEqual(result.returncode, 0, result.stderr[-4000:])
+                self.assertIn(f"STORE WALK DONE {len(steps)}", result.stderr)
+                self.assertEqual(problems(result.stderr), [], result.stderr[-4000:])
+
     def test_update_history_is_scoped_to_the_pending_app(self):
         hint = "harness.byName('updateHint-photo-tool')"
         button = "harness.byName('updateButton-photo-tool')"

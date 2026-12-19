@@ -57,6 +57,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PC3
+import org.kde.plasma.core as PlasmaCore
 import org.moos.ui as MoUI
 import org.moos.keyboard as MoKeyboard
 import "%s"
@@ -81,7 +82,31 @@ Window { id: root; width: 230; height:110; visible:true
         kind='bool' if isinstance(value,bool) else 'real' if isinstance(value,(int,float)) else 'string'
         text+='property '+kind+' '+name+': '+json.dumps(value)+'\n'
     predicate = next(line for line in source.splitlines() if 'readonly property bool showInlineTools:' in line)
-    return text+predicate+'\n'+body+'\n}'
+    # Keep both ends of the production action. Substitute only the private
+    # panel inventory and the notification applet's readback/activation.
+    tray = (ROOT/'build_files/plasma_logout/control-center/qml/main.qml').read_text()
+    action = tray[tray.index('    PlasmaCore.Action {\n        id: historyAction'):tray.index('    readonly property bool centerHistoryVisible:')]
+    action = action.replace('id: historyAction', 'id: exportedAction')
+    bridge = source[source.index('    readonly property var notificationTray:'):source.index('    Plasmoid.contextualActions:')]
+    text += '''
+    property int historyOpens: 0
+    property bool inhibitedOrBroken: false
+    property int unreadCount: 0
+    property var notificationApplet: root
+    property var panelApplets: []
+    property bool registered: false
+    property string pluginName: "org.kde.plasma.systemtray"
+    signal internalActionsChanged()
+    function internalAction(name) {
+        return registered && name === "moosNotificationHistory" ? exportedAction : null
+    }
+    function openNativeApplet(name) {
+        if (name === "org.kde.plasma.notifications") historyOpens++;
+    }
+    function attachTray() { panelApplets = [root]; }
+    function detachTray() { panelApplets = []; }
+    '''
+    return text+action+bridge+predicate+'\n'+body+'\n}'
 
 
 def probe():
@@ -112,6 +137,13 @@ def probe():
     assert compact and caption
     assert QFontInfo(caption.property('font')).family()=='Meyar Sans'
     assert QTest.qWaitForWindowExposed(window,3000)
+    bell=compact.findChild(QQuickItem,'islandNotificationHistory')
+    assert bell and not bell.isVisible() and not window.property('historyAvailable')
+    window.attachTray()
+    assert not window.property('historyAvailable')
+    window.setProperty('registered',True)
+    window.internalActionsChanged.emit()
+    assert window.property('historyAvailable') and not bell.isVisible()
     rows=[];is_old=os.environ.get('PROBE_OLD')=='1'
     for height in (34,40,54):
         compact.setWidth(compact.implicitWidth());compact.setHeight(height);compact.setX(12);compact.setY(20)
@@ -158,6 +190,37 @@ def probe():
         touch=QTest.createTouchDevice();n=window.property('toggleCount')
         QTest.touchEvent(window,touch).press(0,point,window).commit();QTest.touchEvent(window,touch).release(0,point,window).commit();QTest.qWait(10)
         assert window.property('toggleCount')==n+1
+        window.setProperty('unreadCount',99)
+        window.setProperty('remotePresent',True)
+        window.setProperty('compactTitle','متصل' if window.property('rtl') else 'Online')
+        QTest.qWait(30)
+        assert bell.isVisible() and bell.isEnabled() and '99' in bell.property('text')
+        assert compact.width()==stable and caption.width()>=50,(caption.width(),height)
+        box=bell.mapRectToItem(compact,bell.boundingRect())
+        assert box.width()==44 and box.height()==44 and box.top()<=max(0,(height-44)/2)
+        assert not box.intersects(button.mapRectToItem(compact,button.boundingRect()))
+        assert not box.intersects(caption.mapRectToItem(compact,caption.boundingRect()))
+        history=window.property('historyOpens')
+        primary=window.property('primaryCount')
+        pos=bell.mapToScene(QPointF(22,22)).toPoint()
+        QTest.mouseClick(window,Qt.LeftButton,Qt.NoModifier,pos)
+        bell.forceActiveFocus()
+        for key in (Qt.Key_Return,Qt.Key_Enter,Qt.Key_Space):
+            QTest.keyClick(window,key)
+        QTest.touchEvent(window,touch).press(0,pos,window).commit()
+        QTest.touchEvent(window,touch).release(0,pos,window).commit()
+        QTest.qWait(15)
+        assert window.property('historyOpens')==history+5 and window.property('primaryCount')==primary
+        window.setProperty('inhibitedOrBroken',True)
+        assert not bell.isVisible() and not bell.isEnabled()
+        window.setProperty('inhibitedOrBroken',False)
+        window.detachTray()
+        assert not bell.isVisible() and not window.property('historyAvailable')
+        window.attachTray()
+        assert bell.isVisible()
+        window.setProperty('unreadCount',0)
+        assert not bell.isVisible()
+    window.setProperty('unreadCount',1)
     # Every context retains its original executor and priority while sharing
     # one physical button. A planted wrong Remote destination must fail here.
     button=compact.findChild(QQuickItem,'compactAction');assert button
@@ -192,6 +255,7 @@ def probe():
     window.setProperty('motionEnabled',False)
     window.setProperty('expanded',False)
     window.setProperty('desktopTextFocus',True)
+    assert not bell.isVisible() and not bell.isEnabled()
     # The Loader builds the strip at its implicit width (every tool fits, contentX 0),
     # the panel layout then gives it its real width, and SystemStrip restores its
     # leading tool with Qt.callLater. In Arabic that tool sits at contentX == endOffset;

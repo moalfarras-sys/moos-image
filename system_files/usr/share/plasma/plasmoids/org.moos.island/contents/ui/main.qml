@@ -480,7 +480,38 @@ PlasmoidItem {
     }
 
     MiraVoiceConnection { id: voice }
+    // Bind only to our own panel. A tray may arrive after the Island, be
+    // disabled by the user, or be replaced while editing a multi-screen layout.
+    readonly property var panelApplets: Plasmoid.containment?.applets ?? []
+    readonly property var notificationTray: panelApplets.find(item =>
+        item && item.pluginName === "org.kde.plasma.systemtray") ?? null
+    property var historyAction: null
+    function bindHistory() {
+        historyAction = notificationTray?.internalAction("moosNotificationHistory") ?? null;
+    }
+    onNotificationTrayChanged: bindHistory()
+    Connections {
+        target: root.notificationTray
+        function onInternalActionsChanged() { root.bindHistory(); }
+    }
+    readonly property bool historyAvailable: historyAction?.enabled === true
+    readonly property int unread: historyAvailable && Number.isInteger(historyAction.unread)
+        ? Math.max(0, historyAction.unread) : 0
+    readonly property string historyLabel: local("سجل الإشعارات", "Notification history")
+        + (unread ? " · " + local("غير مقروءة", "Unread") + " (" + unread + ")" : "")
+    function openHistory() {
+        if (!historyAvailable) return;
+        root.expanded = false;
+        historyAction.trigger();
+    }
+
     Plasmoid.contextualActions: [
+        PlasmaCore.Action {
+            text: root.historyLabel
+            icon.name: "moos-notification-symbolic"
+            visible: root.historyAvailable
+            onTriggered: root.openHistory()
+        },
         PlasmaCore.Action {
             text: root.local("افتح صوت ميرا", "Open Mira voice")
             icon.name: "moos-microphone-symbolic"
@@ -764,9 +795,9 @@ PlasmoidItem {
     // The bar is glanceable, not a transcript. Keep a concise label inside the
     // compact frame and reserve the complete sentence for the tooltip/popup.
     readonly property string compactTitle: root.voiceForeground ? root.voiceCompactLabel : !root.active
-        ? root.local("بحث MoOS", "Search MoOS")
+        ? (root.unread ? root.local("بحث", "Search") : root.local("بحث MoOS", "Search MoOS"))
         : root.remotePresent
-        ? root.local("تحكم متصل", "Remote connected")
+        ? (root.unread ? root.local("متصل", "Remote") : root.local("تحكم متصل", "Remote connected"))
         : (root.privacyPresent
             ? (root.privacyType === "screen"
                 ? root.local("مشاركة الشاشة", "Screen sharing")
@@ -846,7 +877,7 @@ PlasmoidItem {
     Plasmoid.status: PlasmaCore.Types.ActiveStatus
     Plasmoid.icon: root.contextIcon
     toolTipMainText: root.contextTitle
-    toolTipSubText: root.contextSource
+    toolTipSubText: root.contextSource + (root.unread ? "\n" + root.historyLabel : "")
     toolTipTextFormat: Text.PlainText
 
     switchWidth: Kirigami.Units.gridUnit * 16
@@ -854,6 +885,7 @@ PlasmoidItem {
 
     compactRepresentation: FocusScope {
         id: compact
+        readonly property bool showBell: root.unread > 0 && !root.showInlineTools
         activeFocusOnTab: true
         onActiveFocusChanged: root.compactFocused = activeFocus
         Keys.onReturnPressed: event => { if (!event.isAutoRepeat) { root.openPrimary(); } }
@@ -957,14 +989,14 @@ PlasmoidItem {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 8
+                anchors.leftMargin: compact.showBell && !root.rtl ? 3 : 8
+                anchors.rightMargin: compact.showBell && root.rtl ? 3 : 8
                 // The shell already reserves two pixels above and below.
                 // Keep its full line room: Meyar Arabic needs28px at the
                 // minimum readable size in a34px panel slot.
                 anchors.topMargin: 0
                 anchors.bottomMargin: 0
-                spacing: root.design.space1
+                spacing: compact.showBell ? 1 : root.design.space1
                 layoutDirection: root.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
                 Loader {
@@ -988,8 +1020,8 @@ PlasmoidItem {
                     visible: !root.showInlineTools
                     // Artwork is secondary to the title. Its size never
                     // consumes the text lane when the panel becomes shorter.
-                    readonly property int artSize:
-                        Math.min(26, Math.max(18, compactShell.height - 8))
+                    readonly property int artSize: compact.showBell && compactAction.targetSize > 28
+                        ? 18 : Math.min(26, Math.max(18, compactShell.height - 8))
                     Layout.preferredWidth: artSize
                     Layout.preferredHeight: artSize
                     Layout.minimumWidth: artSize
@@ -1238,6 +1270,59 @@ PlasmoidItem {
                         maximumLineCount: 1
                         verticalAlignment: Text.AlignVCenter
                         horizontalAlignment: root.rtl ? Text.AlignRight : Text.AlignLeft
+                    }
+                }
+
+                // Discrete unread signal. Keep the primary action, timeline,
+                // privacy and Remote indicators independent of history.
+                Item {
+                    visible: compact.showBell
+                    Layout.preferredWidth: root.design.targetControl
+                    Layout.minimumWidth: Layout.preferredWidth
+                    Layout.maximumWidth: Layout.preferredWidth
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 0
+                    PC3.ToolButton {
+                        id: historyButton
+                        objectName: "islandNotificationHistory"
+                        anchors.centerIn: parent
+                        width: parent.width
+                        height: root.design.targetControl
+                        enabled: compact.showBell
+                        focusPolicy: Qt.StrongFocus
+                        text: root.historyLabel
+                        Accessible.name: text
+                        onClicked: if (enabled) root.openHistory()
+                        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click(); }
+                        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click(); }
+                        background: Item {
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 28; height: 28; radius: 14
+                                color: Qt.alpha(Kirigami.Theme.highlightColor,
+                                    historyButton.down ? 0.26 : historyButton.hovered ? 0.18 : 0.09)
+                                border.width: historyButton.visualFocus ? 2 : 0
+                                border.color: Kirigami.Theme.highlightColor
+                                Behavior on color { ColorAnimation { duration: root.motionFast } }
+                            }
+                        }
+                        contentItem: Item {
+                            Kirigami.Icon {
+                                anchors.centerIn: parent
+                                width: 18; height: 18
+                                source: "moos-notification-symbolic"
+                                color: Kirigami.Theme.textColor
+                            }
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            anchors.horizontalCenterOffset: root.rtl ? -7 : 7
+                            anchors.verticalCenterOffset: -7
+                            width: 9; height: 9; radius: 4.5
+                            border.width: 1.5
+                            border.color: Kirigami.Theme.backgroundColor
+                            color: Kirigami.Theme.highlightColor
+                        }
                     }
                 }
 
