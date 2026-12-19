@@ -109,6 +109,87 @@ Window { id: root; width: 230; height:110; visible:true
     return text+action+bridge+predicate+'\n'+body+'\n}'
 
 
+def media_probe():
+    """Run both shipped sliders with two recording targets and no desktop bus."""
+    from PySide6.QtCore import QPoint, Qt, QUrl
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtQml import QQmlApplicationEngine
+    from PySide6.QtTest import QTest
+    app = QApplication([])
+    source = SOURCE.read_text()
+
+    def section(start, end):
+        begin = source.index(start)
+        return source[begin:source.index(end, begin)]
+
+    helpers = section("    function bounded(", "\n    }") + "\n    }"
+    helpers += section("    function seekTo(", "    function toggleMuted(")
+    helpers += section("    readonly property bool canSeek:", "    property real lastAudibleVolume:")
+    helpers += section("    component MediaSlider:", "    compactRepresentation:")
+    for slider in ("seek", "volume"):
+        start = "MediaSlider {\n                    id: " + slider + "Slider"
+        control = section(start, "\n                }") + "\n                }"
+        control = control.replace("Layout.fillWidth: true", "x:10; y:20; width:360; height:60; focus:true")
+        code = """pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import org.kde.plasma.components as PC3
+Window {
+    id: root
+    width: 380; height: 110; visible: true
+    property bool expanded: true
+    property bool contextPage: true
+    property bool showMediaDetails: true
+    property bool hasPlayer: true
+    property string track: "first"
+    property string artist: ""
+    property string album: ""
+    property string writes: ""
+    function target(id) {
+        return {canSeek: true, length: 100000000,
+                get volume() { return 0.1; }, get position() { return 0; },
+                set position(v) { root.writes += id + "seek"; },
+                set volume(v) { root.writes += id + "volume"; }}
+    }
+    property var player: target("A")
+    function switchPlayer() { player = target("B"); }
+    function local(ar, en) { return en; }
+""" + helpers + control + "\n}"
+        engine = QQmlApplicationEngine()
+        engine.loadData(code.encode(), QUrl.fromLocalFile(str(UI / "PrivateMedia.qml")))
+        assert engine.rootObjects()
+        win = engine.rootObjects()[0]
+        assert QTest.qWaitForWindowExposed(win, 3000)
+        point = QPoint(250, 50)
+        QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, point)
+        assert win.property("writes") == "A" + slider
+        win.switchPlayer()
+        QTest.qWait(145)
+        assert win.property("writes") == "A" + slider, "late write crossed player boundary"
+        win.setProperty("writes", "")
+        QTest.keyClick(win, Qt.Key_Right)
+        QTest.qWait(120)
+        assert win.property("writes") == "B" + slider, (slider, win.property("writes"))
+        for cancel in ("track", "close", "player"):
+            win.setProperty("writes", "")
+            win.setProperty("expanded", True)
+            QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, QPoint(80, 50))
+            QTest.mouseMove(win, point, 15)
+            QTest.qWait(130)
+            assert not win.property("writes"), "submitted mid-drag"
+            if cancel == "player":
+                win.switchPlayer()
+            elif cancel == "close":
+                win.setProperty("expanded", False)
+            else:
+                win.setProperty("track", "second")
+            QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, point)
+            QTest.qWait(120)
+            assert not win.property("writes"), (slider, cancel, win.property("writes"))
+        win.close()
+    print("ISLAND_MEDIA_PROOF")
+
+
 def probe():
     from PySide6.QtCore import QObject,QPoint,QPointF,QUrl,Qt,QEvent,QCoreApplication,qInstallMessageHandler
     from PySide6.QtGui import QColor,QPalette,QKeyEvent,QFont,QFontInfo
@@ -335,6 +416,17 @@ class CompactIsland(unittest.TestCase):
     def setUp(self):
         if importlib.util.find_spec('PySide6') is None:self.skipTest('native Qt development runtime unavailable')
 
+    def test_media_commits_once_and_cancels_stale_gestures(self):
+        with tempfile.TemporaryDirectory(prefix="moos-media-") as tmp:
+            env = dict(PATH=os.environ["PATH"], HOME=tmp, XDG_RUNTIME_DIR=tmp,
+                       QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
+                       DBUS_SESSION_BUS_ADDRESS="unix:path=" + tmp + "/no-bus",
+                       DBUS_SYSTEM_BUS_ADDRESS="unix:path=" + tmp + "/no-system-bus")
+            result = subprocess.run([sys.executable, __file__, "--media"], env=env,
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("ISLAND_MEDIA_PROOF", result.stdout)
+
     def case(self, language, light, tablet, scale, factor, old=False, broken_route=False, cramped=False,
              unaligned=False):
         with tempfile.TemporaryDirectory(prefix='moos-island-compact-') as tmp:
@@ -409,4 +501,5 @@ class CompactIsland(unittest.TestCase):
 
 if __name__=='__main__':
     if len(sys.argv)>1 and sys.argv[1]=='--probe':probe()
+    elif sys.argv[1:] == ['--media']: media_probe()
     else:unittest.main()

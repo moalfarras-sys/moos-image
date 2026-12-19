@@ -529,6 +529,11 @@ def run_walk(variant: dict, store: Path, work: Path, steps: list[dict] | None = 
     runtime.mkdir(mode=0o700)
     data = work / "store-cache"
     copy_fixtures(data)
+    if "engines" in variant:
+        machine = data / variant["machine"]
+        report = json.loads(machine.read_text(encoding="utf-8"))
+        report["engines"] = variant["engines"]
+        machine.write_text(json.dumps(report), encoding="utf-8")
     walk_file = work / "walk.json"
     walk_file.write_text(json.dumps(walk(variant) if steps is None else steps,
                                     ensure_ascii=False), encoding="utf-8")
@@ -607,6 +612,20 @@ def lifecycle_contract_walk() -> list[dict]:
 
 @unittest.skipUnless(RUNTIME, "requires the native MoOS Qt runtime (moos-qml-shell)")
 class StoreLifecycleContract(unittest.TestCase):
+    def test_cold_catalogue_survives_invalid_engine_reports(self):
+        for engines in ({"windows": False}, [None], [], ["linux"]):
+            unknown = engines in ({"windows": False}, [None])
+            expected = 3 if unknown else len(engines)
+            steps = [{"label": "cold catalogue and registry", "settle": 160, "timeout": 10000,
+                      "until": "app.allApps.length > 0 && !app.indexReady && !app.loadError"
+                               f" && app.engineCapabilities.length === {expected}"
+                               f" && app.curatedRunsHere({{engine:'windows'}}) === {json.dumps(unknown)}"}]
+            with self.subTest(engines=engines), tempfile.TemporaryDirectory() as directory:
+                result = run_walk(dict(VARIANTS[3], engines=engines), STORE, Path(directory) / "store", steps)
+                self.assertEqual(result.returncode, 0, result.stderr[-4000:])
+                self.assertIn("STORE WALK DONE 1", result.stderr)
+                self.assertEqual(problems(result.stderr), [], result.stderr[-4000:])
+
     def test_platform_zero_distinguishes_unavailable_runtime_from_empty_catalogue(self):
         steps = [{"label": "catalogue", "until": "app.indexReady", "timeout": 15000},
                  {"label": "only Linux here",
@@ -629,7 +648,9 @@ class StoreLifecycleContract(unittest.TestCase):
                 {"label": "runtime without listings", "do": f"app.indexEngines=['linux','{family}']",
                  "until": f"{title}.text === app.local('لا تطبيقات هنا','No apps here')"},
                 {"label": "back to available apps", "do": "harness.byName('storeShowEverything').triggered()",
-                 "until": "app.activeKind === 'all' && app.visibleApps.length === 1"},
+                 "until": "app.activeKind === 'all' && app.visibleApps.length === 1 && app.canGoBack"},
+                {"label": "return to discovery", "do": "app.goBack()",
+                 "until": "app.page === 'discover' && !app.canGoBack"},
             ])
         for step in steps:
             step.setdefault("settle", 160)

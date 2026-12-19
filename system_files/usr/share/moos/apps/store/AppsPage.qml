@@ -380,7 +380,7 @@ Item {
             pill: true
             label: appsPage.win.local("أظهر الكل", "Show everything")
             objectName: "storeShowEverything"
-            triggered: function() { appsPage.win.navigate("apps") }
+            triggered: function() { appsPage.win.showUnfilteredPage("apps") }
         }
     }
 

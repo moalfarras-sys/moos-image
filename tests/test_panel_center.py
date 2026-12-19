@@ -351,17 +351,38 @@ Item {
     QTest.keyClick(window,Qt.Key_Escape);QTest.qWait(20)
     assert item.property('host').property('expanded') is False
     from PySide6.QtCore import QAbstractListModel,QModelIndex,Property,Slot
+    constants = QQmlComponent(engine)
+    constants.setData(b"""import QtQuick
+import org.kde.notificationmanager as Notifications
+QtObject {
+    readonly property int idRole: Notifications.Notifications.IdRole
+    readonly property int readRole: Notifications.Notifications.ReadRole
+}""", QUrl())
+    roles = constants.create()
+    assert roles, constants.errorString()
+    id_role, read_role = roles.property("idRole"), roles.property("readRole")
     class History(QAbstractListModel):
         def __init__(self):
             super().__init__();self.calls=[]
             self.row={"applicationName":"MoOS Test","applicationIconName":"dialog-information","summary":"تحديث — Update","body":"مراجعة خاصة · Private native notification","closable":True,"type":1,"percentage":0,"hasDefaultAction":False,"actionNames":["review"],"actionLabels":["مراجعة طويلة · Long notification action " * 16],"hasReplyAction":True,"resident":False,"jobState":0,"suspendable":False,"killable":False}
-            self.roles={Qt.UserRole+i:k.encode() for i,k in enumerate(self.row)}
+            self.roles={Qt.UserRole+300+i:k.encode() for i,k in enumerate(self.row)}
+            self.read = set()
+            self.ids = list(range(101,121))
         def roleNames(self):return self.roles
         rows=1
         def rowCount(self,parent=QModelIndex()):return 0 if parent.isValid() else self.rows
         def expire(self):
             self.beginRemoveRows(QModelIndex(),0,0);self.rows=0;self.endRemoveRows()
-        def data(self,index,role):return self.row.get(self.roles.get(role,b'').decode()) if index.isValid() else None
+        def data(self,index,role):
+            if not index.isValid(): return None
+            if role == id_role: return self.ids[index.row()]
+            if role == read_role: return self.ids[index.row()] in self.read
+            return self.row.get(self.roles.get(role,b'').decode())
+        def setData(self,index,value,role):
+            assert role == read_role and value is True
+            self.read.add(self.ids[index.row()])
+            self.dataChanged.emit(index,index,[role])
+            return True
         @Property(int,constant=True)
         def expiredNotificationsCount(self):return 0
         @Property(int,constant=True)
@@ -417,6 +438,42 @@ Item {
     assert notices.property('presentedCount')==0,'expired notification remained presented'
     teardown=[m for m in warnings[before:] if 'TypeError' in m or 'of null' in m]
     assert not teardown,('notification teardown read a detached parent',teardown)
+    # Use the actual ListView clip and native role numbers. Cached delegates
+    # beyond the viewport must neither suppress a popup nor mark a row read.
+    host = item.property('host')
+    host.setProperty('expanded',False)
+    history.beginResetModel()
+    history.rows = 20
+    history.read.clear()
+    history.endResetModel()
+    QTest.qWait(80)
+    def represented():
+        return {int(i) for i in notices.property('representedIds').toVariant()}
+    assert not history.read and not represented()
+    host.setProperty('expanded',True)
+    QTest.qWait(180)
+    first = represented()
+    assert first == history.read and 101 in first and 0 < len(first) < 5, (first, history.read)
+    history.ids[0] = 900
+    history.dataChanged.emit(history.index(0),history.index(0),[id_role])
+    QTest.qWait(100)
+    assert 900 in represented() and 900 in history.read and 101 not in represented()
+    scroll=QQmlExpression(engine.rootContext(),notices,"""(function find(items) {
+        for (const child of items) {
+            if (child.objectName === 'centerHistoryList') { child.positionViewAtEnd(); return true; }
+            if (find(child.children || [])) return true;
+        }
+        return false;
+    })(children)""")
+    # Position again after lazy delegates replace estimated row heights.
+    for attempt in range(5):
+        assert scroll.evaluate()[0],scroll.error().toString()
+        QTest.qWait(80)
+        if 120 in represented(): break
+    assert 120 in represented() and 120 in history.read and 900 not in represented(), represented()
+    assert 110 not in history.read,history.read
+    host.setProperty('expanded',False)
+    assert not represented()
     bad=[m for m in warnings if any(t in m for t in ('ReferenceError','TypeError','Binding loop','Unable to assign','Cannot assign','not a type'))]
     assert not bad,bad
     print('PANEL_CENTER_NATIVE_PASS: executor negatives, measured readback,320/420/780px, slider release and Escape')

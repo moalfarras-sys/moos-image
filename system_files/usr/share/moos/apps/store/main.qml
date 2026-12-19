@@ -1173,6 +1173,11 @@ ApplicationWindow {
     // Engine ids the index probed as usable here; null until the index is read,
     // and null again if it could not tell. Never [] for "none" -- see loadEngines.
     property var indexEngines: null
+    // Keep an explicit empty list distinct from a missing or malformed
+    // report. Catalogue, file picker and platform cards use the same answer.
+    readonly property var availableEngines: Array.isArray(indexEngines)
+        && indexEngines.every(id => typeof id === "string" && /^[a-z][a-z0-9_-]*$/.test(id))
+        ? indexEngines : null
     // This machine's Flatpak arch, or "" when unknown. Same rule as indexEngines:
     // unknown filters nothing.
     property string machineArch: ""
@@ -1184,10 +1189,8 @@ ApplicationWindow {
             var document = win.readJson(win.machinePath)
             if (!document) return
             win.machine = document
-            win.machineArch = "" + (document.arch || "")
-            win.indexEngines = (document.engines === null
-                                || document.engines === undefined)
-                               ? null : document.engines
+            win.machineArch = typeof document.arch === "string" ? document.arch : ""
+            win.indexEngines = document.engines ?? null
         } catch (error) {
             win.machineArch = ""
             win.indexEngines = null
@@ -1206,8 +1209,8 @@ ApplicationWindow {
         var engine = entry.engine
                      || ((entry.install && entry.install.kind === "android")
                          ? "android" : "")
-        if (engine && win.indexEngines !== null && win.indexEngines !== undefined
-                && win.indexEngines.indexOf("" + engine) < 0) return false
+        if (engine && win.availableEngines !== null
+                && win.availableEngines.indexOf("" + engine) < 0) return false
         return true
     }
 
@@ -1223,7 +1226,7 @@ ApplicationWindow {
             // Android apps, and the picker it opened could only ever fail. A
             // missing or null list means "could not tell", and the list then
             // shows everything exactly as it did before.
-            var ready = win.indexEngines
+            var ready = win.availableEngines
             var list = []
             for (var i = 0; i < document.engines.length; ++i) {
                 var engine = document.engines[i]
@@ -1990,8 +1993,7 @@ ApplicationWindow {
     // A missing machine report must not disqualify an entire platform.
     function missingRuntime(family) {
         return (family === "windows" || family === "android")
-            && win.kindCountIn(family) === 0 && Array.isArray(win.indexEngines)
-            && win.indexEngines.every(id => typeof id === "string" && id.length > 0)
+            && win.kindCountIn(family) === 0 && win.availableEngines !== null
             && !win.curatedRunsHere({engine: family})
     }
 
@@ -2111,6 +2113,11 @@ ApplicationWindow {
     // returns there with its filters as they were.
     function navigate(target) {
         win.history = []
+        win.showUnfilteredPage(target)
+    }
+
+    // Clearing an empty result is a filter change, not a new rail journey.
+    function showUnfilteredPage(target) {
         win.activeCategory = "all"
         win.activeKind = "all"
         win.activeCollection = ""

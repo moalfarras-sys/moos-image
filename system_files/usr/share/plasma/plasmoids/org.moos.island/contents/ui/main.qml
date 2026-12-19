@@ -883,6 +883,48 @@ PlasmoidItem {
     switchWidth: Kirigami.Units.gridUnit * 16
     switchHeight: Kirigami.Units.gridUnit * 11
 
+    // Pointer and key gestures commit once on release. Wheel moves have no
+    // pressed phase. A closed popup or a changed MPRIS target cancels a drag.
+    component MediaSlider: PC3.Slider {
+        id: slider
+        required property real measured
+        signal commitRequested(real amount)
+        readonly property bool available: enabled && visible && root.expanded
+            && root.contextPage && root.showMediaDetails && !!root.player
+        property bool changedByUser: false
+        property var sourcePlayer: null
+        value: measured
+        function cancelGesture() {
+            sourcePlayer = null;
+            changedByUser = false;
+            value = Qt.binding(() => slider.measured);
+        }
+        onAvailableChanged: if (!available) cancelGesture()
+        Connections {
+            target: root
+            function onPlayerChanged() { slider.cancelGesture(); }
+            function onTrackChanged() { slider.cancelGesture(); }
+            function onArtistChanged() { slider.cancelGesture(); }
+            function onAlbumChanged() { slider.cancelGesture(); }
+        }
+        onMoved: {
+            if (pressed) changedByUser = true;
+            else if (available) commitRequested(value);
+        }
+        onPressedChanged: {
+            if (pressed) {
+                sourcePlayer = available ? root.player : null;
+                changedByUser = false;
+            } else if (changedByUser && available && sourcePlayer === root.player) {
+                sourcePlayer = null;
+                changedByUser = false;
+                commitRequested(value);
+            } else {
+                cancelGesture();
+            }
+        }
+    }
+
     compactRepresentation: FocusScope {
         id: compact
         readonly property bool showBell: root.unread > 0 && !root.showInlineTools
@@ -2255,12 +2297,12 @@ PlasmoidItem {
                 visible: root.hasTimeline
                 spacing: root.design.space1
 
-                PC3.Slider {
+                MediaSlider {
                     id: seekSlider
                     Layout.fillWidth: true
                     from: 0
                     to: Math.max(1, root.length)
-                    value: root.position
+                    measured: root.position
                     enabled: root.canSeek
                     stepSize: 5000000
                     Accessible.name: root.local("موضع التشغيل", "Playback position")
@@ -2268,15 +2310,7 @@ PlasmoidItem {
                         root.seekTo(root.position + seekSlider.stepSize)
                     Accessible.onDecreaseAction:
                         root.seekTo(root.position - seekSlider.stepSize)
-                    onMoved: seekCommit.restart()
-                    onPressedChanged: if (!pressed) { root.seekTo(value); }
-
-                    Timer {
-                        id: seekCommit
-                        interval: 90
-                        repeat: false
-                        onTriggered: root.seekTo(seekSlider.value)
-                    }
+                    onCommitRequested: amount => root.seekTo(amount)
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -2352,12 +2386,12 @@ PlasmoidItem {
                         : root.local("كتم", "Mute")
                     onActivated: root.toggleMuted()
                 }
-                PC3.Slider {
+                MediaSlider {
                     id: volumeSlider
                     Layout.fillWidth: true
                     from: 0
                     to: 1
-                    value: root.bounded(root.volume, 0, 1)
+                    measured: root.bounded(root.volume, 0, 1)
                     Accessible.name: root.local("مستوى الصوت", "Volume")
                     // Clamp to the slider's own 0..1 range: root.volume is the
                     // raw player value and setVolume's 1.5 headroom exists for
@@ -2367,15 +2401,7 @@ PlasmoidItem {
                         root.setVolume(root.bounded(root.volume + 0.05, 0, 1))
                     Accessible.onDecreaseAction:
                         root.setVolume(root.bounded(root.volume - 0.05, 0, 1))
-                    onMoved: volumeCommit.restart()
-                    onPressedChanged: if (!pressed) { root.setVolume(value); }
-
-                    Timer {
-                        id: volumeCommit
-                        interval: 60
-                        repeat: false
-                        onTriggered: root.setVolume(volumeSlider.value)
-                    }
+                    onCommitRequested: amount => root.setVolume(amount)
                 }
                 PC3.Label {
                     Layout.preferredWidth: 42
