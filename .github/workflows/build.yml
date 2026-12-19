@@ -141,7 +141,7 @@ jobs:
       # behavior directly (fragmented UTF-8, hidden-viewer suspension, IDR resume, pause/
       # disconnect key-release ordering, portal-vs-uinput fallback). Containerfile and
       # Containerfile.arm already `RUN dotnet run` both of them during the image build, so a
-      # regression fails that build — but that build takes up to 180 minutes and needs a full
+      # regression fails that build — but that build takes up to 240 minutes and needs a full
       # buildah run. This job gives the same signal in about a minute, on every push, without
       # waiting on or duplicating the image pipeline (mirrors "Compile the Windows agent" above).
       - name: Stream session recovery tests
@@ -181,10 +181,10 @@ jobs:
     # The same commit phase took about 39 seconds in successful run 31676341524.
     # That is evidence of runner/storage I/O variance, not a repo-side hang, and
     # there is no demonstrated cache or action-version change that shortens it.
-    # 180 minutes gives that observed I/O tail one bounded extra I/O window while
-    # still failing in half GitHub's 6h default. THE CAUSE IS NOT KNOWN; this is
-    # a measured release ceiling, not a claim that the slowdown is fixed.
-    timeout-minutes: 180
+    # Push 50406275919 took 154–168 minutes. On the same revision all three
+    # jobs in 50429448533 hit 180 minutes during composition. Allow a bounded
+    # extra hour for runner variance, retaining every in-image and signing gate.
+    timeout-minutes: 240
     strategy:
       # Build both variants to completion independently: an nvidia base-image
       # failure must not kill the main image build (and vice versa).

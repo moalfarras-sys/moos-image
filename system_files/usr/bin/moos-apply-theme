@@ -457,7 +457,9 @@ set -uo pipefail
 #      the KDE theme had already given the disabled item its faded Disabled group.
 # 208: shared native notification surface for Plasma popups and history cards.
 # 209: align the notification accent with the source icon in Arabic sessions.
-THEME_REV=209
+# 210: load the panel-local notification history action and compact Island bell.
+# 211: refresh the Island media sliders and viewport-aware notification history.
+THEME_REV=211
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}"
 mkdir -p "$state_dir" 2>/dev/null || true
 marker="${state_dir}/moos-ui2-theme-applied.v${THEME_REV}"

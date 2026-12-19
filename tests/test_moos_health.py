@@ -24,6 +24,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -295,6 +296,26 @@ class NotificationPolicy(unittest.TestCase):
         return self.notify({"generated_at": day + "T12:00:00Z", "findings": [
             {"id": fid, "severity": severity, "title": "تنبيه | Alert",
              "detail": "udp *:40000 — " + owner} for fid, severity, owner in items]})
+
+    def test_local_midnight_controls_both_archive_and_important_reminder(self):
+        state = self.notify.__globals__["STATE"]
+        save = self.notify.__globals__["save"]
+        self.addCleanup(time.tzset)
+        with patch.dict(os.environ, TZ="Europe/Berlin"):
+            time.tzset()
+            for stamp, day, sent in (
+                ("2026-12-18T23:02:00Z", "2026-12-19", True),
+                ("2026-12-19T08:30:00+00:00", "2026-12-19", False),
+                ("2026-12-19T23:01:00Z", "2026-12-20", True),
+                ("2027-03-28T00:55:00Z", "2027-03-28", True),
+                ("2027-03-28T01:05:00Z", "2027-03-28", False),
+            ):
+                report = {"generated_at": stamp, "findings": [
+                    {"id": "disk-home", "severity": "important", "title": "تنبيه | Alert"}]}
+                save(report)
+                self.assertEqual(self.notify(report), sent, stamp)
+                self.assertEqual(json.loads((state / f"report-{day}.json").read_text()), report)
+        self.assertFalse((state / "report-2026-12-18.json").exists())
 
     def test_quiet_updates_and_recovery(self):
         warning = ("firewall-off", "warning", "")

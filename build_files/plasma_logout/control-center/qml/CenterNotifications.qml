@@ -24,26 +24,36 @@ Item {
     readonly property int presentedCount: list.count
     readonly property int unreadCount: owner.unreadNotificationsCount
     property var representedIds: []
-    function updateRepresentedIds() {
+    readonly property bool presenting: visible && appletInterface.expanded === true
+    // A ListView can keep delegates outside its clip for reuse. Only expose
+    // cards that actually intersect the viewport, never the entire history.
+    function syncViewport() {
         const ids = [];
-        if (!modelOverride && appletInterface.expanded === true) {
-            for (let i = 0; i < history.count; ++i) {
-                const value = history.data(history.index(i, 0), NotificationManager.Notifications.IdRole);
-                if (value !== null && value !== undefined) ids.push(String(value));
+        if (presenting && list.width > 0 && list.height > 0) {
+            const top = list.contentY;
+            const bottom = top + list.height;
+            for (const card of list.contentItem.children) {
+                if (!card.visible || !Number.isInteger(card.index) || card.index < 0
+                        || card.index >= list.count || list.itemAtIndex(card.index) !== card) continue;
+                const overlap = Math.min(bottom, card.y + card.height) - Math.max(top, card.y);
+                // A sliver at the edge or a passing flick is not a read.
+                if (overlap <= 0 || overlap < Math.min(card.height, list.height) / 2) continue;
+                const row = owner.index(card.index, 0);
+                const id = owner.data(row, NotificationManager.Notifications.IdRole);
+                if (id === null || id === undefined) continue;
+                ids.push(String(id));
+                if (!list.moving && owner.data(row, NotificationManager.Notifications.ReadRole) === false)
+                    owner.setData(row, true, NotificationManager.Notifications.ReadRole);
             }
         }
         if (JSON.stringify(ids) !== JSON.stringify(representedIds)) representedIds = ids;
     }
-    function markVisibleRead() {
-        if (modelOverride || !visible || appletInterface.expanded !== true) return;
-        for (let i = 0; i < history.count; ++i) history.setData(history.index(i, 0), true, NotificationManager.Notifications.ReadRole);
+    function scheduleViewport() {
+        if (presenting) Qt.callLater(syncViewport);
+        else if (representedIds.length) representedIds = [];
     }
-    Connections {
-        target: pane.appletInterface
-        function onExpandedChanged() { pane.updateRepresentedIds(); if (pane.appletInterface.expanded === true) Qt.callLater(pane.markVisibleRead); }
-    }
-    Component.onCompleted: Qt.callLater(markVisibleRead)
-    onVisibleChanged: if (visible) Qt.callLater(markVisibleRead)
+    onPresentingChanged: scheduleViewport()
+    Component.onCompleted: scheduleViewport()
     NotificationManager.Settings { id: settings }
     NotificationManager.Notifications {
         id: history
@@ -51,7 +61,6 @@ Item {
         showExpired: true
         showDismissed: true
         showJobs: settings.jobsInNotifications
-        onCountChanged: { pane.updateRepresentedIds(); if (pane.visible) Qt.callLater(pane.markVisibleRead); }
         sortMode: NotificationManager.Notifications.SortByDate
         ignoreBlacklistDuringInhibition: true
         blacklistedDesktopEntries: settings.historyBlacklistedApplications
@@ -61,11 +70,11 @@ Item {
             | (settings.lowPriorityHistory ? NotificationManager.Notifications.LowUrgency : 0)
     }
     Connections {
-        target: history
+        target: pane.owner
         function onDataChanged(first, last, roles) {
-            if (roles.length === 0 || roles.indexOf(NotificationManager.Notifications.IdRole) >= 0) pane.updateRepresentedIds();
+            if (roles.length === 0 || roles.indexOf(NotificationManager.Notifications.IdRole) >= 0) pane.scheduleViewport();
         }
-        function onModelReset() { pane.updateRepresentedIds(); }
+        function onModelReset() { pane.scheduleViewport(); }
     }
     PlasmaCore.Action {
         id: clearHistory
@@ -84,6 +93,13 @@ Item {
         }
         ListView {
             id: list
+            objectName: "centerHistoryList"
+            onCountChanged: pane.scheduleViewport()
+            onContentYChanged: pane.scheduleViewport()
+            onContentHeightChanged: pane.scheduleViewport()
+            onWidthChanged: pane.scheduleViewport()
+            onHeightChanged: pane.scheduleViewport()
+            onMovingChanged: pane.scheduleViewport()
             Layout.fillWidth: true; Layout.fillHeight: true
             clip: true; spacing: 10
             model: pane.appletInterface.expanded === true ? pane.owner : null
@@ -94,6 +110,10 @@ Item {
                 required property int index
                 objectName: "centerNotification_" + index
                 required property var model
+                Component.onCompleted: pane.scheduleViewport()
+                onIndexChanged: pane.scheduleViewport()
+                onYChanged: pane.scheduleViewport()
+                onHeightChanged: pane.scheduleViewport()
                 width: ListView.view.width
                 height: content.implicitHeight + 24
                 rtl: MoUI.Locale.rtl
