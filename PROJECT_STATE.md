@@ -3,6 +3,8 @@ Oracle A1, the physical NVIDIA station and the physical V3 develop one MoOS prod
 Native audit: [AUDIT_20261012_AR.md](docs/AUDIT_20261012_AR.md). [Oct15 live delivery readback](docs/releases/2026-10-15-unified-delivery-readback.json). [Oct15 branch integration](docs/releases/2026-10-15-owner-integration.json). [Historical Store defects and their integrated corrections](docs/reviews/STORE_20261015_AR.md).
 ## Current engineering batch
 
+Dec21 integration reconciles the preserved V3, Qt, Tajawal, Mova and disabled-ink histories with their tested successors. Current Cloud installation references keep the pinned 1216 installer. Mawj EIS touch binding is opt-in. The shipping viewer keeps its existing keyboard and pointer grant. Private pause, removal and cancellation tests do not establish phone touch routing.
+
 Cloud first install retains the [blank-disk installer](docs/MOOS_CLOUD_INSTALL.md) qualified for signed 1216. The installer hash and Cloud image signature were rechecked on ARM. No disk installation ran here.
 
 Dec21 Oracle boots signed ARM 1195 (dff34e30), rollback 1191. Both signatures verified. Installed Island matches main, theme 209. PR #366 at 0c011051 includes #364 and #365. Its x86 run 50795191297 rejected a premature import of the embedded notifications module. Theme 221 follows the live panel action. Private plasmawindowed reproduced the failure and passed the same log predicate after the change. The compact test covers late registration, removal and replacement. Full image and live panel acceptance remain open.
