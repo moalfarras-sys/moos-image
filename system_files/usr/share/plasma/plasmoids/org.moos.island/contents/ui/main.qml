@@ -1579,10 +1579,10 @@ PlasmoidItem {
             Loader {
                 id: noticeLoader
                 anchors.fill: parent
-                // The native tray registers its embedded QML module during shell startup.
-                active: false
+                // Only the same-panel tray with a live notifications applet has
+                // registered the embedded module. Follow removal and late startup.
+                active: root.historyAvailable
                 source: "IslandNotices.qml"
-                Component.onCompleted: Qt.callLater(function() { noticeLoader.active = true; })
                 onLoaded: {
                     item.location = Qt.binding(() => Plasmoid.location);
                     item.safety = Qt.binding(() => compact.safety);

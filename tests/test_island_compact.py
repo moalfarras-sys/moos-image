@@ -23,6 +23,10 @@ def fixture(source, old=False, broken_route=False, cramped=False):
     body=body.replace('    compactRepresentation: FocusScope {','    FocusScope {',1)
     body=body.replace('id: compact','id: compact; objectName: "compact"',1)
     body=body.replace('id: compactAction','id: compactAction; objectName: "compactAction"',1)
+    # The private tray has no embedded notifications module. Exercise the
+    # actual Loader's lifetime while test_island_notices owns its contents.
+    assert body.count('source: "IslandNotices.qml"') == 1
+    body=body.replace('source: "IslandNotices.qml"', 'objectName: "noticeLoaderProbe"')
     if cramped:
         # The shipped142 layout left 26px for the Noto-based Meyar Arabic's 28px line. The
         # Tajawal-based Meyar Arabic (2026-11-23) paints a shorter line that fits there, so the
@@ -221,11 +225,18 @@ def probe():
     assert QTest.qWaitForWindowExposed(window,3000)
     bell=compact.findChild(QQuickItem,'islandNotificationHistory')
     assert bell and not bell.isVisible() and not window.property('historyAvailable')
+    loader=compact.findChild(QQuickItem,'noticeLoaderProbe')
+    assert loader and not loader.property('active')
     window.attachTray()
-    assert not window.property('historyAvailable')
+    assert not window.property('historyAvailable') and not loader.property('active')
     window.setProperty('registered',True)
     window.internalActionsChanged.emit()
     assert window.property('historyAvailable') and not bell.isVisible()
+    assert loader.property('active')
+    window.setProperty('notificationApplet',None)
+    assert not loader.property('active')
+    window.setProperty('notificationApplet',window)
+    assert loader.property('active')
     rows=[];is_old=os.environ.get('PROBE_OLD')=='1'
     for height in (34,40,54):
         compact.setWidth(compact.implicitWidth());compact.setHeight(height);compact.setX(12);compact.setY(20)
@@ -298,8 +309,9 @@ def probe():
         window.setProperty('inhibitedOrBroken',False)
         window.detachTray()
         assert not bell.isVisible() and not window.property('historyAvailable')
+        assert not loader.property('active')
         window.attachTray()
-        assert bell.isVisible()
+        assert bell.isVisible() and loader.property('active')
         window.setProperty('unreadCount',0)
         assert not bell.isVisible()
     window.setProperty('unreadCount',1)
