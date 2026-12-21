@@ -139,6 +139,15 @@ remote_ctl() {
         fi
         return
     fi
+    if [ "${1:-}" = enable ] && systemctl --user is-failed --quiet "$REMOTE_UNIT" 2>/dev/null; then
+        systemctl --user reset-failed "$REMOTE_UNIT" >/dev/null 2>&1 || true
+    fi
+    if [ "${1:-}" = try-restart ] \
+        && systemctl --user is-enabled --quiet "$REMOTE_UNIT" 2>/dev/null \
+        && systemctl --user is-failed --quiet "$REMOTE_UNIT" 2>/dev/null; then
+        systemctl --user reset-failed "$REMOTE_UNIT" >/dev/null 2>&1 || true
+        set -- start
+    fi
     if systemctl --user "$@" "$REMOTE_UNIT" >/dev/null 2>&1; then
         notify "$(localized_message 'موج ✓ | Mawj ✓')"
     else

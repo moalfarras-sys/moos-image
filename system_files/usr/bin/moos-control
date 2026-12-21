@@ -1267,6 +1267,10 @@ def disable_login_remote():
 def remote(value):
     one_of(value, REMOTE_VALUES, "remote")
     if value == "on":
+        # Clear a previous start-limit failure before enable --now; otherwise
+        # systemd leaves the unit failed while reporting success on enable.
+        if remote_state() == "failed":
+            run(["systemctl", "--user", "reset-failed", REMOTE_UNIT], timeout=REMOTE_STATE_TIMEOUT)
         run(["systemctl", "--user", "enable", "--now", REMOTE_UNIT], timeout=60)
         up, state = remote_came_up()
         if not up:
@@ -1278,11 +1282,24 @@ def remote(value):
         if remote_state() in REMOTE_RUNNING:
             raise Unavailable("Mawj is still running")
         return "📴 موج متوقف | Mawj off"
-    # try-restart does nothing to a stopped unit and still exits 0: say so instead.
-    if remote_state() not in REMOTE_RUNNING:
+    state = remote_state()
+    if state == "failed":
+        enabled = subprocess.run(["systemctl", "--user", "is-enabled", "--quiet", REMOTE_UNIT],
+                                 capture_output=True, text=True, timeout=REMOTE_STATE_TIMEOUT,
+                                 stdin=subprocess.DEVNULL).returncode == 0
+        if not enabled:
+            raise Unavailable("Mawj is off; turn it on first")
+        subprocess.run(["systemctl", "--user", "reset-failed", REMOTE_UNIT],
+                       capture_output=True, text=True, timeout=REMOTE_STATE_TIMEOUT,
+                       stdin=subprocess.DEVNULL)
+        restart_verb = "start"
+    elif state not in REMOTE_RUNNING:
+        # try-restart does nothing to a stopped unit and still exits 0: say so instead.
         raise Unavailable("Mawj is off; turn it on first")
+    else:
+        restart_verb = "try-restart"
     try:
-        result = subprocess.run(["systemctl", "--user", "try-restart", REMOTE_UNIT],
+        result = subprocess.run(["systemctl", "--user", restart_verb, REMOTE_UNIT],
                                 capture_output=True, text=True, timeout=REMOTE_RESTART_TIMEOUT,
                                 stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired as error:

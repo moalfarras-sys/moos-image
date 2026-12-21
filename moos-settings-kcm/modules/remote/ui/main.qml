@@ -18,7 +18,15 @@ KCM.SimpleKCM {
     readonly property var design: MoUI.Tokens
     readonly property bool ready: kcm.statusValid
     readonly property var remote: kcm.status.remote || ({})
+    readonly property var remoteTs: kcm.status.remoteTailscale || ({})
     readonly property bool installed: ready && remote.available === true
+    readonly property bool tsHasWarning: ready && remote.available === true && remote.active === true
+                                         && typeof remoteTs.warningAr === "string"
+                                         && typeof remoteTs.warningEn === "string"
+                                         && (rtl ? remoteTs.warningAr.length > 0 : remoteTs.warningEn.length > 0)
+    readonly property bool tsBlocking: tsHasWarning && remoteTs.state !== "ok"
+                                       && remoteTs.state !== "expiring_soon"
+                                       && remoteTs.state !== "health_warning"
     readonly property real cardWidth: Kirigami.Units.gridUnit * 40
     readonly property color secondaryInk: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g,
                                                   Kirigami.Theme.textColor.b, 0.72)
@@ -76,8 +84,8 @@ KCM.SimpleKCM {
                      detail: t("أعد تشغيل الاتصال، أو افتح موج لترى السبب.",
                                "Restart the connection, or open Mawj to see why.") }
         if (remote.active)
-            return { tone: "positive", title: t("جاهز لاتصال خاص من هاتفك", "Ready for a private connection from your phone"),
-                     detail: t("يعمل الآن ويبدأ مع كل جلسة.", "Running now, and it starts with every session.") }
+            return { tone: "positive", title: t("خدمة موج تعمل", "Mawj service is running"),
+                     detail: t("افتح موج للتحقق من الرابط وصلاحية اتصال الهاتف.", "Open Mawj to check the private link and mobile key warnings.") }
         if (remote.enabled)
             return { tone: "neutral", title: t("سيبدأ مع الجلسة", "Starts with your session"),
                      detail: t("مفعّل لكنه لا يعمل الآن.", "Turned on, but not running right now.") }
@@ -157,6 +165,22 @@ KCM.SimpleKCM {
                              : root.remote.active ? root.t("يعمل", "On")
                              : root.t("متوقف", "Off")
                         tone: root.summary.tone
+                    }
+                ]
+            }
+            FormCard.FormDelegateSeparator {
+                visible: root.tsHasWarning
+            }
+            MoosInfoRow {
+                visible: root.tsHasWarning
+                glyph: "warning"
+                text: root.rtl ? String(root.remoteTs.labelAr || "") : String(root.remoteTs.labelEn || "")
+                description: root.rtl ? String(root.remoteTs.warningAr || "") : String(root.remoteTs.warningEn || "")
+                trailing: [
+                    MoosChip {
+                        glyph: "warning"
+                        label: root.tsBlocking ? root.t("يتعذّر الاتصال", "Blocked") : root.t("تنبيه", "Notice")
+                        tone: root.tsBlocking ? "negative" : "neutral"
                     }
                 ]
             }

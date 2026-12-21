@@ -88,6 +88,28 @@ def intro_frames() -> list[Path]:
 
 class BootSplashTests(unittest.TestCase):
     # ── the failure that produces a BLACK screen, not even text ────────────
+    @unittest.skipUnless(shutil.which("node"), "callback review needs Node")
+    def test_review_uses_the_shipped_motion_and_settled_handoff(self):
+        spec = importlib.util.spec_from_file_location("preview", ROOT / "artwork/preview_boot_animation.py")
+        preview = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(preview)
+        scene = preview.timeline(640, 360, 80)
+        self.assertEqual(scene["fps"], 25)
+        frames = scene["frames"]
+        self.assertEqual(len(frames), 80)
+        names = lambda layers: {layer["image"]["name"] for layer in layers}
+        self.assertIn("intro1.png", names(frames[0]))
+        self.assertIn("glass-drop-1.png", names(frames[8]))
+        self.assertNotIn("welcome-ar.png", names(frames[8]))
+        self.assertIn("welcome-ar.png", names(frames[45]))
+        self.assertIn("glass-glint.png", names(frames[53]))
+        self.assertIn("farewell-ar.png", names(preview.timeline(360, 640, 0, "shutdown")["frames"][0]))
+        settled = preview.timeline(640, 360, 0)["frames"][0]
+        self.assertEqual(names(settled), names(frames[45]))
+        first = preview.compose(640, 360, frames[0])
+        last = preview.compose(640, 360, settled)
+        self.assertIsNotNone(ImageChops.difference(first.convert("RGB"), last.convert("RGB")).getbbox())
+
     def test_script_has_no_utf8_bom(self) -> None:
         # A UTF-8 BOM (EF BB BF) at byte 0 makes Plymouth's scanner emit three
         # SYMBOL tokens before the first comment. The parser then rejects the
@@ -321,11 +343,18 @@ function check(source, mode) {
       if(context.letter_sprite.some((letter,k)=>letter.image!==context.letter_image[k]))
         throw Error('wordmark kept its last blended pixels');
       // The resting glass breathes until handoff, then stops on its resting frame.
-      let glint=false, low=1, high=0;
+      let glint=false, low=1, high=0, markLow=1, markHigh=0;
       for(let i=0;i<2*context.IDLE_PERIOD;i++){ context.refreshCallback();
         if(context.glint_sprite.opacity>0) glint=true;
+        markLow=Math.min(markLow,context.intro_sprite.opacity);
+        markHigh=Math.max(markHigh,context.intro_sprite.opacity);
+        if(context.intro_sprite.y!==context.stage_y || context.intro_sprite.x!==context.stage_x)
+          throw Error('idle logo changed position');
         low=Math.min(low,context.sheen_sprite.opacity); high=Math.max(high,context.sheen_sprite.opacity); }
+      if(markLow<0.85 || markLow>0.90 || markHigh!==1 || scaled!==initialScaleCount)
+        throw Error('idle logo missing, flashing or reallocating');
       if(!glint || high-low<0.05) throw Error('the resting glass stays still');
+      for(let i=0;i<40;i++) context.refreshCallback();
       context.quitCallback();
       const still=[context.glint_sprite.opacity,context.sheen_sprite.opacity,context.intro_sprite.y].join();
       for(let i=0;i<20;i++) context.refreshCallback();

@@ -20,7 +20,8 @@ rendering and the typography.
 
 After `ENTRANCE_TICKS` the glass stays quietly alive until handoff (owner,
 2026-12-01: "the boot is still a static image"): every 3.2 s one glint sweeps
-the upper rim and the sheen breathes 10 %. Quit and password entry stop it on
+the upper rim. As the sheen brightens by 10 percentage points, the centred
+mark pulses gently between 86% and 100% opacity, with no new rasters. Quit and password entry stop it on
 the resting composition; the shutdown farewell stays still. No minimum
 display time, orbit, progress percentage or full-screen blur; refresh() never
 scales an image.

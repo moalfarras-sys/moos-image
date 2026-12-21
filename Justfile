@@ -618,6 +618,7 @@ check:
     python3 tests/test_icon_theme_inheritance.py
     # First-party GTK apps must follow all 16 live KDE schemes, and the remote
     # panel's three-second poll must never run subprocesses on GTK's main loop.
+    python3 tests/test_moos_tailscale.py
     python3 tests/test_moos_gtk_runtime.py
     # Recovery is where a broken update sends the user: its target, queued-state
     # copy, and non-blocking Polkit/bootc path belong in the local gate too.

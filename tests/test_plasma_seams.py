@@ -571,6 +571,15 @@ BROKEN_KEYBOARD = [
 
 
 class TheKeyboardProbeReadsPlasmaKeyboard(unittest.TestCase):
+    def test_probe_keeps_plasma_style_transition_without_discarded_images(self):
+        with mock.patch.object(plasma_seams.subprocess, "run") as run:
+            run.return_value.stdout = run.return_value.stderr = ""
+            run.return_value.returncode = 1
+            plasma_seams.run_keyboard()
+            self.assertEqual(run.call_args.kwargs["env"]["QT_VIRTUALKEYBOARD_STYLE"], "MoOSProbeStart")
+            self.assertEqual(run.call_args.args[0], [plasma_seams.KEYBOARD])
+            run.assert_called_once()
+
     def test_a_clean_keyboard_passes(self):
         self.assertEqual(plasma_seams.keyboard_problems(1, CLEAN_KEYBOARD), [])
 
@@ -582,6 +591,7 @@ class TheKeyboardProbeReadsPlasmaKeyboard(unittest.TestCase):
     def test_an_unfinished_or_crashed_keyboard_fails(self):
         self.assertTrue(plasma_seams.keyboard_problems(1, CLEAN_KEYBOARD[:-1]))
         self.assertTrue(plasma_seams.keyboard_problems(-11, CLEAN_KEYBOARD))
+        self.assertTrue(plasma_seams.keyboard_problems(-6, CLEAN_KEYBOARD))
         self.assertTrue(plasma_seams.keyboard_problems(None, CLEAN_KEYBOARD))
 
     def test_script_errors_elsewhere_are_not_the_keyboards(self):

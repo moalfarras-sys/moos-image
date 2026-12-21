@@ -391,14 +391,24 @@ def run_keyboard(import_root: Path | None = None, timeout: float = 60.0) -> tupl
             "DBUS_SESSION_BUS_ADDRESS": f"unix:path={dirs['run']}/no-bus",
             "DBUS_SYSTEM_BUS_ADDRESS": f"unix:path={dirs['run']}/no-system-bus",
             "QT_QPA_PLATFORM": "offscreen",
+            # Plasma selects Breeze in Component.onCompleted. Keep that real
+            # transition (it exposes the late popup theme assignment), but
+            # give the discarded first style no pixmaps. The offscreen exit(1)
+            # otherwise destroys Qt's pixmap cache before deferred deletes.
+            "QT_VIRTUALKEYBOARD_STYLE": "MoOSProbeStart",
             "QT_QUICK_BACKEND": "software",
             "QT_FORCE_STDERR_LOGGING": "1",
             "QT_LOGGING_RULES": "*.debug=false;qml.warning=true;js.warning=true",
             "QML_DISABLE_DISK_CACHE": "1",
             "LANG": "C.UTF-8",
         }
-        if import_root is not None:
-            env["QML_IMPORT_PATH"] = str(import_root)
+        initial = work / "imports"
+        starter = initial / "QtQuick/VirtualKeyboard/Styles/MoOSProbeStart"
+        starter.mkdir(parents=True)
+        (starter / "style.qml").write_text(
+            "import QtQuick.VirtualKeyboard.Styles\nKeyboardStyle {}\n", encoding="utf-8")
+        env["QML_IMPORT_PATH"] = os.pathsep.join(
+            str(path) for path in (import_root, initial) if path is not None)
         try:
             proc = subprocess.run([KEYBOARD], env=env, stdin=subprocess.DEVNULL,
                                   capture_output=True, text=True, timeout=timeout,

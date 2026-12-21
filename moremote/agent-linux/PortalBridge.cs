@@ -23,6 +23,7 @@ public sealed class PortalBridge : IDisposable
     private readonly ManualResetEventSlim _stop = new(false);
     private readonly AutoResetEvent _viewerRetry = new(false);
     private bool _wakeIdleRetry;
+    private bool _started;
     private readonly Thread _supervisor;
     private Socket? _listener;
     private Process? _proc;
@@ -137,7 +138,7 @@ public sealed class PortalBridge : IDisposable
         }
     }
 
-    public PortalBridge(bool inputOnly = false) : this(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") ?? "/tmp",
+    public PortalBridge(bool inputOnly = false, bool deferStart = false) : this(Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") ?? "/tmp",
         socketPath =>
         {
             var helper = Path.Combine(AppContext.BaseDirectory, "mo-remote-portal.py");
@@ -166,15 +167,26 @@ public sealed class PortalBridge : IDisposable
             if (inputOnly) command.ArgumentList.Add("--input-only");
             else command.ArgumentList.Add("--capture-only");
             return command;
-        }) { }
+        }, deferStart) { }
 
     // Private recorder tests use their own helper and socket; never the desktop portal.
-    internal PortalBridge(string runtime, Func<string, ProcessStartInfo> helperCommand)
+    internal PortalBridge(string runtime, Func<string, ProcessStartInfo> helperCommand, bool deferStart = false)
     {
         _helperCommand = helperCommand;
         _socketPath = Path.Combine(runtime, $"mo-r-{Environment.ProcessId}-{Interlocked.Increment(ref _bridgeIds)}.sock");
         _supervisor = new Thread(Supervise) { IsBackground = true, Name = "portal-supervisor" };
-        _supervisor.Start();
+        if (!deferStart) Start();
+    }
+
+    /// <summary>Start the supervised portal helper once (idempotent).</summary>
+    public void Start()
+    {
+        lock (_gate)
+        {
+            if (_started || _disposed) return;
+            _started = true;
+            _supervisor.Start();
+        }
     }
 
     /// <summary>Latest JPEG frame, or null. <paramref name="version"/> only advances on a new frame.</summary>
@@ -523,7 +535,14 @@ public sealed class PortalBridge : IDisposable
         try { _stdin?.Close(); } catch { }
         try { if (_proc is { HasExited: false }) _proc.Kill(true); } catch { }
         try { _listener?.Close(); } catch { }
-        if (Thread.CurrentThread != _supervisor && _supervisor.Join(3000))
+        bool wasStarted;
+        lock (_gate) wasStarted = _started;
+        if (!wasStarted)
+        {
+            _stop.Dispose();
+            _viewerRetry.Dispose();
+        }
+        else if (Thread.CurrentThread != _supervisor && _supervisor.Join(3000))
         {
             _stop.Dispose();
             _viewerRetry.Dispose();

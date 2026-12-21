@@ -105,10 +105,10 @@ class RuntimeTransaction(unittest.TestCase):
             path.chmod(0o1777)
             self.refused('unsafe transaction metadata')
         path.chmod(0o1770)
-        header = 'cups-1:2.4.21-2.fc44.x86_64\n/var/spool/cups/tmp 41770 root lp\n'
+        header = 'cups-1:2.4.21-3.fc44.x86_64\n/var/spool/cups/tmp 41770 root lp\n'
         # The previous admission, its neighbours and a changed spool all stay refused.
-        for changed in (header.replace('21-2', '20-1'), header.replace('21-2', '21-1'),
-                        header.replace('21-2', '21-3'), header.replace('21-2', '22-1'),
+        for changed in (header.replace('21-3', '20-1'), header.replace('21-3', '21-1'),
+                        header.replace('21-3', '21-4'), header.replace('21-3', '21-2'), header.replace('21-3', '22-1'),
                         header.replace('41770', '41777'), header.replace('root lp', 'root root'),
                         header.replace('.x86_64', '.aarch64')):
             with patch('runtime_state.subprocess.check_output', return_value=changed):
