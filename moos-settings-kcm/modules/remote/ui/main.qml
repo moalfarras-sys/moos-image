@@ -76,8 +76,8 @@ KCM.SimpleKCM {
                      detail: t("أعد تشغيل الاتصال، أو افتح موج لترى السبب.",
                                "Restart the connection, or open Mawj to see why.") }
         if (remote.active)
-            return { tone: "positive", title: t("جاهز لاتصال خاص من هاتفك", "Ready for a private connection from your phone"),
-                     detail: t("يعمل الآن ويبدأ مع كل جلسة.", "Running now, and it starts with every session.") }
+            return { tone: "positive", title: t("خدمة موج تعمل", "Mawj service is running"),
+                     detail: t("افتح موج للتحقق من الرابط وصلاحية اتصال الهاتف.", "Open Mawj to check the private link and mobile key warnings.") }
         if (remote.enabled)
             return { tone: "neutral", title: t("سيبدأ مع الجلسة", "Starts with your session"),
                      detail: t("مفعّل لكنه لا يعمل الآن.", "Turned on, but not running right now.") }
