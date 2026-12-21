@@ -101,10 +101,9 @@ class Transaction:
             ['rpm', '--root', str(self.root), '-q', '--qf', query, 'cups'], text=True
         ).splitlines()
         entries = [row for row in header[1:] if row.startswith('/var/spool/cups/tmp ')]
-        # Exact Fedora 2.4.21-2 (FEDORA-2026-c54089fb98, CVE fixes) packages this
-        # spool, its tmpfiles rules and its scriptlets exactly as the reviewed
-        # 2.4.20-1 did. docs/reviews/2026-12-16-cups-2421-2-review.json
-        if (header[:1] != ['cups-1:2.4.21-2.fc44.x86_64']
+        # Exact signed raster update retains the reviewed spool, tmpfiles and
+        # scriptlets. See docs/reviews/2026-12-21-cups-2421-3-review.json.
+        if (header[:1] != ['cups-1:2.4.21-3.fc44.x86_64']
                 or entries != ['/var/spool/cups/tmp 41770 root lp']):
             raise RuntimeError('unreviewed CUPS spool RPM metadata')
         return {**record, 'mode': 0o1770, 'group': 'lp'}

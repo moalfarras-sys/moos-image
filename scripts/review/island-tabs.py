@@ -125,6 +125,9 @@ import QtQuick.Window
 import org.kde.plasma.components as PC3
 Window {
  id:root; width:420; height:150; visible:false; color:"%s"
+ property Item deck: contentItem
+ property QtObject voice: QtObject { property bool active: false }
+ property bool contextPage:true
  property bool active:true
  property bool rtl:%s; property bool remotePresent:%s; property bool privacyPresent:true
  property bool storeJobPresent:%s; property bool moaiJobPresent:%s; property bool mediaPresent:true
@@ -184,6 +187,8 @@ Window {
         # Deliver real Qt keys to every visible production control. JavaScript
         # routing alone cannot see the native TabBar's hidden-child navigation.
         visible = [i for i,t in enumerate(tabs) if t.isVisible()]
+        if visible != ([0, 1, 2, 3, 4] if all_domains else [1, 4]):
+            failed.append(f"case {index}: unexpected visible domains {visible}")
         data["keyboard"] = []
         for initial in visible:
             for key_name,key,delta in (("left",Qt.Key_Left,1 if rtl else -1),

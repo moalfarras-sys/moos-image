@@ -226,7 +226,11 @@ class NativeEisLifecycleTests(unittest.TestCase):
         spec=importlib.util.spec_from_file_location("private_eis_test",source)
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
         class Recorder:
-            def __init__(self): self.starts=[]
+            def __init__(self): self.starts=[]; self.released=[]; self.cancelled=[]
+            def ei_event_get_seat(self,_): return 1
+            def ei_seat_bind_capabilities(self,seat,*caps): self.caps=caps[:-1]
+            def ei_touch_unref(self,touch): self.released.append(touch)
+            def ei_touch_cancel(self,touch): self.cancelled.append(touch)
             def ei_dispatch(self,_): pass
             def ei_get_event(self,_):
                 self.event=events.pop(0) if events else None
@@ -238,8 +242,30 @@ class NativeEisLifecycleTests(unittest.TestCase):
             def ei_device_unref(self,_): pass
             def ei_device_start_emulating(self,device,sequence): self.starts.append((device,sequence))
         obj=module.EisInput.__new__(module.EisInput)
-        obj.lock=threading.RLock();obj.devices={};obj.held={};obj.ctx=1;obj.sequence=0;obj.lib=Recorder()
+        obj.enable_touch=False;obj.touches={};obj.lock=threading.RLock();obj.devices={};obj.held={};obj.ctx=1;obj.sequence=0;obj.lib=Recorder()
         return obj
+
+    def test_touch_is_opt_in_and_release_respects_device_ownership(self):
+        for enabled in (False, True):
+            eis=self.input([(3,0)])
+            eis.enable_touch=enabled
+            eis.dispatch()
+            self.assertEqual(eis.lib.caps,(1,2,4,16,32)+((8,) if enabled else ()))
+        for event in (6,7):
+            eis=self.input([(event,10)])
+            eis.enable_touch=True
+            eis.devices={10:True,20:True}
+            eis.touches={0:(100,10),1:(200,20)}
+            frames=[]
+            eis.frame=frames.append
+            eis.dispatch()
+            self.assertEqual(eis.touches,{1:(200,20)})
+            self.assertEqual(eis.lib.released,[100])
+            eis.release_all()
+            eis.release_all()
+            self.assertEqual(eis.lib.cancelled,[200])
+            self.assertEqual(eis.lib.released,[100,200])
+            self.assertEqual(frames,[20])
 
     def test_a_device_resume_starts_a_new_emulation_transaction(self):
         eis=self.input([(5,10),(8,10),(7,10),(8,10)])

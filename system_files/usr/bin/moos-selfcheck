@@ -387,7 +387,9 @@ fi
 # separate app-org.moos.remote scope. Inspect actual delivery/cgroup counters
 # before blaming it for a slow desktop. On Oracle, Remote is the monitor.
 head_ "البث عن بُعد | Remote viewing"
-if systemctl --user is-active mo-remote-personal.service >/dev/null 2>&1; then
+if systemctl --user is-failed mo-remote-personal.service >/dev/null 2>&1; then
+    bad "Mawj service is in a failed state (recover with: moos-control remote restart)"
+elif systemctl --user is-active mo-remote-personal.service >/dev/null 2>&1; then
     connections="$(ss -tn state established '( sport = :8765 )' 2>/dev/null | tail -n +2 | wc -l)"
     if [ "${connections:-0}" -gt 0 ]; then
         note "Mawj has ${connections} active connection(s); connections alone do not prove capture or its cost"
@@ -397,6 +399,33 @@ if systemctl --user is-active mo-remote-personal.service >/dev/null 2>&1; then
     fi
 else
     ok "Mawj service is off"
+fi
+if systemctl --user is-active mo-remote-personal.service >/dev/null 2>&1 \
+   || systemctl --user is-enabled mo-remote-personal.service >/dev/null 2>&1; then
+    ts_report="$(python3 -c '
+import os, sys
+here = os.path.dirname(os.path.realpath(sys.argv[1]))
+for cand in (os.path.join(os.path.dirname(here), "lib", "moos"), "/usr/lib/moos"):
+    if os.path.isdir(cand) and cand not in sys.path:
+        sys.path.insert(0, cand)
+import moos_tailscale
+diag = moos_tailscale.collect(timeout=5.0)
+warn = moos_tailscale.warning_messages(diag)
+state = diag.get("state", "unknown")
+if state == "ok" and not warn:
+    print("OK\tTailscale Serve is healthy and no device key is expired")
+elif state in ("self_expired", "needs_login", "stopped", "serve_funnel"):
+    print("BAD\t" + (warn[1] if warn else state).replace("\n", " "))
+elif state in ("unavailable",):
+    print("NOTE\t" + (warn[1] if warn else "Tailscale is not installed").replace("\n", " "))
+else:
+    print("NOTE\t" + (warn[1] if warn else state).replace("\n", " "))
+' "${BASH_SOURCE[0]}" 2>/dev/null || true)"
+    case "$ts_report" in
+        OK$'\t'*)   ok "${ts_report#OK$'\t'}" ;;
+        BAD$'\t'*)  bad "${ts_report#BAD$'\t'}" ;;
+        NOTE$'\t'*) note "${ts_report#NOTE$'\t'}" ;;
+    esac
 fi
 
 # ── The wallet policy ────────────────────────────────────────────────────────

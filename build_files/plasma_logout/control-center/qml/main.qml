@@ -41,13 +41,30 @@ ContainmentItem {
 
     property var centerApplets: []
     property var cameraApplet: null
+    // Export one panel-local action, never the history model or message text.
+    // The existing applet owns unread state, inhibition, actions and expiry.
+    readonly property var notificationApplet: centerApplets.find(item =>
+        item && item.Plasmoid.pluginName === "org.kde.plasma.notifications") ?? null
+    PlasmaCore.Action {
+        id: historyAction
+        text: MoUI.Locale.local("سجل الإشعارات", "Notification history")
+        icon.name: "moos-notification-symbolic"
+        enabled: !!root.notificationApplet
+        readonly property int unread: root.notificationApplet?.inhibitedOrBroken === false
+            ? root.notificationApplet.unreadCount : 0
+        onTriggered: {
+            if (enabled) root.openNativeApplet("org.kde.plasma.notifications");
+        }
+    }
     readonly property bool centerHistoryVisible: systemTrayState.expanded && !expandedRepresentation.detailVisible
     readonly property var centerHistoryIds: expandedRepresentation ? expandedRepresentation.presentedNotificationIds : []
     onCenterHistoryVisibleChanged: synchronizeNotificationPresentation()
     onCenterHistoryIdsChanged: synchronizeNotificationPresentation()
+    // A media applet can lose its attached owner before the deferred
+    // notification/camera update runs. Keep walking the live applets.
     function synchronizeNotificationPresentation() {
         for (const applet of centerApplets) {
-            if (applet && applet.Plasmoid.pluginName === "org.kde.plasma.notifications"
+            if (applet && applet.Plasmoid?.pluginName === "org.kde.plasma.notifications"
                     && typeof applet.moosCenterHistoryVisible === "boolean") {
                 applet.moosCenterHistoryIds = centerHistoryVisible ? centerHistoryIds : [];
                 applet.moosCenterHistoryVisible = centerHistoryVisible;
@@ -60,7 +77,7 @@ ContainmentItem {
         for (const applet of centerApplets) {
             if (!applet) continue;
             const owner = applet.Plasmoid;
-            if (owner.pluginName === "org.kde.plasma.cameraindicator" && owner.status === PlasmaCore.Types.ActiveStatus) camera = applet;
+            if (owner?.pluginName === "org.kde.plasma.cameraindicator" && owner.status === PlasmaCore.Types.ActiveStatus) camera = applet;
         }
         cameraApplet = camera;
     }
@@ -74,12 +91,12 @@ ContainmentItem {
             applet.moosCenterHistoryVisible = false;
             applet.moosCenterHistoryIds = [];
         }
-        centerApplets = centerApplets.filter(item => item !== applet);
+        centerApplets = centerApplets.filter(item => item && item !== applet);
         Qt.callLater(updateIndicators);
     }
     function openNativeApplet(id) {
         for (const applet of centerApplets) {
-            if (applet && applet.Plasmoid.pluginName === id) {
+            if (applet && applet.Plasmoid?.pluginName === id) {
                 systemTrayState.setActiveApplet(applet);
                 return true;
             }
@@ -94,6 +111,7 @@ ContainmentItem {
         // set active and not the model, as this will cause an assert deep in Qt
         // Union hiddenInstantiator owns all accepted applets.
         hiddenInstantiator.active = true;
+        Plasmoid.setInternalAction("moosNotificationHistory", historyAction);
     }
 
     Connections {
@@ -262,7 +280,7 @@ ContainmentItem {
                         }
                     }
                 }
-                Kirigami.Icon { visible: !!root.cameraApplet; source: root.cameraApplet?.Plasmoid.icon ?? ""; Layout.preferredWidth: 18; Layout.preferredHeight: 18 }
+                Kirigami.Icon { visible: !!root.cameraApplet; source: root.cameraApplet?.Plasmoid?.icon ?? ""; Layout.preferredWidth: 18; Layout.preferredHeight: 18 }
                 Rectangle { visible: root.nativeAttention; Layout.preferredWidth: 5; Layout.preferredHeight: 5; radius: 2.5; color: Kirigami.Theme.highlightColor }
             }
             display: PC3.AbstractButton.IconOnly

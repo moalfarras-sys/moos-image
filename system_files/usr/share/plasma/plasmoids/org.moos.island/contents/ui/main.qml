@@ -15,6 +15,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls as QQC2
 import QtQuick.Window
 import QtCore
 import Qt.labs.folderlistmodel
@@ -480,7 +481,37 @@ PlasmoidItem {
     }
 
     MiraVoiceConnection { id: voice }
+    // Bind only to our own panel. A tray may arrive after the Island, be
+    // disabled by the user, or be replaced while editing a multi-screen layout.
+    readonly property var panelApplets: Plasmoid.containment?.applets ?? []
+    readonly property var notificationTray: panelApplets.find(item =>
+        item && item.pluginName === "org.kde.plasma.systemtray") ?? null
+    property var historyAction: null
+    function bindHistory() {
+        historyAction = notificationTray?.internalAction("moosNotificationHistory") ?? null;
+    }
+    onNotificationTrayChanged: bindHistory()
+    Connections {
+        target: root.notificationTray
+        function onInternalActionsChanged() { root.bindHistory(); }
+    }
+    readonly property bool historyAvailable: historyAction?.enabled === true
+    readonly property int unread: historyAvailable && Number.isInteger(historyAction.unread)
+        ? Math.max(0, historyAction.unread) : 0
+    readonly property string historyLabel: local("سجل الإشعارات", "Notification history")
+        + (unread ? " · " + local("غير مقروءة", "Unread") + " (" + unread + ")" : "")
+    function openHistory() {
+        if (!historyAvailable) return;
+        root.expanded = false;
+        historyAction.trigger();
+    }
+
     Plasmoid.contextualActions: [
+        PlasmaCore.Action {
+            text: root.historyLabel
+            icon.name: "moos-notification-symbolic"
+            onTriggered: root.openPopupPage("history")
+        },
         PlasmaCore.Action {
             text: root.local("افتح صوت ميرا", "Open Mira voice")
             icon.name: "moos-microphone-symbolic"
@@ -493,11 +524,31 @@ PlasmoidItem {
         }
     ]
     readonly property bool desktopTextFocus: MoKeyboard.PanelState.desktopTextFocus && !MoKeyboard.PanelState.locked
+    // Only the input method sees text. Retain the application's *kind* while
+    // this popup owns focus. Clear it on close or lock.
+    readonly property var writingContext: desktopTextFocus
+        ? MoKeyboard.TouchBarLogic.contextFor(0, MoKeyboard.PanelState.activeApp, rtl ? "ar" : "en") : null
+    property var toolContext: null
+    property bool stripRequested: false
+    onWritingContextChanged: {
+        if (!root.expanded) root.stripRequested = false;
+    }
+    Connections {
+        target: MoKeyboard.PanelState
+        function onLockedChanged() {
+            if (MoKeyboard.PanelState.locked) {
+                root.toolContext = null;
+                root.expanded = false;
+            }
+        }
+    }
     property bool stripDismissed: false
     onDesktopTextFocusChanged: stripDismissed = false
     readonly property bool showInlineTools: desktopTextFocus && !stripDismissed && !active && !expanded
     property string popupPage: "context"
     readonly property bool contextPage: popupPage === "context"
+    readonly property bool searching: popupPage === "search" || (root.contextPage && (!root.active || !root.selectedDetailContext))
+    readonly property bool historyPane: popupPage === "history"
     readonly property bool voicePane: popupPage === "voice"
     readonly property bool toolsPane: popupPage === "tools"
     readonly property bool voiceForeground: voice.active && !root.remotePresent && !root.privacyPresent
@@ -530,6 +581,7 @@ PlasmoidItem {
     }
     function openPopupPage(page) {
         root.queuedRun = "";
+        if (!root.expanded && root.writingContext) root.toolContext = root.writingContext;
         root.popupPage = page;
         root.expanded = true;
         Qt.callLater(() => {
@@ -669,6 +721,14 @@ PlasmoidItem {
         root.expanded = true;
     }
     function openPrimary() {
+        if (root.noticeLane?.showing && !root.noticeLane.safety) {
+            root.noticeLane.reveal();
+            return;
+        }
+        if (root.showInlineTools && root.writingContext?.kind && !root.stripRequested) {
+            root.openDeviceTools();
+            return;
+        }
         if (root.active) {
             root.openDetails();
         } else {
@@ -687,12 +747,12 @@ PlasmoidItem {
         }
     }
     function runSearch(row) {
-        if (!root.expanded || !root.contextPage || searchResults.querying || row < 0
+        if (!root.expanded || !root.searching || searchResults.querying || row < 0
                 || row >= searchResults.rowCount()) return;
         if (searchResults.run(searchResults.index(row, 0))) root.expanded = false;
     }
     function runCurrent(row) {
-        if (!root.expanded || !root.contextPage || root.query.trim().length === 0) return;
+        if (!root.expanded || !root.searching || root.query.trim().length === 0) return;
         if (searchResults.querying || searchResults.rowCount() < 1 || row < 0) {
             root.queuedRun = root.query;
             return;
@@ -706,7 +766,7 @@ PlasmoidItem {
         const requestedQuery = root.queuedRun;
         const requestedRevision = root.queryRevision;
         Qt.callLater(() => {
-            if (root.expanded && !root.active && root.contextPage && root.query === requestedQuery
+            if (root.expanded && root.searching && root.query === requestedQuery
                     && root.queryRevision === requestedRevision
                     && root.queuedRun === requestedQuery && !searchResults.querying) {
                 root.queuedRun = "";
@@ -729,10 +789,8 @@ PlasmoidItem {
     // Decode rasters for the DEVICE, not for logical pixels. A sourceSize is a
     // hard cap on the decoded image, so a fixed number silently under-samples
     // every HiDPI screen: on the reference 4K panel Qt reports
-    // devicePixelRatio 3, where the 38 px avatar needs 114 real pixels and the
-    // 104 px expanded cover needs 312 — the old fixed 96 and 256 are why album
-    // art looked soft there while the text beside it stayed sharp. One owner
-    // for the arithmetic so no surface can drift back to a magic number.
+    // devicePixelRatio 3. Both artwork surfaces decode at their measured
+    // device resolution, including when a screen is rotated.
     readonly property real pixelRatio: Math.max(1, Screen.devicePixelRatio)
     function decodePx(logical) {
         return Math.ceil(Math.max(1, logical) * root.pixelRatio);
@@ -763,10 +821,13 @@ PlasmoidItem {
                     : root.displayTrack)))
     // The bar is glanceable, not a transcript. Keep a concise label inside the
     // compact frame and reserve the complete sentence for the tooltip/popup.
-    readonly property string compactTitle: root.voiceForeground ? root.voiceCompactLabel : !root.active
-        ? root.local("بحث MoOS", "Search MoOS")
+    readonly property string compactTitle: root.showInlineTools && root.writingContext?.kind && !root.stripRequested
+        ? root.writingContext.label
+        : root.voiceForeground ? root.voiceCompactLabel : !root.active
+        ? (root.unread ? root.local("بحث", "Search") : root.local("بحث MoOS", "Search MoOS"))
         : root.remotePresent
-        ? root.local("تحكم متصل", "Remote connected")
+        ? root.remoteMode === "paused" ? root.local("موج متوقف", "Mawj paused")
+            : (root.unread ? root.local("متصل", "Remote") : root.local("موج متصل", "Mawj online"))
         : (root.privacyPresent
             ? (root.privacyType === "screen"
                 ? root.local("مشاركة الشاشة", "Screen sharing")
@@ -809,7 +870,14 @@ PlasmoidItem {
     }
     onExpandedChanged: {
         if (root.expanded && root.player) { root.player.updatePosition(); }
+        if (root.expanded && root.writingContext) {
+            root.toolContext = root.writingContext;
+            // Plasma can open the applet directly from its global shortcut.
+            if (root.contextPage && !root.active && !root.stripDismissed
+                    && !root.stripRequested && root.toolContext.kind) root.popupPage = "tools";
+        }
         if (!root.expanded) {
+            root.toolContext = null;
             root.popupPage = "context";
             root.query = "";
             root.queuedRun = "";
@@ -845,15 +913,68 @@ PlasmoidItem {
 
     Plasmoid.status: PlasmaCore.Types.ActiveStatus
     Plasmoid.icon: root.contextIcon
-    toolTipMainText: root.contextTitle
-    toolTipSubText: root.contextSource
+    readonly property var noticeLane: compactRepresentationItem?.noticeItem ?? null
     toolTipTextFormat: Text.PlainText
+    toolTipMainText: showInlineTools && writingContext?.kind && !stripRequested
+        ? root.local("مساعد الكتابة", "Writing assistant") + " · " + writingContext.label
+        : noticeLane?.showing && !noticeLane.safety ? noticeLane.title : root.contextTitle
+    toolTipSubText: showInlineTools && writingContext?.kind && !stripRequested
+        ? root.local("افتح رموزًا وأدوات تناسب التطبيق", "Open symbols and tools for this app")
+        : noticeLane?.showing && !noticeLane.safety ? noticeLane.detail : root.contextSource + (root.unread ? "\n" + root.historyLabel : "")
 
     switchWidth: Kirigami.Units.gridUnit * 16
     switchHeight: Kirigami.Units.gridUnit * 11
 
+    // Pointer and key gestures commit once on release. Wheel moves have no
+    // pressed phase. A closed popup or a changed MPRIS target cancels a drag.
+    component MediaSlider: PC3.Slider {
+        id: slider
+        required property real measured
+        signal commitRequested(real amount)
+        readonly property bool available: enabled && visible && root.expanded
+            && root.contextPage && root.showMediaDetails && !!root.player
+        property bool changedByUser: false
+        property var sourcePlayer: null
+        value: measured
+        function cancelGesture() {
+            sourcePlayer = null;
+            changedByUser = false;
+            value = Qt.binding(() => slider.measured);
+        }
+        onAvailableChanged: if (!available) cancelGesture()
+        Connections {
+            target: root
+            function onPlayerChanged() { slider.cancelGesture(); }
+            function onTrackChanged() { slider.cancelGesture(); }
+            function onArtistChanged() { slider.cancelGesture(); }
+            function onAlbumChanged() { slider.cancelGesture(); }
+        }
+        onMoved: {
+            if (pressed) changedByUser = true;
+            else if (available) commitRequested(value);
+        }
+        onPressedChanged: {
+            if (pressed) {
+                sourcePlayer = available ? root.player : null;
+                changedByUser = false;
+            } else if (changedByUser && available && sourcePlayer === root.player) {
+                sourcePlayer = null;
+                changedByUser = false;
+                commitRequested(value);
+            } else {
+                cancelGesture();
+            }
+        }
+    }
+
     compactRepresentation: FocusScope {
         id: compact
+        readonly property var noticeItem: noticeLoader.item
+        readonly property bool writing: root.showInlineTools && !!root.writingContext?.kind && !root.stripRequested
+        readonly property bool announcing: noticeItem?.showing ?? false
+        readonly property bool safety: root.remotePresent || root.privacyPresent
+            || root.storeJobPresent || root.moaiJobPresent
+        readonly property bool showBell: root.unread > 0 && !root.showInlineTools && !compact.announcing
         activeFocusOnTab: true
         onActiveFocusChanged: root.compactFocused = activeFocus
         Keys.onReturnPressed: event => { if (!event.isAutoRepeat) { root.openPrimary(); } }
@@ -863,8 +984,9 @@ PlasmoidItem {
         }
         Keys.onEscapePressed: root.expanded = false
         Accessible.role: Accessible.Button
-        Accessible.name: root.contextTitle
-        Accessible.description: root.contextSource
+        Accessible.name: compact.announcing && !compact.safety ? noticeItem.title
+            : compact.writing ? (root.writingContext?.label || root.contextTitle) : root.contextTitle
+        Accessible.description: compact.announcing && !compact.safety ? noticeItem.detail : root.contextSource
         Accessible.onPressAction: root.openPrimary()
 
         // One invariant width is the central design decision: context changes
@@ -896,14 +1018,65 @@ PlasmoidItem {
             anchors.topMargin: 2
             anchors.bottomMargin: 2
             radius: height / 2
+            readonly property color liveTint: root.remotePresent
+                ? (root.remoteMode === "paused" ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.positiveTextColor)
+                : Kirigami.Theme.highlightColor
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 1
+                radius: parent.radius
+                opacity: root.active || compact.writing || compact.announcing || root.expanded ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: root.motionGeometry } }
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: Qt.alpha(compactShell.liveTint, root.rtl ? 0.025 : 0.16) }
+                    GradientStop { position: 1; color: Qt.alpha(compactShell.liveTint, root.rtl ? 0.16 : 0.025) }
+                }
+            }
+            // A single sweep traces the change without covering the text or
+            // moving neighbouring tasks. Stop immediately for reduced motion.
+            readonly property string signalKey: compact.writing ? "write-" + root.writingContext?.kind
+                : compact.announcing ? "notice" : root.remotePresent ? root.remoteMode
+                : root.privacyPresent ? root.privacyType : root.voiceForeground ? root.voicePhase
+                : root.storeJobPresent ? "store" : root.moaiJobPresent ? "mira"
+                : root.mediaPresent ? (root.playing ? "playing" : "paused") : "idle"
+            onSignalKeyChanged: {
+                if (visible && root.motionEnabled && signalKey !== "idle") ripple.restart();
+            }
+            Connections {
+                target: root
+                function onMotionEnabledChanged() { if (!root.motionEnabled) ripple.stop(); }
+            }
+            Rectangle {
+                id: glint
+                visible: ripple.running && root.motionEnabled
+                height: 2
+                y: 1
+                radius: 1
+                width: 34
+                color: compactShell.liveTint
+                ParallelAnimation {
+                    id: ripple
+                    NumberAnimation {
+                        target: glint; property: "x"
+                        from: root.rtl ? compactShell.width - 54 : 20
+                        to: root.rtl ? 20 : compactShell.width - 54
+                        duration: root.motionGeometry * 2; easing.type: Easing.InOutCubic
+                    }
+                    NumberAnimation {
+                        target: glint; property: "opacity"; from: 0.88; to: 0
+                        duration: root.motionGeometry * 2; easing.type: Easing.InQuad
+                    }
+                }
+            }
             // Follow the live glass-clarity control, using the same fill rule
             // as the other MoOS surfaces. Palette and depth still set the
             // balanced density; clear and solid remain visibly different.
+            readonly property real restingFill: root.design.glassFill(Kirigami.Theme.backgroundColor,
+                root.design.glassLevelPanel, root.design.glassRestingOpacity)
+            // Solid glass can already be at 0.97 before the pointer arrives.
             color: Qt.alpha(Kirigami.Theme.backgroundColor,
-                            root.design.glassFill(Kirigami.Theme.backgroundColor,
-                                                  root.design.glassLevelPanel,
-                                                  root.design.glassRestingOpacity)
-                            + (compactHover.hovered ? 0.05 : 0))
+                Math.min(1, restingFill + (compactHover.hovered ? 0.05 : 0)))
             border.width: compact.activeFocus ? 2 : root.design.borderHairline
             border.color: compact.activeFocus ? Kirigami.Theme.highlightColor
                 : (compactHover.hovered
@@ -956,22 +1129,35 @@ PlasmoidItem {
             }
 
             RowLayout {
+                visible: !compact.announcing || compact.safety
+                enabled: visible
+                onVisibleChanged: {
+                    if (visible && root.motionEnabled && compact.visible) returnToContext.restart();
+                    else { returnToContext.stop(); opacity = 1; }
+                }
+                NumberAnimation on opacity {
+                    id: returnToContext
+                    running: false
+                    from: 0.42; to: 1
+                    duration: root.motionFast
+                    easing.type: Easing.OutCubic
+                }
                 anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 8
+                anchors.leftMargin: compact.showBell && !root.rtl ? 3 : 8
+                anchors.rightMargin: compact.showBell && root.rtl ? 3 : 8
                 // The shell already reserves two pixels above and below.
                 // Keep its full line room: Meyar Arabic needs28px at the
                 // minimum readable size in a34px panel slot.
                 anchors.topMargin: 0
                 anchors.bottomMargin: 0
-                spacing: root.design.space1
+                spacing: compact.showBell ? 1 : root.design.space1
                 layoutDirection: root.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
                 Loader {
                     objectName: "islandInlineStrip"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    active: root.showInlineTools
+                    active: root.showInlineTools && !compact.writing
                     visible: active
                     sourceComponent: MoKeyboard.SystemStrip {
                         compact: true
@@ -985,11 +1171,11 @@ PlasmoidItem {
 
                 Rectangle {
                     id: contextPlate
-                    visible: !root.showInlineTools
+                    visible: !root.showInlineTools || compact.writing
                     // Artwork is secondary to the title. Its size never
                     // consumes the text lane when the panel becomes shorter.
-                    readonly property int artSize:
-                        Math.min(26, Math.max(18, compactShell.height - 8))
+                    readonly property int artSize: compact.showBell && compactAction.targetSize > 28
+                        ? 18 : Math.min(26, Math.max(18, compactShell.height - 8))
                     Layout.preferredWidth: artSize
                     Layout.preferredHeight: artSize
                     Layout.minimumWidth: artSize
@@ -1093,7 +1279,7 @@ PlasmoidItem {
                         anchors.centerIn: parent
                         width: 18
                         height: 18
-                        source: root.contextIcon
+                        source: compact.writing ? "input-keyboard" : root.contextIcon
                         // A player publishes a desktop-entry NAME, which is not
                         // always an icon name: MoPlayer's entry is
                         // `org.moos.moplayer` and its icon is `moos-moplayer`,
@@ -1185,7 +1371,7 @@ PlasmoidItem {
 
                 Item {
                     id: compactText
-                    visible: !root.showInlineTools
+                    visible: !root.showInlineTools || compact.writing
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.minimumWidth: 0
@@ -1241,6 +1427,59 @@ PlasmoidItem {
                     }
                 }
 
+                // Discrete unread signal. Keep the primary action, timeline,
+                // privacy and Remote indicators independent of history.
+                Item {
+                    visible: compact.showBell
+                    Layout.preferredWidth: root.design.targetControl
+                    Layout.minimumWidth: Layout.preferredWidth
+                    Layout.maximumWidth: Layout.preferredWidth
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 0
+                    PC3.ToolButton {
+                        id: historyButton
+                        objectName: "islandNotificationHistory"
+                        anchors.centerIn: parent
+                        width: parent.width
+                        height: root.design.targetControl
+                        enabled: compact.showBell
+                        focusPolicy: Qt.StrongFocus
+                        text: root.historyLabel
+                        Accessible.name: text
+                        onClicked: if (enabled) root.openHistory()
+                        Keys.onReturnPressed: event => { if (!event.isAutoRepeat) click(); }
+                        Keys.onEnterPressed: event => { if (!event.isAutoRepeat) click(); }
+                        background: Item {
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 28; height: 28; radius: 14
+                                color: Qt.alpha(Kirigami.Theme.highlightColor,
+                                    historyButton.down ? 0.26 : historyButton.hovered ? 0.18 : 0.09)
+                                border.width: historyButton.visualFocus ? 2 : 0
+                                border.color: Kirigami.Theme.highlightColor
+                                Behavior on color { ColorAnimation { duration: root.motionFast } }
+                            }
+                        }
+                        contentItem: Item {
+                            Kirigami.Icon {
+                                anchors.centerIn: parent
+                                width: 18; height: 18
+                                source: "moos-notification-symbolic"
+                                color: Kirigami.Theme.textColor
+                            }
+                        }
+                        Rectangle {
+                            anchors.centerIn: parent
+                            anchors.horizontalCenterOffset: root.rtl ? -7 : 7
+                            anchors.verticalCenterOffset: -7
+                            width: 9; height: 9; radius: 4.5
+                            border.width: 1.5
+                            border.color: Kirigami.Theme.backgroundColor
+                            color: Kirigami.Theme.highlightColor
+                        }
+                    }
+                }
+
                 // One reserved action slot. Five fading siblings briefly
                 // consumed the title lane together during context changes.
                 Item {
@@ -1259,14 +1498,16 @@ PlasmoidItem {
                         controlEnabled: root.voiceActionVisible || !root.mediaPresent || root.remotePresent
                             || root.privacyPresent || root.storeJobPresent || root.moaiJobPresent
                             || (root.playing ? root.canPause : (root.canPlay || root.canControl))
-                        iconName: root.showInlineTools ? "go-down-symbolic"
+                        iconName: compact.writing ? "moos-grid-symbolic"
+                            : root.showInlineTools ? "go-down-symbolic"
                             : root.voiceActionVisible ? "moos-microphone-symbolic"
                             : root.remotePresent ? "configure-symbolic"
                             : root.privacyPresent ? "moos-close-symbolic"
                             : root.storeJobPresent ? "moos-store"
                             : root.moaiJobPresent ? root.moaiJobIcon
                             : root.playing ? "media-playback-pause-symbolic" : "media-playback-start-symbolic"
-                        label: root.showInlineTools ? root.local("العودة إلى الجزيرة", "Return to Island")
+                        label: compact.writing ? root.local("أدوات سريعة", "Quick tools")
+                            : root.showInlineTools ? root.local("العودة إلى الجزيرة", "Return to Island")
                             : root.voiceActionVisible ? root.local("افتح صوت ميرا", "Open Mira voice")
                             : root.remotePresent ? root.local("فتح إعدادات التحكم", "Open Remote controls")
                             : root.privacyPresent ? root.local("إيقاف", "Stop")
@@ -1274,7 +1515,9 @@ PlasmoidItem {
                             : root.moaiJobPresent ? root.local("فتح ميرا", "Open Mira")
                             : root.playing ? root.local("إيقاف مؤقت", "Pause") : root.local("تشغيل", "Play")
                         onActivated: {
-                            if (root.showInlineTools) {
+                            if (compact.writing) {
+                                root.stripRequested = true;
+                            } else if (root.showInlineTools) {
                                 root.stripDismissed = true;
                             } else if (root.voiceActionVisible) {
                                 root.openVoicePane();
@@ -1305,7 +1548,7 @@ PlasmoidItem {
                 anchors.rightMargin: 14
                 anchors.bottomMargin: 2
                 height: 2
-                visible: !root.voiceForeground && ((!root.remotePresent && !root.privacyPresent && !root.storeJobPresent
+                visible: (!compact.announcing || compact.safety) && !root.voiceForeground && ((!root.remotePresent && !root.privacyPresent && !root.storeJobPresent
                           && !root.moaiJobPresent && root.hasTimeline)
                          || (!root.remotePresent && !root.privacyPresent && root.storeJobPresent && root.storeJobProgress > 0))
 
@@ -1332,51 +1575,66 @@ PlasmoidItem {
                     }
                 }
             }
+
+            Loader {
+                id: noticeLoader
+                anchors.fill: parent
+                // Only the same-panel tray with a live notifications applet has
+                // registered the embedded module. Follow removal and late startup.
+                active: root.historyAvailable
+                source: "IslandNotices.qml"
+                onLoaded: {
+                    item.location = Qt.binding(() => Plasmoid.location);
+                    item.safety = Qt.binding(() => compact.safety);
+                    item.expanded = Qt.binding(() => root.expanded);
+                    item.historyOpen = Qt.binding(() => root.historyPane);
+                    item.historyRequested.connect(() => root.openPopupPage("history"));
+                    item.previewEnabled = true;
+                    item.allowed = Qt.binding(() => !MoKeyboard.PanelState.locked
+                        && !MoKeyboard.PanelState.greeter && !root.voiceForeground);
+                    // Plasma can retain focus on the shell long after a tap.
+                    // Protect actual interactions, not that stale focus ring.
+                    item.occupied = Qt.binding(() => (root.compactHovered && !compact.safety) || compactAction.down
+                        || (root.showInlineTools && root.compactFocused));
+                    item.rtl = Qt.binding(() => root.rtl);
+                }
+            }
         }
     }
 
     fullRepresentation: FocusScope {
         id: expanded
         Keys.onEscapePressed: root.expanded = false
+        readonly property int header: 72
+        readonly property int ceiling: Math.max(240, Screen.height - Kirigami.Units.gridUnit * 7)
+        readonly property int pageHeight: root.voicePane ? 300
+            : root.toolsPane ? toolsHeight + header
+            : root.historyPane ? 548
+            : root.searching ? root.searchSurfaceUnits * Kirigami.Units.gridUnit + header
+                + (searchRecentApps.count > 0 ? 54 : -56)
+            : (root.showMediaDetails ? 510 : root.showRemoteDetails && (root.mediaPresent || root.toolContext?.kind) ? 426 : 386) + (root.multipleContexts ? 56 : 0)
+        readonly property int writingHeight: writing.active
+            ? (writing.item?.implicitHeight || 170) + root.design.space3 : 0
         readonly property int toolsHeight: (deviceTools.item?.implicitHeight
-            || root.design.targetComfortable * 2 + root.design.space3) + root.design.space4 * 2
+            || root.design.targetComfortable * 2 + root.design.space3) + root.design.space4 * 2 + writingHeight
         function focusPageAction() {
-            if (root.voicePane) voicePanel.focusAction();
+            if (root.searching) searchView.focusField();
+            else if (root.voicePane) voicePanel.focusAction();
             else if (root.toolsPane && deviceTools.item) deviceTools.item.focusBack();
         }
 
-        Layout.preferredWidth: root.toolsPane ? Math.min(440, Screen.width - 24)
-            : root.voicePane ? Math.min(Kirigami.Units.gridUnit * 21, Screen.width - 24)
-            : root.active ? Kirigami.Units.gridUnit * 21
-                                           : Kirigami.Units.gridUnit * 30
-        Layout.preferredHeight: root.toolsPane ? expanded.toolsHeight
-            : root.voicePane ? 248 : root.active
-            ? Kirigami.Units.gridUnit
-                * ((root.showRemoteDetails || root.showPrivacyDetails || root.showStoreDetails
-                    || root.showMoaiDetails) ? 13 : 17)
-                + (root.multipleContexts ? 48 : 0)
-            // The Island popup grows upward from a bottom panel. The retired
-            // standalone Search applet used 28 units, but that height crossed
-            // behind the Horizon Bar at 4K/265% and clipped the Mo AI row.
-            : Math.min(Kirigami.Units.gridUnit * root.searchSurfaceUnits,
-                       Screen.height - Kirigami.Units.gridUnit * 7)
-        Layout.minimumWidth: root.toolsPane ? Math.min(280, Screen.width - 24)
-            : root.voicePane ? Math.min(280, Screen.width - 24)
-            : root.active ? Kirigami.Units.gridUnit * 18
-                                         : Math.min(400, Screen.width - 24)
-        Layout.minimumHeight: root.toolsPane ? expanded.toolsHeight : root.voicePane ? 224 : root.active
-            ? Kirigami.Units.gridUnit
-                * ((root.showRemoteDetails || root.showPrivacyDetails || root.showStoreDetails
-                    || root.showMoaiDetails) ? 12 : 15)
-                + (root.multipleContexts ? 48 : 0)
-            : Kirigami.Units.gridUnit * 16
-        Layout.maximumHeight: root.voicePane ? 300 : root.active && !root.toolsPane
-            ? Kirigami.Units.gridUnit * 22 + (root.multipleContexts ? 48 : 0)
-            : root.toolsPane ? expanded.toolsHeight : Math.min(Kirigami.Units.gridUnit * root.searchSurfaceUnits,
-                       Screen.height - Kirigami.Units.gridUnit * 7)
+        // A saved desktop popup size can be shorter than its implicit content.
+        // Bound each page itself and put overflow in its own scroll viewport.
+        Layout.minimumWidth: Math.min(484, Screen.width - 42)
+        Layout.preferredWidth: Math.min(512, Screen.width - 42)
+        Layout.maximumWidth: Math.min(620, Screen.width - 42)
+        Layout.preferredHeight: Math.min(expanded.ceiling, expanded.pageHeight)
+        Layout.minimumHeight: Layout.preferredHeight
+        Layout.maximumHeight: root.voicePane ? 300 : root.active && !root.searching && !root.historyPane
+            ? Math.min(expanded.ceiling, expanded.pageHeight) : Layout.preferredHeight
         opacity: root.motionEnabled ? 0 : 1
         scale: root.motionEnabled ? 0.96 : 1
-        transformOrigin: Item.Top
+        transformOrigin: Item.Bottom
 
         function revealPopup() {
             if (!root.motionEnabled || !root.expanded || !expanded.visible) {
@@ -1410,41 +1668,125 @@ PlasmoidItem {
             }
         }
 
-        SearchView {
+        Rectangle {
             anchors.fill: parent
-            visible: !root.active && root.contextPage
+            radius: 21
+            color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.76)
+            border.width: 1
+            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.09)
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 1
+                radius: parent.radius
+                gradient: Gradient {
+                    GradientStop { position: 0; color: Qt.alpha(Kirigami.Theme.highlightColor, 0.105) }
+                    GradientStop { position: 0.58; color: "transparent" }
+                }
+            }
+        }
+        IslandNavigation {
+            id: navigation
+            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+            anchors.margins: 8
+            controller: root
+        }
+
+        Item {
+            id: deck
+            anchors.fill: parent
+            anchors.topMargin: expanded.header
+            clip: true
+            readonly property string page: root.popupPage + (root.contextPage ? "/" + root.selectedDetailContext : "")
+            onPageChanged: {
+                turn.stop();
+                opacity = 1;
+                if (root.expanded && root.motionEnabled) turn.restart();
+            }
+            NumberAnimation {
+                id: turn
+                target: deck; property: "opacity"; from: 0.42; to: 1
+                duration: root.motionFast
+                easing.type: Easing.OutCubic
+            }
+        }
+        Loader {
+            id: alertHistory
+            parent: deck
+            anchors.fill: parent
+            anchors.margins: 12
+            active: root.historyPane && root.expanded && !MoKeyboard.PanelState.locked
+                && !MoKeyboard.PanelState.greeter
+            visible: active
+            sourceComponent: IslandHistory {}
+        }
+
+        SearchView {
+            id: searchView
+            parent: deck
+            anchors.fill: parent
+            visible: !root.active && root.contextPage || root.searching
+            enabled: visible
             z: 20
             controller: root
             resultModel: searchResults
             recentModel: searchRecentApps
         }
 
-        Loader {
-            id: deviceTools
-            objectName: "islandDeviceToolsLoader"
+        Flickable {
+            id: toolScroll
+            parent: deck
             anchors.fill: parent
-            anchors.margins: root.design.space4
-            active: root.expanded && root.toolsPane
-            visible: active
-            enabled: active
-            sourceComponent: IslandDeviceTools {
-                rtl: root.rtl
-                onBack: {
-                    if (root.voiceForeground && root.selectedDetailContext === "") root.openVoicePane();
-                    else {
-                        root.popupPage = "context";
-                        Qt.callLater(() => {
-                            if (root.expanded && root.contextPage && root.toolsOpener?.visible)
-                                root.toolsOpener.forceActiveFocus(Qt.BacktabFocusReason);
-                        });
-                    }
+            visible: root.expanded && root.toolsPane
+            enabled: visible
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            contentWidth: width
+            contentHeight: expanded.toolsHeight
+            flickableDirection: Flickable.VerticalFlick
+            QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+            onVisibleChanged: contentY = 0
+            Loader {
+                id: writing
+                x: root.design.space4
+                width: Math.max(1, toolScroll.width - 2 * x)
+                y: root.design.space4
+                active: toolScroll.visible && !!root.toolContext
+                sourceComponent: IslandWriting {
+                    controller: root
+                    context: root.toolContext || ({actions: [], label: "", icon: ""})
+                    onCopySymbol: value => searchView.copyText(value)
                 }
             }
-            onLoaded: if (root.toolsPane && root.expanded) item.focusBack()
+            Loader {
+                id: deviceTools
+                objectName: "islandDeviceToolsLoader"
+                x: root.design.space4
+                width: Math.max(1, toolScroll.width - 2 * x)
+                y: root.design.space4 + expanded.writingHeight
+                active: root.expanded && root.toolsPane
+                visible: active
+                enabled: active
+                sourceComponent: IslandDeviceTools {
+                    rtl: root.rtl
+                    onBack: {
+                        if (root.voiceForeground && root.selectedDetailContext === "") root.openVoicePane();
+                        else {
+                            root.popupPage = "context";
+                            Qt.callLater(() => {
+                                if (root.expanded && root.contextPage && root.toolsOpener?.visible)
+                                    root.toolsOpener.forceActiveFocus(Qt.BacktabFocusReason);
+                            });
+                        }
+                    }
+                }
+                onLoaded: if (root.toolsPane && root.expanded) item.focusBack()
+            }
         }
 
         MiraVoicePanel {
             id: voicePanel
+            parent: deck
+            enabled: visible
             anchors.fill: parent
             anchors.margins: root.design.space4
             visible: root.voicePane
@@ -1460,8 +1802,36 @@ PlasmoidItem {
             onOpenSettings: root.openDestination("moos://ai/voice")
         }
 
+        Flickable {
+            id: activityViewport
+            LayoutMirroring.enabled: root.rtl
+            LayoutMirroring.childrenInherit: true
+            parent: deck
+            anchors.fill: parent
+            anchors.topMargin: root.multipleContexts ? 68 : 12
+            anchors.bottomMargin: 16
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            visible: root.active && root.contextPage && !root.searching
+            contentWidth: width
+            contentHeight: {
+                let h = height;
+                for (const column of contentItem.children) {
+                    if (column.visible) h = Math.max(h, column.implicitHeight);
+                }
+                return h;
+            }
+            flickableDirection: Flickable.VerticalFlick
+            QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+            Connections {
+                target: deck
+                function onPageChanged() { activityViewport.contentY = 0; }
+            }
+        }
+
         PC3.TabBar {
             id: contextTabs
+            parent: deck
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
@@ -1672,64 +2042,23 @@ PlasmoidItem {
         }
 
         ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: root.design.space5
-            anchors.topMargin: root.multipleContexts
-                ? contextTabs.height + root.design.space5 * 2 : root.design.space5
+            parent: activityViewport.contentItem
+            x: root.design.space5
+            width: Math.max(1, activityViewport.width - 2 * root.design.space5)
+            height: Math.max(implicitHeight, activityViewport.height)
+            enabled: visible
             spacing: root.design.space4
             visible: root.showRemoteDetails && root.contextPage
             layoutDirection: root.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: root.design.space4
-
-                Rectangle {
-                    Layout.preferredWidth: 76
-                    Layout.preferredHeight: 76
-                    radius: root.design.radiusCard
-                    // The MoOS corner: the top-trailing corner is square.
-                    topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, root.design.radiusSquare) : radius
-                    topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, root.design.radiusSquare)
-                    color: Qt.alpha(Kirigami.Theme.highlightColor, 0.16)
-
-                    Kirigami.Icon {
-                        anchors.centerIn: parent
-                        width: 40
-                        height: 40
-                        source: "moos-pc-remote"
-                        color: Kirigami.Theme.highlightColor
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: root.design.space1
-
-                    PlasmaExtras.Heading {
-                        Layout.fillWidth: true
-                        text: root.remoteTitle
-                        level: 3
-                        maximumLineCount: 2
-                        wrapMode: Text.Wrap
-                        horizontalAlignment: root.rtl ? Text.AlignRight
-                                                      : Text.AlignLeft
-                    }
-                    PC3.Label {
-                        Layout.fillWidth: true
-                        text: root.remoteSource
-                        color: Kirigami.Theme.disabledTextColor
-                        font.pixelSize: root.design.typeSecondary
-                        horizontalAlignment: root.rtl ? Text.AlignRight
-                                                      : Text.AlignLeft
-                    }
-                }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 1
-                color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
+            IslandSignal {
+                title: root.remoteTitle
+                subtitle: root.remoteSource
+                symbol: "moos-pc-remote"
+                category: root.local("موج", "Mawj")
+                accent: root.remoteMode === "paused" ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.positiveTextColor
+                rtl: root.rtl
+                motion: root.motionEnabled
             }
 
             RowLayout {
@@ -1753,11 +2082,23 @@ PlasmoidItem {
                                      "Screen and controls are shared with a trusted device now.")
                     wrapMode: Text.Wrap
                     color: Kirigami.Theme.textColor
-                    horizontalAlignment: root.rtl ? Text.AlignRight
-                                                  : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
             }
 
+            PC3.Button {
+                Layout.fillWidth: true
+                Layout.minimumHeight: root.design.targetComfortable
+                visible: root.mediaPresent || !!root.toolContext?.kind
+                enabled: visible
+                text: root.mediaPresent ? root.displayTrack
+                    : root.local("أدوات الكتابة", "Writing tools") + " · " + (root.toolContext?.label || "")
+                icon.name: root.mediaPresent ? root.playerIcon : "input-keyboard"
+                onClicked: {
+                    if (root.mediaPresent) root.detailContext = "media";
+                    else root.openDeviceTools(this);
+                }
+            }
             Item { Layout.fillHeight: true }
 
             RowLayout {
@@ -1787,66 +2128,23 @@ PlasmoidItem {
         }
 
         ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: root.design.space5
-            anchors.topMargin: root.multipleContexts
-                ? contextTabs.height + root.design.space5 * 2 : root.design.space5
+            parent: activityViewport.contentItem
+            x: root.design.space5
+            width: Math.max(1, activityViewport.width - 2 * root.design.space5)
+            height: Math.max(implicitHeight, activityViewport.height)
+            enabled: visible
             spacing: root.design.space4
             visible: root.showPrivacyDetails && root.contextPage
             layoutDirection: root.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: root.design.space4
-
-                Rectangle {
-                    Layout.preferredWidth: 76
-                    Layout.preferredHeight: 76
-                    radius: root.design.radiusCard
-                    // The MoOS corner: the top-trailing corner is square.
-                    topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, root.design.radiusSquare) : radius
-                    topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, root.design.radiusSquare)
-                    color: Qt.alpha(root.privacyType === "camera"
-                        ? Kirigami.Theme.positiveTextColor
-                        : (root.privacyType === "screen" ? Kirigami.Theme.highlightColor : Kirigami.Theme.neutralTextColor), 0.16)
-
-                    Kirigami.Icon {
-                        anchors.centerIn: parent
-                        width: 40
-                        height: 40
-                        source: root.privacyIcon
-                        color: root.privacyType === "camera"
-                            ? Kirigami.Theme.positiveTextColor
-                            : (root.privacyType === "screen" ? Kirigami.Theme.highlightColor : Kirigami.Theme.neutralTextColor)
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: root.design.space1
-
-                    PlasmaExtras.Heading {
-                        Layout.fillWidth: true
-                        text: root.privacyTitle
-                        level: 3
-                        maximumLineCount: 2
-                        wrapMode: Text.Wrap
-                        horizontalAlignment: root.rtl ? Text.AlignRight : Text.AlignLeft
-                    }
-                    PC3.Label {
-                        Layout.fillWidth: true
-                        text: root.privacyApp
-                        color: Kirigami.Theme.disabledTextColor
-                        font.pixelSize: root.design.typeSecondary
-                        horizontalAlignment: root.rtl ? Text.AlignRight : Text.AlignLeft
-                    }
-                }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 1
-                color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
+            IslandSignal {
+                title: root.privacyTitle
+                subtitle: root.privacyApp
+                symbol: root.privacyIcon
+                category: root.local("الخصوصية", "Privacy")
+                accent: root.privacyType === "camera" ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.neutralTextColor
+                rtl: root.rtl
+                motion: root.motionEnabled
             }
 
             RowLayout {
@@ -1873,13 +2171,14 @@ PlasmoidItem {
                                          "Microphone is currently in use by this app."))
                     wrapMode: Text.Wrap
                     color: Kirigami.Theme.textColor
-                    horizontalAlignment: root.rtl ? Text.AlignRight : Text.AlignLeft
+                    horizontalAlignment: Text.AlignLeft
                 }
             }
 
             Item { Layout.fillHeight: true }
 
             PC3.Button {
+                Layout.minimumHeight: 52
                 Layout.fillWidth: true
                 text: root.local("إيقاف فوري بنقرة واحدة", "Stop with One Tap")
                 icon.name: "media-playback-stop-symbolic"
@@ -1891,62 +2190,23 @@ PlasmoidItem {
         }
 
         ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: root.design.space5
-            anchors.topMargin: root.multipleContexts
-                ? contextTabs.height + root.design.space5 * 2 : root.design.space5
+            parent: activityViewport.contentItem
+            x: root.design.space5
+            width: Math.max(1, activityViewport.width - 2 * root.design.space5)
+            height: Math.max(implicitHeight, activityViewport.height)
+            enabled: visible
             spacing: root.design.space4
             visible: root.showStoreDetails && root.contextPage
             layoutDirection: root.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: root.design.space4
-
-                Rectangle {
-                    Layout.preferredWidth: 76
-                    Layout.preferredHeight: 76
-                    radius: root.design.radiusCard
-                    // The MoOS corner: the top-trailing corner is square.
-                    topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, root.design.radiusSquare) : radius
-                    topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, root.design.radiusSquare)
-                    color: Qt.alpha(Kirigami.Theme.highlightColor, 0.16)
-
-                    Kirigami.Icon {
-                        anchors.centerIn: parent
-                        width: 40
-                        height: 40
-                        source: root.storeJobIcon
-                        color: Kirigami.Theme.highlightColor
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: root.design.space1
-
-                    PlasmaExtras.Heading {
-                        Layout.fillWidth: true
-                        text: root.storeJobTitle
-                        level: 3
-                        maximumLineCount: 2
-                        wrapMode: Text.Wrap
-                        horizontalAlignment: root.rtl ? Text.AlignRight : Text.AlignLeft
-                    }
-                    PC3.Label {
-                        Layout.fillWidth: true
-                        text: root.storeJobSource
-                        color: Kirigami.Theme.disabledTextColor
-                        font.pixelSize: root.design.typeSecondary
-                        horizontalAlignment: root.rtl ? Text.AlignRight : Text.AlignLeft
-                    }
-                }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 1
-                color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
+            IslandSignal {
+                title: root.storeJobTitle
+                subtitle: root.storeJobSource
+                symbol: root.storeJobIcon
+                category: root.local("المتجر", "Store")
+                accent: Kirigami.Theme.highlightColor
+                rtl: root.rtl
+                motion: root.motionEnabled
             }
 
             ColumnLayout {
@@ -1964,8 +2224,10 @@ PlasmoidItem {
                 RowLayout {
                     Layout.fillWidth: true
                     PC3.Label {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: root.storeJobMessage
-                        color: Kirigami.Theme.disabledTextColor
+                        color: Qt.alpha(Kirigami.Theme.textColor, root.design.mutedOpacity)
                         font.pixelSize: root.design.typeCaption
                         elide: Text.ElideRight
                     }
@@ -1982,6 +2244,7 @@ PlasmoidItem {
             Item { Layout.fillHeight: true }
 
             PC3.Button {
+                Layout.minimumHeight: 52
                 Layout.fillWidth: true
                 text: root.local("فتح متجر Mo Store", "Open Mo Store")
                 icon.name: "moos-store"
@@ -1990,65 +2253,23 @@ PlasmoidItem {
         }
 
         ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: root.design.space5
-            anchors.topMargin: root.multipleContexts
-                ? contextTabs.height + root.design.space5 * 2 : root.design.space5
+            parent: activityViewport.contentItem
+            x: root.design.space5
+            width: Math.max(1, activityViewport.width - 2 * root.design.space5)
+            height: Math.max(implicitHeight, activityViewport.height)
+            enabled: visible
             spacing: root.design.space4
             visible: root.showMoaiDetails && root.contextPage
             layoutDirection: root.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: root.design.space4
-
-                Rectangle {
-                    Layout.preferredWidth: 76
-                    Layout.preferredHeight: 76
-                    radius: root.design.radiusCard
-                    // The MoOS corner: the top-trailing corner is square.
-                    topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, root.design.radiusSquare) : radius
-                    topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, root.design.radiusSquare)
-                    color: Qt.alpha(root.moaiJobState === "failed"
-                        ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.highlightColor, 0.16)
-
-                    Kirigami.Icon {
-                        anchors.centerIn: parent
-                        width: 40
-                        height: 40
-                        source: root.moaiJobIcon
-                        color: root.moaiJobState === "failed"
-                            ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.highlightColor
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: root.design.space1
-
-                    PlasmaExtras.Heading {
-                        Layout.fillWidth: true
-                        text: root.moaiJobTitle
-                        level: 3
-                        maximumLineCount: 2
-                        wrapMode: Text.Wrap
-                        horizontalAlignment: root.rtl ? Text.AlignRight : Text.AlignLeft
-                    }
-                    PC3.Label {
-                        Layout.fillWidth: true
-                        text: root.moaiJobSource
-                        color: Qt.alpha(Kirigami.Theme.textColor, 0.72)
-                        font.pixelSize: root.design.typeSecondary
-                        wrapMode: Text.Wrap
-                        horizontalAlignment: root.rtl ? Text.AlignRight : Text.AlignLeft
-                    }
-                }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 1
-                color: Qt.alpha(Kirigami.Theme.textColor, 0.12)
+            IslandSignal {
+                title: root.moaiJobTitle
+                subtitle: root.moaiJobSource
+                symbol: root.moaiJobIcon
+                category: root.local("ميرا", "Mira")
+                accent: root.moaiJobState === "failed" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.highlightColor
+                rtl: root.rtl
+                motion: root.motionEnabled
             }
 
             PC3.Label {
@@ -2057,12 +2278,13 @@ PlasmoidItem {
                                  "You confirmed this action in Mira; its steps and result are shown there.")
                 wrapMode: Text.Wrap
                 color: Kirigami.Theme.textColor
-                horizontalAlignment: root.rtl ? Text.AlignRight : Text.AlignLeft
+                horizontalAlignment: Text.AlignLeft
             }
 
             Item { Layout.fillHeight: true }
 
             PC3.Button {
+                Layout.minimumHeight: 52
                 Layout.fillWidth: true
                 text: root.local("فتح ميرا", "Open Mira")
                 icon.name: root.moaiJobIcon
@@ -2071,97 +2293,57 @@ PlasmoidItem {
         }
 
         ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: root.design.space5
-            anchors.topMargin: root.multipleContexts
-                ? contextTabs.height + root.design.space5 * 2 : root.design.space5
+            parent: activityViewport.contentItem
+            x: root.design.space5
+            width: Math.max(1, activityViewport.width - 2 * root.design.space5)
+            height: Math.max(implicitHeight, activityViewport.height)
+            enabled: visible
             spacing: root.design.space4
             visible: root.showMediaDetails && root.contextPage
             layoutDirection: root.rtl ? Qt.RightToLeft : Qt.LeftToRight
 
+            IslandSignal {
+                title: root.displayTrack
+                subtitle: [root.artist, root.album].filter(value => value.length > 0).join(" · ")
+                symbol: root.playerIcon
+                category: root.displaySource + " · " + (root.playing
+                    ? root.local("قيد التشغيل", "Playing") : root.local("متوقف مؤقتًا", "Paused"))
+                accent: Kirigami.Theme.highlightColor
+                rtl: root.rtl
+                motion: root.motionEnabled
+                playing: root.playing
+                source: root.artworkSource
+                onArtworkFailed: if (root.artworkSource !== root.artUrl) root.artworkBridgeFailed = true
+            }
+
             RowLayout {
                 Layout.fillWidth: true
-                spacing: root.design.space4
-
-                Rectangle {
-                    Layout.preferredWidth: 104
-                    Layout.preferredHeight: 104
-                    radius: root.design.radiusCard
-                    // The MoOS corner: the top-trailing corner is square.
-                    topLeftRadius: LayoutMirroring.enabled ? Math.min(radius, root.design.radiusSquare) : radius
-                    topRightRadius: LayoutMirroring.enabled ? radius : Math.min(radius, root.design.radiusSquare)
-                    color: Qt.alpha(Kirigami.Theme.highlightColor, 0.14)
-
-                    // Same rounded-texture reason as the compact cover above.
-                    Kirigami.ShadowedImage {
-                        id: expandedArt
-                        anchors.fill: parent
-                        radius: parent.radius
-                        source: root.artworkSource
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                        sourceSize.width: root.decodePx(width)
-                        visible: root.artworkSource.length > 0
-                                 && status === Image.Ready
-                        onStatusChanged: if (status === Image.Error
-                                && root.artworkSource !== root.artUrl) {
-                            root.artworkBridgeFailed = true;
+                spacing: 8
+                PC3.Button {
+                    visible: root.canSeek && root.hasTimeline
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: 44
+                    text: root.local("رجوع ١٠ ث", "−10 s")
+                    onClicked: root.seekTo(root.position - 10000000)
+                }
+                PC3.Button {
+                    visible: root.player?.canRaise === true
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: 44
+                    text: root.local("فتح المشغّل", "Open player")
+                    onClicked: {
+                        if (root.player?.canRaise === true) {
+                            root.player.Raise();
+                            root.expanded = false;
                         }
-                    }
-                    Kirigami.Icon {
-                        anchors.centerIn: parent
-                        width: 46
-                        height: 46
-                        source: root.playerIcon
-                        color: Kirigami.Theme.highlightColor
-                        visible: !expandedArt.visible
                     }
                 }
-
-                ColumnLayout {
+                PC3.Button {
+                    visible: root.canSeek && root.hasTimeline
                     Layout.fillWidth: true
-                    spacing: root.design.space1
-
-                    Rectangle {
-                        Layout.preferredWidth: Math.min(184,
-                            sourceLabel.implicitWidth + root.design.space3)
-                        Layout.preferredHeight: 24
-                        radius: 12
-                        color: Qt.alpha(Kirigami.Theme.highlightColor, 0.14)
-
-                        PC3.Label {
-                            id: sourceLabel
-                            anchors.centerIn: parent
-                            width: Math.min(168, implicitWidth)
-                            text: root.displaySource
-                            color: Kirigami.Theme.highlightColor
-                            font.pixelSize: root.design.typeCaption
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideRight
-                            maximumLineCount: 1
-                        }
-                    }
-                    PlasmaExtras.Heading {
-                        Layout.fillWidth: true
-                        text: root.displayTrack
-                        level: 3
-                        maximumLineCount: 2
-                        wrapMode: Text.Wrap
-                        elide: Text.ElideRight
-                        horizontalAlignment: root.rtl ? Text.AlignRight
-                                                      : Text.AlignLeft
-                    }
-                    PC3.Label {
-                        Layout.fillWidth: true
-                        text: [root.artist, root.album].filter(
-                            value => value.length > 0).join(" · ")
-                        visible: text.length > 0
-                        color: Kirigami.Theme.disabledTextColor
-                        maximumLineCount: 1
-                        elide: Text.ElideRight
-                        horizontalAlignment: root.rtl ? Text.AlignRight
-                                                      : Text.AlignLeft
-                    }
+                    Layout.minimumHeight: 44
+                    text: root.local("تقديم ١٠ ث", "+10 s")
+                    onClicked: root.seekTo(root.position + 10000000)
                 }
             }
 
@@ -2170,12 +2352,12 @@ PlasmoidItem {
                 visible: root.hasTimeline
                 spacing: root.design.space1
 
-                PC3.Slider {
+                MediaSlider {
                     id: seekSlider
                     Layout.fillWidth: true
                     from: 0
                     to: Math.max(1, root.length)
-                    value: root.position
+                    measured: root.position
                     enabled: root.canSeek
                     stepSize: 5000000
                     Accessible.name: root.local("موضع التشغيل", "Playback position")
@@ -2183,28 +2365,20 @@ PlasmoidItem {
                         root.seekTo(root.position + seekSlider.stepSize)
                     Accessible.onDecreaseAction:
                         root.seekTo(root.position - seekSlider.stepSize)
-                    onMoved: seekCommit.restart()
-                    onPressedChanged: if (!pressed) { root.seekTo(value); }
-
-                    Timer {
-                        id: seekCommit
-                        interval: 90
-                        repeat: false
-                        onTriggered: root.seekTo(seekSlider.value)
-                    }
+                    onCommitRequested: amount => root.seekTo(amount)
                 }
                 RowLayout {
                     Layout.fillWidth: true
                     PC3.Label {
                         text: root.formatTime(seekSlider.value)
-                        color: Kirigami.Theme.disabledTextColor
+                        color: Qt.alpha(Kirigami.Theme.textColor, root.design.mutedOpacity)
                         font.pixelSize: root.design.typeCaption
                         font.features: ({ "tnum": 1 })
                     }
                     Item { Layout.fillWidth: true }
                     PC3.Label {
                         text: root.formatTime(root.length)
-                        color: Kirigami.Theme.disabledTextColor
+                        color: Qt.alpha(Kirigami.Theme.textColor, root.design.mutedOpacity)
                         font.pixelSize: root.design.typeCaption
                         font.features: ({ "tnum": 1 })
                     }
@@ -2267,12 +2441,12 @@ PlasmoidItem {
                         : root.local("كتم", "Mute")
                     onActivated: root.toggleMuted()
                 }
-                PC3.Slider {
+                MediaSlider {
                     id: volumeSlider
                     Layout.fillWidth: true
                     from: 0
                     to: 1
-                    value: root.bounded(root.volume, 0, 1)
+                    measured: root.bounded(root.volume, 0, 1)
                     Accessible.name: root.local("مستوى الصوت", "Volume")
                     // Clamp to the slider's own 0..1 range: root.volume is the
                     // raw player value and setVolume's 1.5 headroom exists for
@@ -2282,15 +2456,7 @@ PlasmoidItem {
                         root.setVolume(root.bounded(root.volume + 0.05, 0, 1))
                     Accessible.onDecreaseAction:
                         root.setVolume(root.bounded(root.volume - 0.05, 0, 1))
-                    onMoved: volumeCommit.restart()
-                    onPressedChanged: if (!pressed) { root.setVolume(value); }
-
-                    Timer {
-                        id: volumeCommit
-                        interval: 60
-                        repeat: false
-                        onTriggered: root.setVolume(volumeSlider.value)
-                    }
+                    onCommitRequested: amount => root.setVolume(amount)
                 }
                 PC3.Label {
                     Layout.preferredWidth: 42

@@ -110,6 +110,15 @@ The [release manifest](https://moalfarras.de/downloads/moos/latest-moos.json) an
 [delivery proof](https://moalfarras.de/downloads/moos/delivery-proof.json) identify the currently published ISO.
 Use the [signed ISO download](https://moalfarras.de/api/os/download?type=iso) for the promoted desktop release.
 
+## Historical 1216 delivery
+
+The x86 desktop ISO is **44.20261201.1216** from source
+`82c90c8953155ded63d8ec27bd77ceb523c4a522`. ISO run
+[46786453704](https://github.com/moalfarras-sys/moos-image/actions/runs/46786453704)
+and promotion [46809265398](https://github.com/moalfarras-sys/moos-image/actions/runs/46809265398)
+passed. The December 2 public check verified the detached signature, full
+anonymous transfer of 6,230,310,912 bytes, SHA-256, sidecars and resumed ranges.
+
 ## Historical 1046 delivery
 
 Exact .1046 ISO run 38499638470 and promotion 38503482331 passed on

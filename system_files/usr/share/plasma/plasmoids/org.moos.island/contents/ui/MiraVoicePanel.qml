@@ -132,7 +132,7 @@ Item {
                     horizontalAlignment: panel.rtl ? Text.AlignRight : Text.AlignLeft
                     Accessible.ignored: false
                     Accessible.name: text
-                    onTextChanged: if (visible && panel.Window.window?.visible) Accessible.announce(text)
+                    onTextChanged: if (visible && panel.Window.window?.visible) Accessible.announce(this.text)
                 }
             }
         }

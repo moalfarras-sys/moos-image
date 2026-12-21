@@ -76,8 +76,10 @@ if (preLogin && (config.FirstRun || Environment.UserName != "plasmalogin"))
 if (preLogin) config.AllowLan = false;
 var tls=TlsManager.TryLoad();
 // Capture may renew on output loss; session input must survive that renewal.
-using var portal=new PortalBridge();
-using var nativeInput=new PortalBridge(inputOnly: true);
+// Defer spawning portal helpers until Kestrel owns the loopback port, so a
+// retiring login-screen greeter never causes wasted portal scopes on exit 75.
+using var portal=new PortalBridge(deferStart: true);
+using var nativeInput=new PortalBridge(inputOnly: true, deferStart: true);
 using var capture=new ScreenCapture(portal); using var input=new InputInjector(nativeInput,capture);
 var credentialScope = preLogin ? "greeter" : "account-" + Convert.ToHexString(
     SHA256.HashData(Encoding.UTF8.GetBytes(Environment.UserName + "\0" + Paths.DataDir)))[..24].ToLowerInvariant();
@@ -102,6 +104,8 @@ if (!await ListenerStartup.TryStartAsync(app))
     Log.Warn($"Loopback port {config.Port} is occupied; leaving its listener intact. The service manager may retry within its startup limit.");
     return 75;
 }
+portal.Start();
+nativeInput.Start();
 Log.Info($"Linux server listening on loopback: http://127.0.0.1:{config.Port} (publish with Tailscale Serve)");
 
 // Publish the endpoint only after Kestrel has bound it.  The native MoOS panel

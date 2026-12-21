@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import ast
 import configparser
+from datetime import datetime, timezone
+from unittest.mock import patch
 import importlib.machinery
 import importlib.util
 import json
@@ -656,6 +658,41 @@ class TestMoOSGtkRuntime(unittest.TestCase):
         body = source[start:min([end for end in ends if end >= 0] or [len(source)])]
         self.assertIn("self._sync_service_buttons(None)", body)
         self.assertIn("self._sync_service_buttons(bool(on))", body)
+
+    def test_failed_refresh_retires_stale_links_but_preserves_interactive_sign_in(self):
+        from unittest.mock import Mock
+        panel = Mock(_setup_running=False)
+        REMOTE.App._apply_refresh(panel, None, RuntimeError("offline"))
+        panel.qr.set_visible.assert_called_once_with(False)
+        panel.address.set_text.assert_called_once()
+        panel.login_switch.set_sensitive.assert_called_once_with(False)
+        panel.ts_warning.set_visible.assert_called_once_with(False)
+        panel = Mock(_setup_running=True)
+        REMOTE.App._apply_refresh(panel, None, RuntimeError("offline"))
+        panel.qr.set_visible.assert_not_called()
+        panel.address.set_text.assert_not_called()
+
+    def test_mobile_key_notice_tracks_expiry_and_renewal(self):
+        now = datetime(2026, 12, 21, tzinfo=timezone.utc)
+        phone = dict(OS="iOS", UserID=7, Online=True, Expired=True)
+        other = dict(OS="android", UserID=7, KeyExpiry="2026-12-28T00:00:00Z")
+        network = {"Self": {"UserID": 7}, "Peer": {"a": other, "b": phone}}
+        with patch.object(REMOTE, "local_text", lambda ar, en: en):
+            def notice():
+                return REMOTE.local_text(*(REMOTE.moos_tailscale.mobile_key_warning(network, now) or ("", "")))
+            self.assertIn("expired", notice())
+            phone.update(Expired=False, KeyExpiry="2026-12-20T17:39:21Z")
+            self.assertIn("expired", notice())
+            phone.update(KeyExpiry="2027-06-01T00:00:00Z")
+            self.assertIn("within a week", notice())
+            other.update(UserID=8, Expired=True)
+            self.assertEqual(notice(), "")
+            other.update(UserID=7, OS="linux")
+            self.assertEqual(notice(), "")
+            for value in (None, "bad", "0001-01-01T00:00:00Z", "2026-01-01"):
+                phone.update(KeyExpiry=value)
+                self.assertEqual(notice(), "")
+            self.assertEqual(REMOTE.moos_tailscale.mobile_key_warning({}, now), None)
 
     def test_remote_refresh_returns_immediately_and_coalesces_bursts(self):
         idle_queue = queue.Queue()

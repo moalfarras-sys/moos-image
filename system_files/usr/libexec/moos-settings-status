@@ -30,6 +30,7 @@ import moos_hardware as hardware
 from moos_whats_new import whats_new_state
 from moos_firmware_state import read_state as firmware_state
 from moos_wallet import state as wallet_state
+import moos_tailscale
 
 
 def runtime_path() -> Path:
@@ -403,6 +404,25 @@ def remote_state() -> dict[str, object]:
     }
 
 
+def remote_tailscale_state() -> dict[str, object]:
+    """Read-only Tailscale reachability for the native Settings Mawj page."""
+    if not shutil.which("mo-pc-remote"):
+        diag = moos_tailscale._empty("unavailable", available=False)
+    else:
+        diag = moos_tailscale.collect(timeout=1.5)
+    warning = moos_tailscale.warning_messages(diag)
+    label_ar, label_en = moos_tailscale.status_label(diag)
+    return {
+        "state": diag["state"],
+        "labelAr": label_ar,
+        "labelEn": label_en,
+        "warningAr": warning[0] if warning else "",
+        "warningEn": warning[1] if warning else "",
+        "dnsName": diag["dnsName"],
+        "duplicateHost": diag["duplicateHost"],
+    }
+
+
 def deployment_state() -> dict[str, object]:
     raw = command(["rpm-ostree", "status", "--json"], timeout=4)
     try:
@@ -478,6 +498,7 @@ def dynamic_state() -> dict[str, object]:
         "memory": memory_state(),
         "update": update_state(),
         "remote": remote_state(),
+        "remoteTailscale": remote_tailscale_state(),
         "apps": apps_state(),
         "firmware": firmware_state(),
     }

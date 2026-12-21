@@ -57,7 +57,7 @@ jobs:
     name: x86 image build and in-image gates (moos, nothing pushed)
     runs-on: ubuntu-latest
     # The same measured ceiling as build.yml's job; see the history written there.
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

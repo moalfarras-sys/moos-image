@@ -93,6 +93,30 @@ Window {
  c=QQmlComponent(engine);c.setData(('import QtQml\nQtObject { property var plasmoidItems: []\n'+function+'\n}').encode(),QUrl());components.append(c);o=c.create();assert o is not None,[e.toString() for e in c.errors()]
  for rows,expected in [([],False),([{'moosCenterHistoryVisible':True,'moosCenterHistoryIds':['other']}],False),([{'moosCenterHistoryVisible':False,'moosCenterHistoryIds':['notice']}],False),([{'moosCenterHistoryVisible':True,'moosCenterHistoryIds':['notice']}],True),([{'moosCenterHistoryVisible':False,'moosCenterHistoryIds':['notice']},{'moosCenterHistoryVisible':True,'moosCenterHistoryIds':['notice']}],True)]:
   expression=QQmlExpression(engine.rootContext(),o,'plasmoidItems = '+json.dumps(rows)+'; isRepresentedByCenter("notice")');value=expression.evaluate()[0];assert not expression.hasError(),expression.error().toString();assert value==expected,(rows,value)
+ # Retiring applets can still appear in the delayed callback with no
+ # attached Plasmoid. Exercise both the former failure and the survivor.
+ tray=(PAYLOAD.parent/'qml/main.qml').read_text()
+ methods='\n'.join(block(tray,'    function '+name+'(')[0] for name in
+                   ('synchronizeNotificationPresentation','updateIndicators','openNativeApplet'))
+ for old in (True,False):
+  body=methods.replace('Plasmoid?.pluginName','Plasmoid.pluginName').replace('owner?.pluginName','owner.pluginName') if old else methods
+  source="""import QtQuick
+import org.kde.plasma.core as PlasmaCore
+QtObject {
+ property var centerApplets: [{}, {Plasmoid:{pluginName:"org.kde.plasma.notifications"}, moosCenterHistoryVisible:false}]
+ property bool centerHistoryVisible:true
+ property var centerHistoryIds:["active"]
+ property var cameraApplet:null
+ property var systemTrayState: ({setActiveApplet: function(applet){}})
+ """+body+"\n}"
+  c=QQmlComponent(engine);c.setData(source.encode(),QUrl());components.append(c);obj=c.create()
+  assert obj is not None, c.errorString()
+  for code in ('synchronizeNotificationPresentation(); centerApplets[1].moosCenterHistoryIds[0] === "active"',
+               'updateIndicators(); cameraApplet === null',
+               'openNativeApplet("org.kde.plasma.notifications")'):
+   expr=QQmlExpression(engine.rootContext(),obj,code)
+   result=expr.evaluate()[0]
+   assert expr.hasError()==old and (old or result is True), (old,code,result,expr.error().toString())
  print('NATIVE_NOTIFICATION_PRESENTATION_PASS: original hidden immortality refusal; native expiry, overflow, permanent, interaction, excluded ID and multiple owners')
 
 class Presentation(unittest.TestCase):

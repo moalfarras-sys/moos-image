@@ -71,7 +71,9 @@ revision واحد، ثم يُقلع artifact النهائي نفسه، ثم يُ
    بعدها يجهز ويفحص date tags للنسخ الثلاث، ثم يحرّك `latest`.
 
 الـQCOW2 x86 اسمه `moos-ci-verified-disk-qcow2` وهو CI fixture بلا credential
-قابل للاستعمال البشري. artifact المستخدم النهائي هو `moos-live-iso`.
+قابل للاستعمال البشري. ملف التثبيت العام لنسخة سطح المكتب هو `moos-live-iso`.
+لتثبيت Cloud x86‑64 على قرص فارغ، استخدم [دليل MoOS Cloud](docs/MOOS_CLOUD_INSTALL.md)
+الذي يتحقق من الصورة الموقّعة ويهيّئ مفتاح SSH للمستخدم على القرص الجديد.
 
 إثبات ISO في CI لا يثبت أن رابط التحميل العام يعمل. بعد الترقية، اتبع
 [`docs/PUBLIC_DOWNLOADS.md`](docs/PUBLIC_DOWNLOADS.md) لحفظ الملف الموقّع نفسه،

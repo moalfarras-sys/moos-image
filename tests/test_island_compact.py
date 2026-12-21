@@ -23,6 +23,10 @@ def fixture(source, old=False, broken_route=False, cramped=False):
     body=body.replace('    compactRepresentation: FocusScope {','    FocusScope {',1)
     body=body.replace('id: compact','id: compact; objectName: "compact"',1)
     body=body.replace('id: compactAction','id: compactAction; objectName: "compactAction"',1)
+    # The private tray has no embedded notifications module. Exercise the
+    # actual Loader's lifetime while test_island_notices owns its contents.
+    assert body.count('source: "IslandNotices.qml"') == 1
+    body=body.replace('source: "IslandNotices.qml"', 'objectName: "noticeLoaderProbe"')
     if cramped:
         # The shipped142 layout left 26px for the Noto-based Meyar Arabic's 28px line. The
         # Tajawal-based Meyar Arabic (2026-11-23) paints a shorter line that fits there, so the
@@ -46,7 +50,7 @@ def fixture(source, old=False, broken_route=False, cramped=False):
         part=body[start:].replace('anchors.fill: parent','anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; height: 17',1)
         part=part.replace('fontSizeMode: Text.VerticalFit','fontSizeMode: Text.FixedSize',1)
         body=body[:start]+part
-    props=dict(desktopTextFocus=False,stripDismissed=False,active=True,voiceForeground=False,voiceActionVisible=False,voicePhase="idle",remotePresent=False,privacyPresent=False,storeJobPresent=False,moaiJobPresent=False,
+    props=dict(stripRequested=False,desktopTextFocus=False,stripDismissed=False,active=True,voiceForeground=False,voiceActionVisible=False,voicePhase="idle",remotePresent=False,privacyPresent=False,storeJobPresent=False,moaiJobPresent=False,
         mediaPresent=True,playing=False,canControl=True,canPause=True,canPlay=True,compactFocused=False,
         compactHovered=False,contextIcon='moos-moplayer',compactTitle='',contextTitle='Full context',
         contextSource='Application and artist',artUrl='',artworkSource='',artworkBridgeFailed=False,expanded=False,
@@ -57,12 +61,14 @@ import QtQuick.Layouts
 import QtQuick.Window
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PC3
+import org.kde.plasma.core as PlasmaCore
 import org.moos.ui as MoUI
 import org.moos.keyboard as MoKeyboard
 import "%s"
 Window { id: root; width: 230; height:110; visible:true
  readonly property var design: MoUI.Tokens
  readonly property bool rtl: Qt.locale().textDirection === Qt.RightToLeft
+ property var writingContext: null
  property var player: null
  property int primaryCount: 0
  property int toggleCount: 0
@@ -81,7 +87,112 @@ Window { id: root; width: 230; height:110; visible:true
         kind='bool' if isinstance(value,bool) else 'real' if isinstance(value,(int,float)) else 'string'
         text+='property '+kind+' '+name+': '+json.dumps(value)+'\n'
     predicate = next(line for line in source.splitlines() if 'readonly property bool showInlineTools:' in line)
-    return text+predicate+'\n'+body+'\n}'
+    # Keep both ends of the production action. Substitute only the private
+    # panel inventory and the notification applet's readback/activation.
+    tray = (ROOT/'build_files/plasma_logout/control-center/qml/main.qml').read_text()
+    action = tray[tray.index('    PlasmaCore.Action {\n        id: historyAction'):tray.index('    readonly property bool centerHistoryVisible:')]
+    action = action.replace('id: historyAction', 'id: exportedAction')
+    bridge = source[source.index('    readonly property var notificationTray:'):source.index('    Plasmoid.contextualActions:')]
+    text += '''
+    property int historyOpens: 0
+    property bool inhibitedOrBroken: false
+    property int unreadCount: 0
+    property var notificationApplet: root
+    property var panelApplets: []
+    property bool registered: false
+    property string pluginName: "org.kde.plasma.systemtray"
+    signal internalActionsChanged()
+    function internalAction(name) {
+        return registered && name === "moosNotificationHistory" ? exportedAction : null
+    }
+    function openNativeApplet(name) {
+        if (name === "org.kde.plasma.notifications") historyOpens++;
+    }
+    function attachTray() { panelApplets = [root]; }
+    function detachTray() { panelApplets = []; }
+    '''
+    return text+action+bridge+predicate+'\n'+body+'\n}'
+
+
+def media_probe():
+    """Run both shipped sliders with two recording targets and no desktop bus."""
+    from PySide6.QtCore import QPoint, Qt, QUrl
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtQml import QQmlApplicationEngine
+    from PySide6.QtTest import QTest
+    app = QApplication([])
+    source = SOURCE.read_text()
+
+    def section(start, end):
+        begin = source.index(start)
+        return source[begin:source.index(end, begin)]
+
+    helpers = section("    function bounded(", "\n    }") + "\n    }"
+    helpers += section("    function seekTo(", "    function toggleMuted(")
+    helpers += section("    readonly property bool canSeek:", "    property real lastAudibleVolume:")
+    helpers += section("    component MediaSlider:", "    compactRepresentation:")
+    for slider in ("seek", "volume"):
+        start = "MediaSlider {\n                    id: " + slider + "Slider"
+        control = section(start, "\n                }") + "\n                }"
+        control = control.replace("Layout.fillWidth: true", "x:10; y:20; width:360; height:60; focus:true")
+        code = """pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import org.kde.plasma.components as PC3
+Window {
+    id: root
+    width: 380; height: 110; visible: true
+    property bool expanded: true
+    property bool contextPage: true
+    property bool showMediaDetails: true
+    property bool hasPlayer: true
+    property string track: "first"
+    property string artist: ""
+    property string album: ""
+    property string writes: ""
+    function target(id) {
+        return {canSeek: true, length: 100000000,
+                get volume() { return 0.1; }, get position() { return 0; },
+                set position(v) { root.writes += id + "seek"; },
+                set volume(v) { root.writes += id + "volume"; }}
+    }
+    property var player: target("A")
+    function switchPlayer() { player = target("B"); }
+    function local(ar, en) { return en; }
+""" + helpers + control + "\n}"
+        engine = QQmlApplicationEngine()
+        engine.loadData(code.encode(), QUrl.fromLocalFile(str(UI / "PrivateMedia.qml")))
+        assert engine.rootObjects()
+        win = engine.rootObjects()[0]
+        assert QTest.qWaitForWindowExposed(win, 3000)
+        point = QPoint(250, 50)
+        QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, point)
+        assert win.property("writes") == "A" + slider
+        win.switchPlayer()
+        QTest.qWait(145)
+        assert win.property("writes") == "A" + slider, "late write crossed player boundary"
+        win.setProperty("writes", "")
+        QTest.keyClick(win, Qt.Key_Right)
+        QTest.qWait(120)
+        assert win.property("writes") == "B" + slider, (slider, win.property("writes"))
+        for cancel in ("track", "close", "player"):
+            win.setProperty("writes", "")
+            win.setProperty("expanded", True)
+            QTest.mousePress(win, Qt.LeftButton, Qt.NoModifier, QPoint(80, 50))
+            QTest.mouseMove(win, point, 15)
+            QTest.qWait(130)
+            assert not win.property("writes"), "submitted mid-drag"
+            if cancel == "player":
+                win.switchPlayer()
+            elif cancel == "close":
+                win.setProperty("expanded", False)
+            else:
+                win.setProperty("track", "second")
+            QTest.mouseRelease(win, Qt.LeftButton, Qt.NoModifier, point)
+            QTest.qWait(120)
+            assert not win.property("writes"), (slider, cancel, win.property("writes"))
+        win.close()
+    print("ISLAND_MEDIA_PROOF")
 
 
 def probe():
@@ -112,6 +223,20 @@ def probe():
     assert compact and caption
     assert QFontInfo(caption.property('font')).family()=='Meyar Sans'
     assert QTest.qWaitForWindowExposed(window,3000)
+    bell=compact.findChild(QQuickItem,'islandNotificationHistory')
+    assert bell and not bell.isVisible() and not window.property('historyAvailable')
+    loader=compact.findChild(QQuickItem,'noticeLoaderProbe')
+    assert loader and not loader.property('active')
+    window.attachTray()
+    assert not window.property('historyAvailable') and not loader.property('active')
+    window.setProperty('registered',True)
+    window.internalActionsChanged.emit()
+    assert window.property('historyAvailable') and not bell.isVisible()
+    assert loader.property('active')
+    window.setProperty('notificationApplet',None)
+    assert not loader.property('active')
+    window.setProperty('notificationApplet',window)
+    assert loader.property('active')
     rows=[];is_old=os.environ.get('PROBE_OLD')=='1'
     for height in (34,40,54):
         compact.setWidth(compact.implicitWidth());compact.setHeight(height);compact.setX(12);compact.setY(20)
@@ -158,6 +283,38 @@ def probe():
         touch=QTest.createTouchDevice();n=window.property('toggleCount')
         QTest.touchEvent(window,touch).press(0,point,window).commit();QTest.touchEvent(window,touch).release(0,point,window).commit();QTest.qWait(10)
         assert window.property('toggleCount')==n+1
+        window.setProperty('unreadCount',99)
+        window.setProperty('remotePresent',True)
+        window.setProperty('compactTitle','متصل' if window.property('rtl') else 'Online')
+        QTest.qWait(30)
+        assert bell.isVisible() and bell.isEnabled() and '99' in bell.property('text')
+        assert compact.width()==stable and caption.width()>=50,(caption.width(),height)
+        box=bell.mapRectToItem(compact,bell.boundingRect())
+        assert box.width()==44 and box.height()==44 and box.top()<=max(0,(height-44)/2)
+        assert not box.intersects(button.mapRectToItem(compact,button.boundingRect()))
+        assert not box.intersects(caption.mapRectToItem(compact,caption.boundingRect()))
+        history=window.property('historyOpens')
+        primary=window.property('primaryCount')
+        pos=bell.mapToScene(QPointF(22,22)).toPoint()
+        QTest.mouseClick(window,Qt.LeftButton,Qt.NoModifier,pos)
+        bell.forceActiveFocus()
+        for key in (Qt.Key_Return,Qt.Key_Enter,Qt.Key_Space):
+            QTest.keyClick(window,key)
+        QTest.touchEvent(window,touch).press(0,pos,window).commit()
+        QTest.touchEvent(window,touch).release(0,pos,window).commit()
+        QTest.qWait(15)
+        assert window.property('historyOpens')==history+5 and window.property('primaryCount')==primary
+        window.setProperty('inhibitedOrBroken',True)
+        assert not bell.isVisible() and not bell.isEnabled()
+        window.setProperty('inhibitedOrBroken',False)
+        window.detachTray()
+        assert not bell.isVisible() and not window.property('historyAvailable')
+        assert not loader.property('active')
+        window.attachTray()
+        assert bell.isVisible() and loader.property('active')
+        window.setProperty('unreadCount',0)
+        assert not bell.isVisible()
+    window.setProperty('unreadCount',1)
     # Every context retains its original executor and priority while sharing
     # one physical button. A planted wrong Remote destination must fail here.
     button=compact.findChild(QQuickItem,'compactAction');assert button
@@ -192,6 +349,7 @@ def probe():
     window.setProperty('motionEnabled',False)
     window.setProperty('expanded',False)
     window.setProperty('desktopTextFocus',True)
+    assert not bell.isVisible() and not bell.isEnabled()
     # The Loader builds the strip at its implicit width (every tool fits, contentX 0),
     # the panel layout then gives it its real width, and SystemStrip restores its
     # leading tool with Qt.callLater. In Arabic that tool sits at contentX == endOffset;
@@ -271,6 +429,17 @@ class CompactIsland(unittest.TestCase):
     def setUp(self):
         if importlib.util.find_spec('PySide6') is None:self.skipTest('native Qt development runtime unavailable')
 
+    def test_media_commits_once_and_cancels_stale_gestures(self):
+        with tempfile.TemporaryDirectory(prefix="moos-media-") as tmp:
+            env = dict(PATH=os.environ["PATH"], HOME=tmp, XDG_RUNTIME_DIR=tmp,
+                       QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
+                       DBUS_SESSION_BUS_ADDRESS="unix:path=" + tmp + "/no-bus",
+                       DBUS_SYSTEM_BUS_ADDRESS="unix:path=" + tmp + "/no-system-bus")
+            result = subprocess.run([sys.executable, __file__, "--media"], env=env,
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("ISLAND_MEDIA_PROOF", result.stdout)
+
     def case(self, language, light, tablet, scale, factor, old=False, broken_route=False, cramped=False,
              unaligned=False):
         with tempfile.TemporaryDirectory(prefix='moos-island-compact-') as tmp:
@@ -345,4 +514,5 @@ class CompactIsland(unittest.TestCase):
 
 if __name__=='__main__':
     if len(sys.argv)>1 and sys.argv[1]=='--probe':probe()
+    elif sys.argv[1:] == ['--media']: media_probe()
     else:unittest.main()

@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "date": "2026-12-21",
+  "originalRefusal": "PR 365 run 50729384807 job 156539511940 refused unreviewed CUPS spool RPM metadata on distro-sync from 2.4.19-3 to 2.4.21-3.",
+  "publisher": "Stable 44 updates, rpmkeys -Kv verified both header signatures and header and payload digests",
+  "fingerprint": "36f612dcf27f7d1a48a835e4dbfcf71c6d9f90a6",
+  "signedPackages": [
+    {"name": "cups-2.4.21-3.fc44.x86_64.rpm", "bytes": 1592005, "sha256": "55e8d0b490d83b080b98ba32a8ffdc8eb980661edacaff8c91a7cc6ffc9ac590"},
+    {"name": "cups-2.4.21-3.fc44.src.rpm", "bytes": 8433452, "sha256": "819164d7cf908fe4919c3637c360d7470885073f06c5e7952d1c691059c5fe9b"}
+  ],
+  "comparison": {
+    "previous": "V3 signed 1239 installed cups-1:2.4.21-2.fc44.x86_64 and previous Koji spec",
+    "spec": "Release, changelog and Patch1002 raster multiline read/write only.",
+    "metadata": "All non-build-id paths, modes, users and groups match. /var/spool/cups 40710 root lp and /var/spool/cups/tmp 41770 root lp.",
+    "scriptlets": "rpm --scripts sha256 a400274401b489b31e8ce062a65c022223f9bb2d4c207aa1f478cdcaf461d34b unchanged, triggers identical",
+    "tmpfiles": "cups.conf sha256 0a92740def995ee78266f1d461bc018f2574e18fcbb7f433bfbd4d6b981885b5"
+  },
+  "limits": "Exact x86 compose admission only. Printing, final images and signed release are separate."
+}
