@@ -659,6 +659,19 @@ class TestMoOSGtkRuntime(unittest.TestCase):
         self.assertIn("self._sync_service_buttons(None)", body)
         self.assertIn("self._sync_service_buttons(bool(on))", body)
 
+    def test_failed_refresh_retires_stale_links_but_preserves_interactive_sign_in(self):
+        from unittest.mock import Mock
+        panel = Mock(_setup_running=False)
+        REMOTE.App._apply_refresh(panel, None, RuntimeError("offline"))
+        panel.qr.set_visible.assert_called_once_with(False)
+        panel.address.set_text.assert_called_once()
+        panel.login_switch.set_sensitive.assert_called_once_with(False)
+        panel.ts_warning.set_visible.assert_called_once_with(False)
+        panel = Mock(_setup_running=True)
+        REMOTE.App._apply_refresh(panel, None, RuntimeError("offline"))
+        panel.qr.set_visible.assert_not_called()
+        panel.address.set_text.assert_not_called()
+
     def test_mobile_key_notice_tracks_expiry_and_renewal(self):
         now = datetime(2026, 12, 21, tzinfo=timezone.utc)
         phone = dict(OS="iOS", UserID=7, Online=True, Expired=True)

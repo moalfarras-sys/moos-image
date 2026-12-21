@@ -142,7 +142,14 @@ class TailscaleDiagnosticsTests(unittest.TestCase):
     def test_self_expired_needs_login_and_stopped_states(self):
         node = healthy_node()
         node["Self"]["Expired"] = True
-        self.assertEqual(TS.inspect(node, healthy_serve(), now=NOW)["state"], "self_expired")
+        diag = TS.inspect(node, healthy_serve(), now=NOW)
+        self.assertEqual(diag["state"], "self_expired")
+        self.assertTrue(diag["serveOk"])
+        self.assertEqual(diag["url"], "")
+        node["Self"].update(Expired=False, KeyExpiry=NOW.isoformat())
+        self.assertEqual(TS.inspect(node, healthy_serve(), now=NOW)["url"], "")
+        node["Self"]["KeyExpiry"] = "2027-01-30T00:00:00Z"
+        self.assertTrue(TS.inspect(node, healthy_serve(), now=NOW)["url"])
         self.assertEqual(TS.inspect(healthy_node(BackendState="NeedsLogin"), None, now=NOW)["state"], "needs_login")
         self.assertEqual(TS.inspect(healthy_node(BackendState="Stopped"), None, now=NOW)["state"], "stopped")
 

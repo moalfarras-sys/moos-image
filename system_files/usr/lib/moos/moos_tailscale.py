@@ -227,6 +227,14 @@ def _empty(state: str, *, available: bool) -> dict:
     }
 
 
+def key_expired(node, now=None):
+    """Treat the expiry instant itself as expired, even before a daemon refresh."""
+    if not isinstance(node, dict):
+        return False
+    expiry = parse_iso_utc(node.get("KeyExpiry"))
+    return node.get("Expired") is True or (expiry is not None and expiry <= (now or datetime.now(timezone.utc)))
+
+
 def mobile_key_warning(status, now):
     """Online describes coordination, not key validity. Only inspect our own mobile peers."""
     owner = status.get("Self")
@@ -278,7 +286,7 @@ def inspect(
     self_expiry_raw = own.get("KeyExpiry")
     self_expiry = self_expiry_raw.strip() if isinstance(self_expiry_raw, str) and parse_iso_utc(self_expiry_raw) else ""
     self_days = days_until(self_expiry, current) if self_expiry else None
-    self_expired = own.get("Expired") is True or (self_days is not None and self_days < 0)
+    self_expired = key_expired(own, current)
 
     health_raw = node.get("Health")
     health = []
@@ -299,7 +307,7 @@ def inspect(
         p_expiry_raw = peer.get("KeyExpiry")
         p_expiry = p_expiry_raw.strip() if isinstance(p_expiry_raw, str) and parse_iso_utc(p_expiry_raw) else ""
         p_days = days_until(p_expiry, current) if p_expiry else None
-        p_expired = peer.get("Expired") is True or (p_days is not None and p_days < 0)
+        p_expired = key_expired(peer, current)
         os_name = peer.get("OS").strip() if isinstance(peer.get("OS"), str) else ""
         online = peer.get("Online") is True
         p_dns = peer.get("DNSName").strip().rstrip(".") if isinstance(peer.get("DNSName"), str) else ""
@@ -330,7 +338,7 @@ def inspect(
     if backend == "Running":
         serve_ok, serve_problem, has_audio = _serve_route_status(serve, dns_name, port)
 
-    url = f"https://{dns_name}/" if serve_ok else ""
+    url = f"https://{dns_name}/" if serve_ok and not self_expired else ""
 
     if backend in ("NeedsLogin", "NoState"):
         state = "needs_login"

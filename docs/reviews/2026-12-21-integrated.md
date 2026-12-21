@@ -42,3 +42,34 @@ display graphical animation. Actual boot and signed promotion remain separate.
   on the clean probe. The user session and keyboard process are unchanged.
 - [Exact CUPS review](2026-12-21-cups-2421-3-review.json) for the original
   image refusal. No installation or printer test is implied.
+
+## Installed review of 220 and narrow Mawj
+
+V3 Plasma 6.8.4 loaded the 220 Island and clock through the same shell-only
+review method. After checking the old manifest, the 287-byte drop-in now
+selects `$XDG_RUNTIME_DIR/moos-island-20261221/review.ZqhWJ2`. Its 32 files
+total 880252 bytes. The local manifest including the drop-in is
+`~/.cache/moos-island-review-20261221/live220.sha`, SHA-256
+`3788d0e0ea890b5ea5e33fa99f6ddfe8a4d0e140891cdc51be9b248127695b0a`.
+The previous prefix is outside discovery. Both expire with the runtime
+directory. Follow the earlier retirement procedure using the new manifest.
+The embedded tray is still the immutable 1239 plugin. Verify the rebuilt
+plugin, unread shortcut and exact applets together on the new signed boot.
+
+A real Arabic notification showed summary, complete message, History and
+dismiss. The opened Island showed Mawj and its actions. The bar matched
+UPower at 48%. The shell consumed zero CPU ticks during a three second quiet
+sample and 23 ticks during notification arrival plus screenshot. These short
+samples do not predict frame rate. The isolated tab check initially timed out
+at sample zero with accessibility enabled. All eight reduced-motion cases
+passed with the private accessibility bridge disabled. Desktop accessibility
+preferences were unchanged.
+
+A private GTK4 measurement of the actual Mawj window used a synthetic
+63-character hostname, URL, QR and warning. Its minimum width fell from
+1043 to 286 logical pixels after wrapping long words and status values.
+An injected refresh failure hid both the stale QR and the stale URL.
+The sign-in flow retains ownership of its own challenge during refresh.
+The diagnostics withhold a link for an expired local key, even if a proxy
+is configured. A healthy local key with an expired peer keeps the link for
+the other devices. This is separate from physical iPhone renewal.
