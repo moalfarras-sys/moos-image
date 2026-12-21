@@ -3,6 +3,8 @@ Oracle A1, the physical NVIDIA station and the physical V3 develop one MoOS prod
 Native audit: [AUDIT_20261012_AR.md](docs/AUDIT_20261012_AR.md). [Oct15 live delivery readback](docs/releases/2026-10-15-unified-delivery-readback.json). [Oct15 branch integration](docs/releases/2026-10-15-owner-integration.json). [Historical Store defects and their integrated corrections](docs/reviews/STORE_20261015_AR.md).
 ## Current engineering batch
 
+Cloud first install retains the [blank-disk installer](docs/MOOS_CLOUD_INSTALL.md) qualified for signed 1216. The installer hash and Cloud image signature were rechecked on ARM. No disk installation ran here.
+
 Dec21 Oracle boots signed ARM 1195 (dff34e30), rollback 1191. Both signatures verified. Installed Island matches main, theme 209. PR #366 at 0c011051 includes #364 and #365. Its x86 run 50795191297 rejected a premature import of the embedded notifications module. Theme 221 follows the live panel action. Private plasmawindowed reproduced the failure and passed the same log predicate after the change. The compact test covers late registration, removal and replacement. Full image and live panel acceptance remain open.
 
 The installed 2026.4 reader refused 3991 checksums. All pairs reproduced with the stored empty origin versus its omission. Private corrected read-only fsck passed 228703 objects in 149 commits and rejected changed content. The local review command is scoped to these reader bytes and does not replace system libraries. See [Oracle handoff](docs/RESUME_AR.md).
