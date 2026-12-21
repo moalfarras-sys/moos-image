@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtCore
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls as QQC2
 import QtQuick.Window
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.components as PC3
@@ -174,6 +175,8 @@ FocusScope {
         // thickness. Keep the final Ask Mira action inside the visible glass;
         // the host supplies that inset (the Island: one comfortable target).
         anchors.bottomMargin: root.design.space3 + root.searchBottomInset
+        // The footer owns this reservation, even when recents overflow.
+        anchors.topMargin: 8
         spacing: root.design.space3
         scale: entrance.value
         opacity: Math.min(1, Math.max(0, (entrance.value - 0.94) / 0.06))
@@ -182,7 +185,8 @@ FocusScope {
         // Field ──────────────────────────────────────────────────────────────────────────
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: root.design.targetComfortable + root.design.space1
+            Layout.preferredHeight: 52
+            Layout.minimumHeight: 52
             radius: root.design.radiusControl + 2
             color: Qt.alpha(Kirigami.Theme.textColor, 0.075)
             border.width: field.activeFocus ? root.design.focusWidth : root.design.borderHairline
@@ -264,7 +268,7 @@ FocusScope {
                         visible: field.text.length === 0
                         text: root.local("اكتب اسم تطبيق أو إعداد أو ملف…",
                                          "Type an app, a setting or a file…")
-                        color: Kirigami.Theme.disabledTextColor
+                        color: Qt.alpha(Kirigami.Theme.textColor, root.design.mutedOpacity)
                         font: field.font
                         elide: Text.ElideRight
                     }
@@ -283,7 +287,7 @@ FocusScope {
                     visible: field.text.length === 0
                     text: root.local("شريط اللمس", "Touch Bar")
                     icon.name: "moos-system-symbolic"
-                    display: surface.compact ? PC3.AbstractButton.IconOnly : PC3.AbstractButton.TextBesideIcon
+                    display: PC3.AbstractButton.IconOnly
                     Layout.minimumWidth: root.design.targetCompact
                     Layout.minimumHeight: root.design.targetCompact
                     PC3.ToolTip.text: text
@@ -355,7 +359,7 @@ FocusScope {
                         // evaluate() answers { valid: false } for "no answer" — an object, so a
                         // truthiness test let `undefined` through to a QString on every desktop start.
                         text: surface.hasInlineAnswer ? surface.inlineAnswer.expression : ""
-                        color: Kirigami.Theme.disabledTextColor
+                        color: Qt.alpha(Kirigami.Theme.textColor, root.design.mutedOpacity)
                         font.family: root.uiFontFamily
                         font.pixelSize: root.design.typeCaption
                         elide: Text.ElideRight
@@ -429,7 +433,7 @@ FocusScope {
                     Text {
                         Layout.fillWidth: true
                         text: surface.nowSource
-                        color: Kirigami.Theme.disabledTextColor
+                        color: Qt.alpha(Kirigami.Theme.textColor, root.design.mutedOpacity)
                         font.family: root.uiFontFamily
                         font.pixelSize: root.design.typeCaption
                         elide: Text.ElideRight
@@ -591,7 +595,7 @@ FocusScope {
                             visible: text.length > 0
                             text: String(resultRow.model.subtext || "")
                             textFormat: Text.PlainText
-                            color: Kirigami.Theme.disabledTextColor
+                            color: Qt.alpha(Kirigami.Theme.textColor, root.design.mutedOpacity)
                             font.family: root.uiFontFamily
                             font.pixelSize: root.design.typeCaption
                             horizontalAlignment: Text.AlignLeft
@@ -681,7 +685,7 @@ FocusScope {
                 wrapMode: Text.WordWrap
                 text: root.local("جرّب كلمة أخرى، أو اسأل ميرا بالأسفل.",
                                  "Try another word, or ask Mira below.")
-                color: Kirigami.Theme.disabledTextColor
+                color: Qt.alpha(Kirigami.Theme.textColor, root.design.mutedOpacity)
                 font.family: root.uiFontFamily
                 font.pixelSize: root.design.typeSecondary
             }
@@ -689,242 +693,219 @@ FocusScope {
         }
 
         // Before typing: real destinations, not decoration ────────────────────────────────
-        ColumnLayout {
+        Flickable {
+            id: shortcuts
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: 0
             visible: !surface.hasQuery
-            spacing: root.design.space3
-
-            Text {
-                Layout.fillWidth: true
-                visible: recentApps.count > 0
-                leftPadding: root.design.space1
-                text: root.local("استخدمتها مؤخراً", "Recently used")
-                color: Kirigami.Theme.highlightColor
-                font.family: root.uiFontFamily
-                font.pixelSize: root.design.typeCaption
-                font.weight: Font.DemiBold
-                horizontalAlignment: Text.AlignLeft
+            clip: true
+            contentWidth: width
+            contentHeight: home.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.VerticalFlick
+            QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+            function ensure(item) {
+                if (!visible || !item.activeFocus) return;
+                const y = item.mapToItem(home, 0, 0).y;
+                contentY = Math.max(0, Math.min(Math.max(0, contentHeight - height),
+                    Math.max(y + item.height - height, Math.min(contentY, y))));
             }
+            onVisibleChanged: if (visible) contentY = 0
 
-            // The applications this account actually opened, from Plasma's own activity data —
-            // the same source the MoOS launcher uses. Nothing is shown when there is no history.
-            ListView {
-                id: recentStrip
-                objectName: "searchRecentApps"
-                Layout.fillWidth: true
-                Layout.preferredHeight: 86
-                visible: recentApps.count > 0
-                orientation: ListView.Horizontal
+            ColumnLayout {
+                id: home
+                width: Math.max(1, shortcuts.width - (shortcuts.contentHeight > shortcuts.height ? 10 : 0))
                 spacing: root.design.space2
-                clip: true
-                interactive: contentWidth > width
-                model: recentApps
-                activeFocusOnTab: true
-                currentIndex: -1
-                readonly property int columns: surface.compact ? 4 : 6
-                KeyNavigation.backtab: field
-                KeyNavigation.tab: destinations.itemAt(0)
-                Keys.onDownPressed: event => {
-                    destinations.itemAt(0).forceActiveFocus();
-                    event.accepted = true;
-                }
-                Keys.onUpPressed: event => { surface.focusField(); event.accepted = true; }
-                Accessible.role: Accessible.List
-                Accessible.name: root.local("التطبيقات المستخدمة مؤخراً", "Recently used apps")
-                Keys.onReturnPressed: event => {
-                    if (event.modifiers & Qt.ControlModifier) root.askMoAI();
-                    else root.openRecent(currentIndex);
-                    event.accepted = true;
-                }
-                Keys.onEnterPressed: event => {
-                    if (event.modifiers & Qt.ControlModifier) root.askMoAI();
-                    else root.openRecent(currentIndex);
-                    event.accepted = true;
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: recentApps.count > 0
+                    leftPadding: root.design.space1
+                    text: root.local("استخدمتها مؤخراً", "Recently used")
+                    color: Kirigami.Theme.highlightColor
+                    font.family: root.uiFontFamily
+                    font.pixelSize: root.design.typeCaption
+                    font.weight: Font.DemiBold
+                    horizontalAlignment: Text.AlignLeft
                 }
 
-                delegate: PC3.ItemDelegate {
-                    id: recentTile
-                    required property int index
-                    required property var model
-                    width: Math.floor((recentStrip.width
-                                       - root.design.space2 * (recentStrip.columns - 1))
-                                      / recentStrip.columns)
-                    height: recentStrip.height
-                    hoverEnabled: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: String(recentTile.model.display || "")
-                    onClicked: root.openRecent(index)
-
-                    background: Rectangle {
-                        radius: root.design.radiusControl
-                        color: Qt.alpha(Kirigami.Theme.textColor,
-                                        recentTile.down ? 0.14
-                                        : (recentTile.hovered || recentTile.ListView.isCurrentItem ? 0.09 : 0))
-                        border.width: recentTile.ListView.isCurrentItem && recentStrip.activeFocus
-                            ? root.design.focusWidth : 0
-                        border.color: Qt.alpha(Kirigami.Theme.highlightColor, 0.8)
-                        Behavior on color { ColorAnimation { duration: root.fast() } }
+                // The applications this account actually opened, from Plasma's own activity data —
+                // the same source the MoOS launcher uses. Nothing is shown when there is no history.
+                ListView {
+                    id: recentStrip
+                    onActiveFocusChanged: shortcuts.ensure(recentStrip)
+                    objectName: "searchRecentApps"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 80
+                    visible: recentApps.count > 0
+                    orientation: ListView.Horizontal
+                    spacing: root.design.space2
+                    clip: true
+                    interactive: contentWidth > width
+                    model: recentApps
+                    activeFocusOnTab: true
+                    currentIndex: -1
+                    readonly property int columns: Math.max(2, Math.floor(width / 105))
+                    KeyNavigation.backtab: field
+                    KeyNavigation.tab: destinations.itemAt(0)
+                    Keys.onDownPressed: event => {
+                        destinations.itemAt(0).forceActiveFocus();
+                        event.accepted = true;
                     }
-                    contentItem: ColumnLayout {
-                        spacing: root.design.space1
-                        scale: recentFeedback.value
-                        MoUI.SpringFeedback {
-                            id: recentFeedback
-                            active: recentTile.visible
-                            targetScale: recentTile.down ? root.design.pressScale
-                                : (recentTile.hovered ? 1.04 : 1)
-                        }
-                        Kirigami.Icon {
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.preferredWidth: 40
-                            Layout.preferredHeight: 40
-                            source: recentTile.model.decoration || "application-x-executable"
-                            animated: false
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: String(recentTile.model.display || "")
-                            textFormat: Text.PlainText
-                            color: Kirigami.Theme.textColor
-                            font.family: root.uiFontFamily
-                            font.pixelSize: root.design.typeCaption
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                            maximumLineCount: 1
-                        }
+                    Keys.onUpPressed: event => { surface.focusField(); event.accepted = true; }
+                    Accessible.role: Accessible.List
+                    Accessible.name: root.local("التطبيقات المستخدمة مؤخراً", "Recently used apps")
+                    Keys.onReturnPressed: event => {
+                        if (event.modifiers & Qt.ControlModifier) root.askMoAI();
+                        else root.openRecent(currentIndex);
+                        event.accepted = true;
                     }
-                }
-            }
+                    Keys.onEnterPressed: event => {
+                        if (event.modifiers & Qt.ControlModifier) root.askMoAI();
+                        else root.openRecent(currentIndex);
+                        event.accepted = true;
+                    }
 
-            Text {
-                Layout.fillWidth: true
-                leftPadding: root.design.space1
-                text: root.local("انتقال سريع", "Go to")
-                color: Kirigami.Theme.highlightColor
-                font.family: root.uiFontFamily
-                font.pixelSize: root.design.typeCaption
-                font.weight: Font.DemiBold
-                horizontalAlignment: Text.AlignLeft
-            }
-
-            GridLayout {
-                Layout.fillWidth: true
-                columns: 2
-                rowSpacing: root.design.space2
-                columnSpacing: root.design.space2
-
-                Repeater {
-                    id: destinations
-                    model: [
-                        { icon: "moos-settings-symbolic", ar: "الإعدادات", en: "Settings", target: "moos://app/settings" },
-                        { icon: "moos-install-symbolic", ar: "المتجر", en: "Store", target: "moos://app/store" },
-                        { icon: "moos-folder-symbolic", ar: "الملفات", en: "Files",
-                          target: StandardPaths.writableLocation(StandardPaths.HomeLocation).toString() },
-                        { icon: "moos-safe-update-symbolic", ar: "التحديثات", en: "Updates", target: "moos://app/updater" }
-                    ]
                     delegate: PC3.ItemDelegate {
-                        id: destination
+                        id: recentTile
                         required property int index
-                        required property var modelData
-                        objectName: "searchDestination" + index
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 52
+                        required property var model
+                        width: Math.floor((recentStrip.width
+                                           - root.design.space2 * (recentStrip.columns - 1))
+                                          / recentStrip.columns)
+                        height: recentStrip.height
                         hoverEnabled: true
                         Accessible.role: Accessible.Button
-                        Accessible.name: root.local(destination.modelData.ar, destination.modelData.en)
-                        onClicked: root.openDestination(destination.modelData.target)
-                        KeyNavigation.backtab: index > 0 ? destinations.itemAt(index - 1)
-                            : (recentStrip.visible ? recentStrip : field)
-                        KeyNavigation.tab: index < destinations.count - 1 ? destinations.itemAt(index + 1) : askRow
-                        Keys.onReturnPressed: event => {
-                            if (event.modifiers & Qt.ControlModifier) root.askMoAI();
-                            else root.openDestination(destination.modelData.target);
-                            event.accepted = true;
-                        }
-                        Keys.onEnterPressed: event => {
-                            if (event.modifiers & Qt.ControlModifier) root.askMoAI();
-                            else root.openDestination(destination.modelData.target);
-                            event.accepted = true;
-                        }
+                        Accessible.name: String(recentTile.model.display || "")
+                        onClicked: root.openRecent(index)
+
                         background: Rectangle {
                             radius: root.design.radiusControl
                             color: Qt.alpha(Kirigami.Theme.textColor,
-                                            destination.down ? 0.14 : (destination.hovered ? 0.10 : 0.055))
-                            border.width: destination.activeFocus ? root.design.focusWidth : 0
+                                            recentTile.down ? 0.14
+                                            : (recentTile.hovered || recentTile.ListView.isCurrentItem ? 0.09 : 0))
+                            border.width: recentTile.ListView.isCurrentItem && recentStrip.activeFocus
+                                ? root.design.focusWidth : 0
                             border.color: Qt.alpha(Kirigami.Theme.highlightColor, 0.8)
-                            scale: destinationFeedback.value
-                            MoUI.SpringFeedback {
-                                id: destinationFeedback
-                                active: destination.visible
-                                targetScale: destination.down ? root.design.pressScale : 1
-                            }
+                            Behavior on color { ColorAnimation { duration: root.fast() } }
                         }
-                        contentItem: RowLayout {
-                            spacing: root.design.space3
+                        contentItem: ColumnLayout {
+                            spacing: root.design.space1
+                            scale: recentFeedback.value
+                            MoUI.SpringFeedback {
+                                id: recentFeedback
+                                active: recentTile.visible
+                                targetScale: recentTile.down ? root.design.pressScale
+                                    : (recentTile.hovered ? 1.04 : 1)
+                            }
                             Kirigami.Icon {
-                                Layout.preferredWidth: root.design.iconControl + 2
-                                Layout.preferredHeight: root.design.iconControl + 2
-                                source: destination.modelData.icon
-                                color: Kirigami.Theme.highlightColor
+                                Layout.alignment: Qt.AlignHCenter
+                                Layout.preferredWidth: 40
+                                Layout.preferredHeight: 40
+                                source: recentTile.model.decoration || "application-x-executable"
+                                animated: false
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: root.local(destination.modelData.ar, destination.modelData.en)
+                                text: String(recentTile.model.display || "")
+                                textFormat: Text.PlainText
                                 color: Kirigami.Theme.textColor
                                 font.family: root.uiFontFamily
-                                font.pixelSize: root.design.typeBody
-                                font.weight: Font.Medium
-                                horizontalAlignment: Text.AlignLeft
+                                font.pixelSize: root.design.typeCaption
+                                horizontalAlignment: Text.AlignHCenter
                                 elide: Text.ElideRight
+                                maximumLineCount: 1
                             }
                         }
                     }
                 }
-            }
 
-            Item { Layout.fillHeight: true }
+                Text {
+                    Layout.fillWidth: true
+                    leftPadding: root.design.space1
+                    text: root.local("انتقال سريع", "Go to")
+                    color: Kirigami.Theme.highlightColor
+                    font.family: root.uiFontFamily
+                    font.pixelSize: root.design.typeCaption
+                    font.weight: Font.DemiBold
+                    horizontalAlignment: Text.AlignLeft
+                }
 
-            // Keyboard help as keycaps. One mixed Arabic/Latin sentence was reordered by the
-            // bidi algorithm into nonsense on the live Arabic session ("Esc للإغلاق" landed in
-            // the middle of the Ask hint); each hint is now its own isolated row.
-            Flow {
-                Layout.fillWidth: true
-                Layout.alignment: Qt.AlignHCenter
-                spacing: root.design.space3
-                Repeater {
-                    model: [
-                        { keys: "↑ ↓", ar: "تنقّل", en: "Move" },
-                        { keys: "Enter", ar: "فتح", en: "Open" },
-                        { keys: "Ctrl Enter", ar: "اسأل ميرا", en: "Ask Mira" },
-                        { keys: "Esc", ar: "إغلاق", en: "Close" }
-                    ]
-                    delegate: RowLayout {
-                        id: hint
-                        required property var modelData
-                        spacing: root.design.space1
-                        Rectangle {
-                            Layout.preferredHeight: 20
-                            Layout.preferredWidth: keyText.implicitWidth + root.design.space3
-                            radius: 6
-                            color: Qt.alpha(Kirigami.Theme.textColor, 0.08)
-                            border.width: root.design.borderHairline
-                            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.16)
-                            Text {
-                                id: keyText
-                                anchors.centerIn: parent
-                                text: hint.modelData.keys
-                                color: Kirigami.Theme.textColor
-                                font.family: root.uiFontFamily
-                                font.pixelSize: 10
-                                font.weight: Font.DemiBold
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: 2
+                    rowSpacing: root.design.space2
+                    columnSpacing: root.design.space2
+
+                    Repeater {
+                        id: destinations
+                        model: [
+                            { icon: "moos-settings-symbolic", ar: "الإعدادات", en: "Settings", target: "moos://app/settings" },
+                            { icon: "moos-install-symbolic", ar: "المتجر", en: "Store", target: "moos://app/store" },
+                            { icon: "moos-folder-symbolic", ar: "الملفات", en: "Files",
+                              target: StandardPaths.writableLocation(StandardPaths.HomeLocation).toString() },
+                            { icon: "moos-safe-update-symbolic", ar: "التحديثات", en: "Updates", target: "moos://app/updater" }
+                        ]
+                        delegate: PC3.ItemDelegate {
+                            id: destination
+                            onActiveFocusChanged: shortcuts.ensure(destination)
+                            leftPadding: 14
+                            rightPadding: 14
+                            required property int index
+                            required property var modelData
+                            objectName: "searchDestination" + index
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 50
+                            hoverEnabled: true
+                            Accessible.role: Accessible.Button
+                            Accessible.name: root.local(destination.modelData.ar, destination.modelData.en)
+                            onClicked: root.openDestination(destination.modelData.target)
+                            KeyNavigation.backtab: index > 0 ? destinations.itemAt(index - 1)
+                                : (recentStrip.visible ? recentStrip : field)
+                            KeyNavigation.tab: index < destinations.count - 1 ? destinations.itemAt(index + 1) : askRow
+                            Keys.onReturnPressed: event => {
+                                if (event.modifiers & Qt.ControlModifier) root.askMoAI();
+                                else root.openDestination(destination.modelData.target);
+                                event.accepted = true;
                             }
-                        }
-                        Text {
-                            text: root.local(hint.modelData.ar, hint.modelData.en)
-                            color: Kirigami.Theme.disabledTextColor
-                            font.family: root.uiFontFamily
-                            font.pixelSize: root.design.typeCaption
+                            Keys.onEnterPressed: event => {
+                                if (event.modifiers & Qt.ControlModifier) root.askMoAI();
+                                else root.openDestination(destination.modelData.target);
+                                event.accepted = true;
+                            }
+                            background: Rectangle {
+                                radius: root.design.radiusControl
+                                color: Qt.alpha(Kirigami.Theme.textColor,
+                                                destination.down ? 0.14 : (destination.hovered ? 0.10 : 0.055))
+                                border.width: destination.activeFocus ? root.design.focusWidth : 0
+                                border.color: Qt.alpha(Kirigami.Theme.highlightColor, 0.8)
+                                scale: destinationFeedback.value
+                                MoUI.SpringFeedback {
+                                    id: destinationFeedback
+                                    active: destination.visible
+                                    targetScale: destination.down ? root.design.pressScale : 1
+                                }
+                            }
+                            contentItem: RowLayout {
+                                spacing: root.design.space3
+                                Kirigami.Icon {
+                                    Layout.preferredWidth: root.design.iconControl + 2
+                                    Layout.preferredHeight: root.design.iconControl + 2
+                                    source: destination.modelData.icon
+                                    color: Kirigami.Theme.highlightColor
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: root.local(destination.modelData.ar, destination.modelData.en)
+                                    color: Kirigami.Theme.textColor
+                                    font.family: root.uiFontFamily
+                                    font.pixelSize: root.design.typeBody
+                                    font.weight: Font.Medium
+                                    horizontalAlignment: Text.AlignLeft
+                                    elide: Text.ElideRight
+                                }
+                            }
                         }
                     }
                 }
@@ -937,6 +918,9 @@ FocusScope {
             objectName: "searchAskMoAI"
             Layout.fillWidth: true
             Layout.preferredHeight: 50
+            Layout.minimumHeight: 50
+            leftPadding: 14
+            rightPadding: 14
             hoverEnabled: true
             Accessible.role: Accessible.Button
             Accessible.name: askLabel.text
@@ -992,6 +976,53 @@ FocusScope {
                     font.family: root.uiFontFamily
                     font.pixelSize: root.design.typeCaption
                     font.weight: Font.DemiBold
+                }
+            }
+        }
+    }
+
+    // Keyboard help as keycaps. One mixed Arabic/Latin sentence was reordered by the
+    // bidi algorithm into nonsense on the live Arabic session ("Esc للإغلاق" landed in
+    // the middle of the Ask hint); each hint is now its own isolated row.
+    Row {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: root.design.space3
+        visible: implicitWidth <= surface.width - 16 && height <= root.searchBottomInset
+        spacing: root.design.space3
+        Repeater {
+            model: [
+                { keys: "↑ ↓", ar: "تنقّل", en: "Move" },
+                { keys: "Enter", ar: "فتح", en: "Open" },
+                { keys: "Ctrl Enter", ar: "اسأل ميرا", en: "Ask Mira" },
+                { keys: "Esc", ar: "إغلاق", en: "Close" }
+            ]
+            delegate: RowLayout {
+                id: hint
+                required property var modelData
+                spacing: root.design.space1
+                Rectangle {
+                    Layout.preferredHeight: 20
+                    Layout.preferredWidth: keyText.implicitWidth + root.design.space3
+                    radius: 6
+                    color: Qt.alpha(Kirigami.Theme.textColor, 0.08)
+                    border.width: root.design.borderHairline
+                    border.color: Qt.alpha(Kirigami.Theme.textColor, 0.16)
+                    Text {
+                        id: keyText
+                        anchors.centerIn: parent
+                        text: hint.modelData.keys
+                        color: Kirigami.Theme.textColor
+                        font.family: root.uiFontFamily
+                        font.pixelSize: 10
+                        font.weight: Font.DemiBold
+                    }
+                }
+                Text {
+                    text: root.local(hint.modelData.ar, hint.modelData.en)
+                    color: Qt.alpha(Kirigami.Theme.textColor, root.design.mutedOpacity)
+                    font.family: root.uiFontFamily
+                    font.pixelSize: root.design.typeCaption
                 }
             }
         }

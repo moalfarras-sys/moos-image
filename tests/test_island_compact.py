@@ -46,7 +46,7 @@ def fixture(source, old=False, broken_route=False, cramped=False):
         part=body[start:].replace('anchors.fill: parent','anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; height: 17',1)
         part=part.replace('fontSizeMode: Text.VerticalFit','fontSizeMode: Text.FixedSize',1)
         body=body[:start]+part
-    props=dict(desktopTextFocus=False,stripDismissed=False,active=True,voiceForeground=False,voiceActionVisible=False,voicePhase="idle",remotePresent=False,privacyPresent=False,storeJobPresent=False,moaiJobPresent=False,
+    props=dict(stripRequested=False,desktopTextFocus=False,stripDismissed=False,active=True,voiceForeground=False,voiceActionVisible=False,voicePhase="idle",remotePresent=False,privacyPresent=False,storeJobPresent=False,moaiJobPresent=False,
         mediaPresent=True,playing=False,canControl=True,canPause=True,canPlay=True,compactFocused=False,
         compactHovered=False,contextIcon='moos-moplayer',compactTitle='',contextTitle='Full context',
         contextSource='Application and artist',artUrl='',artworkSource='',artworkBridgeFailed=False,expanded=False,
@@ -63,6 +63,7 @@ import "%s"
 Window { id: root; width: 230; height:110; visible:true
  readonly property var design: MoUI.Tokens
  readonly property bool rtl: Qt.locale().textDirection === Qt.RightToLeft
+ property var writingContext: null
  property var player: null
  property int primaryCount: 0
  property int toggleCount: 0

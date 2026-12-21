@@ -69,8 +69,14 @@ QtObject {
     readonly property bool physicalKeyboard: keyboardPolicy.registered && presence.properties.PhysicalKeyboard === true
     // The focused program's desktop-file name or app id (moos-touchbar-context through
     // the policy service): it only chooses which typing helpers the bar offers.
-    readonly property string activeApp: keyboardPolicy.registered && typeof presence.properties.ActiveApp === "string"
-        ? presence.properties.ActiveApp : ""
+    // Plasma may wrap the D-Bus string in one typed value. Reject missing,
+    // nested or non-string values instead of coercing a reply or window title.
+    function appId(raw) {
+        const id = typeof raw === "string" ? raw : raw?.value;
+        return typeof id === "string" && Logic.isAppId(id) ? id : "";
+    }
+    readonly property string activeApp: keyboardPolicy.registered && !greeter && !locked
+        ? appId(presence.properties.ActiveApp) : ""
     // The screen locker is up. A locked screen is treated like the login screen: the bar
     // offers nobody's words, emoji, clipboard or helpers there, and learns nothing.
     property bool locked: false

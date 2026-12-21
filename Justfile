@@ -672,6 +672,7 @@ check:
     python3 tests/test_island_tokens.py
     python3 tests/test_island_touch_target.py
     python3 tests/test_island_compact.py
+    python3 tests/test_island_notices.py
     python3 tests/test_desktop_overlay.py
     # The privacy monitor follows one live PipeWire feed: the saving, and that the chip is never wrong.
     python3 tests/test_privacy_monitor_feed.py

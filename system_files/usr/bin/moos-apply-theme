@@ -457,7 +457,17 @@ set -uo pipefail
 #      the KDE theme had already given the disabled item its faded Disabled group.
 # 208: shared native notification surface for Plasma popups and history cards.
 # 209: align the notification accent with the source icon in Arabic sessions.
-THEME_REV=209
+# 210: show native notification summaries in the Island and battery charge in the bar.
+# 211: restore the original popup binding once on handoff and reserve the native tablet target.
+# 212: adapt Island navigation, readable previews and history to the available space.
+# 213: expose history from the notification and respect transient and action settings.
+# 214: keep viewed alerts quiet through the native timeout and reserve history scroll space.
+# 215: bound the hover tint at the solid-glass setting.
+# 216: adapt Island actions to the focused app and animate native activity changes.
+# 217: preserve compact caption ownership and surface concurrent actions in Mawj.
+# 218: admit typed keyboard app IDs and tolerate a retiring tray applet.
+# 219: open the same writing tools from the Plasma applet shortcut.
+THEME_REV=219
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}"
 mkdir -p "$state_dir" 2>/dev/null || true
 marker="${state_dir}/moos-ui2-theme-applied.v${THEME_REV}"

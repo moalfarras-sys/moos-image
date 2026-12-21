@@ -80,6 +80,7 @@ PlasmoidItem {
 
     toolTipMainText: Qt.formatTime(now, displayLocale, Locale.LongFormat)
     toolTipSubText: Qt.formatDate(now, displayLocale, Locale.LongFormat)
+        + (root.compactRepresentationItem?.powerDescription ? "\n" + root.compactRepresentationItem.powerDescription : "")
 
     // Tick on the minute boundary, not at 1 Hz: nothing here displays seconds,
     // so a per-second timer was 59 needless wakeups a minute in a process that
@@ -101,6 +102,7 @@ PlasmoidItem {
         // former clock-only capsule left tray icons visibly outside their own
         // group's surface. At rest this applet therefore adds no second box;
         // one accent rail and a compact two-line rhythm join tray and time.
+        readonly property string powerDescription: batteryGauge.description
         readonly property int contentWidth: statusRow.implicitWidth
             + Math.round(Kirigami.Units.largeSpacing * 1.5)
 
@@ -187,6 +189,11 @@ PlasmoidItem {
             // bar's OUTER edge, pointing at nothing — measured on the station's 4K capture,
             // 2026-09-16. The row now takes its direction from the locale authority.
             layoutDirection: root.rtl ? Qt.RightToLeft : Qt.LeftToRight
+
+            PanelBattery {
+                id: batteryGauge
+                Layout.alignment: Qt.AlignVCenter
+            }
 
             Rectangle {
                 Layout.preferredWidth: 3
