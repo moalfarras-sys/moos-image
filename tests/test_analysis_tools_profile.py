@@ -27,6 +27,20 @@ class ProfileFileControls(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup);self.root=Path(tmp.name)
 
+    def test_profile_archive_matches_both_dependency_records(self):
+        manifest = json.loads((M.INPUTS / 'manifest.json').read_text())
+        package = json.loads((M.INPUTS / 'package.json').read_text())
+        lock = M.reviewed_lock(manifest)
+        records = lock['packages']
+        self.assertEqual(package['dependencies'], records['']['dependencies'])
+        entry = records['node_modules/rea-agents']
+        self.assertEqual(manifest['rea'], {
+            'version': entry['version'], 'url': entry['resolved'], 'integrity': entry['integrity'],
+        })
+        self.assertEqual(entry['version'], package['dependencies']['rea-agents'])
+        self.assertFalse(entry.get('hasShrinkwrap'), 'the reviewed outer lock must own resolution')
+        self.assertEqual(M.normalized_lock(lock, entry['version']), lock)
+
     def test_reviewed_lock_respects_the_workstation_matcher_override(self):
         package = json.loads((M.INPUTS / 'package.json').read_text())
         manifest = json.loads((M.INPUTS / 'manifest.json').read_text())

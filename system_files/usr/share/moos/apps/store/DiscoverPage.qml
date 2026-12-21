@@ -129,7 +129,7 @@ Item {
                             Accessible.role: Accessible.Button
                             Accessible.name: discover.win.localName(source.modelData) + ", "
                                              + discover.win.appsCountText(source.count)
-                            Accessible.description: discover.win.rtl ? source.modelData.ar2 : source.modelData.en2
+                            Accessible.description: discover.win.platformCaption(source.modelData)
                             Accessible.onPressAction: discover.win.openKind(source.modelData.id)
                             Keys.onReturnPressed: discover.win.openKind(source.modelData.id)
                             Keys.onSpacePressed: discover.win.openKind(source.modelData.id)
@@ -199,7 +199,7 @@ Item {
                                     horizontalAlignment: Text.AlignLeft
                                     Layout.fillWidth: true
                                     objectName: "platform-caption-" + source.modelData.id
-                                    text: discover.win.rtl ? source.modelData.ar2 : source.modelData.en2
+                                    text: discover.win.platformCaption(source.modelData)
                                     color: discover.win.txt2
                                     font.family: discover.win.uiFont
                                     font.pixelSize: discover.win.typePx(12)

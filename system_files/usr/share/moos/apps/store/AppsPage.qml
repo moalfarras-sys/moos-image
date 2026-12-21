@@ -334,6 +334,9 @@ Item {
 
     // Nothing here: said, with a way out.
     ColumnLayout {
+        id: emptyResults
+        readonly property bool missingRuntime: appsPage.win.missingRuntime(appsPage.win.activeKind)
+        width: Math.min(appsPage.win.fs(420), Math.max(0, appsPage.width - 2 * appsPage.padding))
         anchors.centerIn: parent
         visible: appsPage.win.visibleApps.length === 0
         spacing: appsPage.design.space2
@@ -342,20 +345,30 @@ Item {
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: appsPage.win.fs(44)
             Layout.preferredHeight: appsPage.win.fs(44)
-            name: "search"
+            name: emptyResults.missingRuntime ? appsPage.win.kindDef(appsPage.win.activeKind).glyph : "search"
             tint: appsPage.win.txt2
         }
         Text {
-            Layout.alignment: Qt.AlignHCenter
-            text: appsPage.win.local("لا تطبيقات هنا", "No apps here")
+            objectName: "storeEmptyTitle"
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: emptyResults.missingRuntime
+                ? appsPage.win.local("التشغيل غير متاح", "Runtime unavailable")
+                : appsPage.win.local("لا تطبيقات هنا", "No apps here")
             color: appsPage.win.txt
             font.family: appsPage.win.uiFont
             font.pixelSize: appsPage.win.typePx(20)
             font.weight: Font.Bold
         }
         Text {
-            Layout.alignment: Qt.AlignHCenter
-            text: appsPage.win.local("جرّب فئة أخرى أو نوعًا آخر من التطبيقات.", "Try another category or another kind of app.")
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: emptyResults.missingRuntime
+                ? appsPage.win.local("لا تتوفر بيئة التشغيل المطلوبة على هذا الجهاز. تصفّح التطبيقات المتاحة له.",
+                                     "This device lacks the required runtime. Browse available apps instead.")
+                : appsPage.win.local("جرّب فئة أخرى أو نوعًا آخر من التطبيقات.", "Try another category or another kind of app.")
             color: appsPage.win.txt2
             font.family: appsPage.win.uiFont
             font.pixelSize: appsPage.win.typePx(13)
@@ -366,10 +379,8 @@ Item {
             Layout.topMargin: appsPage.design.space2
             pill: true
             label: appsPage.win.local("أظهر الكل", "Show everything")
-            triggered: function() {
-                appsPage.win.activeKind = "all"
-                appsPage.win.activeCategory = "all"
-            }
+            objectName: "storeShowEverything"
+            triggered: function() { appsPage.win.showUnfilteredPage("apps") }
         }
     }
 

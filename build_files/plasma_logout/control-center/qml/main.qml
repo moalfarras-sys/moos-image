@@ -41,6 +41,21 @@ ContainmentItem {
 
     property var centerApplets: []
     property var cameraApplet: null
+    // Export one panel-local action, never the history model or message text.
+    // The existing applet owns unread state, inhibition, actions and expiry.
+    readonly property var notificationApplet: centerApplets.find(item =>
+        item && item.Plasmoid.pluginName === "org.kde.plasma.notifications") ?? null
+    PlasmaCore.Action {
+        id: historyAction
+        text: MoUI.Locale.local("سجل الإشعارات", "Notification history")
+        icon.name: "moos-notification-symbolic"
+        enabled: !!root.notificationApplet
+        readonly property int unread: root.notificationApplet?.inhibitedOrBroken === false
+            ? root.notificationApplet.unreadCount : 0
+        onTriggered: {
+            if (enabled) root.openNativeApplet("org.kde.plasma.notifications");
+        }
+    }
     readonly property bool centerHistoryVisible: systemTrayState.expanded && !expandedRepresentation.detailVisible
     readonly property var centerHistoryIds: expandedRepresentation ? expandedRepresentation.presentedNotificationIds : []
     onCenterHistoryVisibleChanged: synchronizeNotificationPresentation()
@@ -96,6 +111,7 @@ ContainmentItem {
         // set active and not the model, as this will cause an assert deep in Qt
         // Union hiddenInstantiator owns all accepted applets.
         hiddenInstantiator.active = true;
+        Plasmoid.setInternalAction("moosNotificationHistory", historyAction);
     }
 
     Connections {

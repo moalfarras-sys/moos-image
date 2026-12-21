@@ -467,7 +467,8 @@ set -uo pipefail
 # 217: preserve compact caption ownership and surface concurrent actions in Mawj.
 # 218: admit typed keyboard app IDs and tolerate a retiring tray applet.
 # 219: open the same writing tools from the Plasma applet shortcut.
-THEME_REV=219
+# 220: combine panel-local unread access, new Island lanes and guarded media gestures.
+THEME_REV=220
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}"
 mkdir -p "$state_dir" 2>/dev/null || true
 marker="${state_dir}/moos-ui2-theme-applied.v${THEME_REV}"
