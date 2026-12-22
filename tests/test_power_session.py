@@ -90,7 +90,7 @@ class PowerSession(unittest.TestCase):
                 (wants / name).symlink_to(root / name)
             drop = root / DROP.relative_to(UNITS)
             drop.parent.mkdir()
-            env = dict(os.environ, SYSTEMD_UNIT_PATH=tmp, HOME=tmp, LC_ALL="C",
+            env = dict(os.environ, SYSTEMD_UNIT_PATH=tmp, HOME=tmp, XDG_RUNTIME_DIR=tmp, LC_ALL="C",
                        DBUS_SESSION_BUS_ADDRESS="unix:path=/missing")
             for old in (*SERVICES, WATCH, None):
                 with self.subTest(old=old):

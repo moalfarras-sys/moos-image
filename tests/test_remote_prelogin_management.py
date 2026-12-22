@@ -253,7 +253,7 @@ class ManagementTests(unittest.TestCase):
             # verify prepends the probe directory. Keep it outside vendor so
             # the fixture respects the real generator precedence.
             probe = root / "portal.target"
-            env = dict(os.environ, HOME=tmp, LC_ALL="C", DBUS_SESSION_BUS_ADDRESS="unix:path=/missing",
+            env = dict(os.environ, HOME=tmp, XDG_RUNTIME_DIR=tmp, LC_ALL="C", DBUS_SESSION_BUS_ADDRESS="unix:path=/missing",
                        SYSTEMD_UNIT_PATH=str(generated) + ":" + str(vendor))
             for fixed in (False, True):
                 if fixed:
