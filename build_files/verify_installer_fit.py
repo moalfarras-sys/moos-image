@@ -198,6 +198,23 @@ def probe(qml: Path, imports: list[str], language: str, disks: Path, output: Pat
                 assert window_rect.contains(page_rect.adjusted(1, 1, -1, -1)), \
                     f"step {step} page leaves the window at {width}x{height}"
 
+                # The timeline is a sibling of the page stack. Mirrored anchors can
+                # move the label across the divider even when the page itself fits.
+                if root.property("showRail"):
+                    rows = [i for i in walk(root.contentItem()) if i.objectName() == "installerRailStep"]
+                    assert len(rows) == 9, f"expected nine timeline rows, found {len(rows)}"
+                    for row in rows:
+                        label, = (i for i in row.childItems() if i.objectName() == "installerRailLabel")
+                        bounds = QRectF(0, 0, row.width(), row.height())
+                        text = QRectF(label.x(), label.y(), label.width(), label.height())
+                        if (not label.isVisible() or not bounds.adjusted(-1, -1, 1, 1).contains(text)
+                                or label.property("contentWidth") > text.width() + 1
+                                or label.property("contentHeight") > text.height() + 1):
+                            report["violations"].append({
+                                "size": f"{width}x{height}", "step": step,
+                                "item": "timeline: " + label.property("text"),
+                                "rect": list(text.getRect()), "page": list(bounds.getRect())})
+
                 def check(item, clip, card=None):
                     if not item.isVisible() or item.opacity() <= 0.01:
                         return

@@ -818,6 +818,7 @@ ApplicationWindow {
                 model: win.stageNames
                 delegate: Item {
                     id: railStep
+                    objectName: "installerRailStep"
                     required property int index
                     required property string modelData
                     readonly property bool done: railStep.index < win.step
@@ -846,7 +847,7 @@ ApplicationWindow {
                     }
                     Rectangle {
                         id: node
-                        x: win.fs(10)
+                        anchors.left: parent.left; anchors.leftMargin: win.fs(10)
                         anchors.verticalCenter: parent.verticalCenter
                         width: win.fs(24); height: width; radius: width / 2
                         color: railStep.now ? win.accent : railStep.done ? Qt.alpha(win.accent, 0.22) : "transparent"
@@ -869,6 +870,7 @@ ApplicationWindow {
                     }
                     Text {
                         id: railLabel
+                        objectName: "installerRailLabel"
                         anchors.left: node.right; anchors.leftMargin: win.fs(12)
                         anchors.right: parent.right; anchors.rightMargin: win.fs(8)
                         anchors.verticalCenter: parent.verticalCenter
