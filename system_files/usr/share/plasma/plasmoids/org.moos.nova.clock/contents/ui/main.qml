@@ -192,6 +192,7 @@ PlasmoidItem {
 
             PanelBattery {
                 id: batteryGauge
+                Layout.preferredHeight: Math.max(28, Math.min(44, compact.height))
                 Layout.alignment: Qt.AlignVCenter
             }
 

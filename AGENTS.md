@@ -574,6 +574,8 @@ locking/opt-out, final failure reporting and both installation scopes; prove the
 old successful-but-destructive control loses its runtime while the fixed paths
 retain it. Source controls complement the actual updater/namespace evidence.
 
+**A running PowerDevil can coexist with discarded login jobs.** On V3 1239 the user manager discarded two DrKonqi jobs. Check simultaneous default and Plasma startup. Keep headless Mo AI independent of the graphical target and retain the crash path's vendor watch and shutdown edges. A personal AC setting can mask a missing image default. Verify both private KConfig and the panel battery route separately.
+
 **A successful unit verifier may discard the service you meant to start.** On
 the actual1090 desktop, vendor Baloo's After=graphical-session.target and the
 workspace target's implicit After=Baloo formed a cycle; systemd-analyze returned0

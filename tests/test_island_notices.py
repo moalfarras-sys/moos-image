@@ -168,7 +168,11 @@ def probe():
     QTest.qWait(30)
     assert js(lane, 'cards.length') == 0
 
-    gauge = make(POWER.read_text().replace('Power.BatteryControlModel { id: battery }', '''
+    # Intercept only the desktop handoff. Never invoke the live Settings URI.
+    power = POWER.read_text()
+    assert power.count('Qt.openUrlExternally("moos://settings/energy")') == 1
+    power = power.replace('Qt.openUrlExternally("moos://settings/energy")', 'gauge.opens++')
+    gauge = make(power.replace('id: gauge', 'id: gauge; property int opens: 0').replace('Power.BatteryControlModel { id: battery }', '''
     property QtObject source: QtObject {
         id: battery
         property int percent: 0
@@ -184,9 +188,22 @@ def probe():
         assert gauge.implicitWidth() == width
     js(gauge, 'source.percent = 75; source.state = Power.BatteryControlModel.Charging')
     assert gauge.property('charging') and '75%' in gauge.property('description')
+    lane.setVisible(False)
+    gauge.setHeight(36)
+    gauge.setWidth(width)
+    QTest.qWait(20)
+    for count, x in enumerate((2, int(width) - 2), 1):
+        QTest.mouseClick(window, Qt.LeftButton, Qt.NoModifier, QPoint(x, 18))
+        assert gauge.property('opens') == count
+    gauge.forceActiveFocus()
+    for count, key in enumerate((Qt.Key_Space, Qt.Key_Enter, Qt.Key_Return), 3):
+        QTest.keyClick(window, key)
+        assert gauge.property('opens') == count
     for prop in ['hasInternalBatteries', 'hasCumulative']:
         js(gauge, 'source.' + prop + ' = false')
         assert not gauge.isVisible() and not gauge.property('description')
+        js(gauge, 'openPower()')
+        assert not js(gauge, 'enabled') and gauge.property('opens') == 5
         js(gauge, 'source.' + prop + ' = true')
     # Actual navigation delegates, including mirrored hit areas and direct
     # keyboard activation. No user bus, global input or application launch.

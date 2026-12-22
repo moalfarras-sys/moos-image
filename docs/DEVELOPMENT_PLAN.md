@@ -1,6 +1,6 @@
 # MoOS development plan — current execution backlog
 
-Updated 2026-12-21. Start with the [active batch](#active-delivery-and-acceptance-batch)
+Updated 2026-12-22. Start with the [active batch](#active-delivery-and-acceptance-batch)
 for the next checks and [ordered execution](#ordered-execution) for milestones M0–M5.
 The P0–P6 rows below hold each task’s acceptance criteria.
 [Project state](../PROJECT_STATE.md) records measured results. [Agent instructions](../AGENTS.md),
@@ -29,6 +29,8 @@ runtime, a larger catalogue or a new wallpaper does not close a product journey.
 | Trustworthy delivery | Matching source/artifact evidence, all edition-specific boot gates, signed promotion, installed readback and working recovery |
 
 ## Active delivery and acceptance batch
+
+**22 ديسمبر · V3 · P5.1 وP5.7** [إدارة الطاقة وفحص الأجهزة](reviews/2026-12-22-v3-power.md). تحقّق من تشغيل الجلسة بعد إقلاع موقّع بلا مهام محذوفة، وبقاء الشاشة مضاءة على الشاحن، واستمرار إعدادات البطارية والقفل. اختبر منفذَي USB بعد عودة المتحكّمَين إلى العمل مع ملحق فعلي.
 
 **21 ديسمبر · Oracle** نجح الفحص المعزول لقارئ السمات الفارغة على 1195 و1191. بقي قبول الحزمة الموقّعة ومسار التحديث والرجوع. إصلاح الجزيرة 221 فوق 0c011051 ينتظر بناء الصورتين واختبار لوحة فعلية مع وصول الإشعارات. احتفظ بفشل البناء 50795191297 وباختبار غياب اللوحة.
 

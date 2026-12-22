@@ -306,6 +306,11 @@ def firmware_report(status=None):
             status["firmware_status"] = "invalid-response"
 
     missing = []
+    # Only current-boot kernel messages, never arbitrary journal text. A device
+    # can remain bound in sysfs after the host controller has stopped.
+    usb_stops = []
+    bus_timeouts = []
+    status.update(usb_controller_stops=usb_stops, smbus_timeouts=bus_timeouts)
     try:
         p = subprocess.run(["journalctl", "-b", "-k", "--no-pager", "-o", "cat"],
                            text=True, capture_output=True, timeout=20)
@@ -315,6 +320,12 @@ def firmware_report(status=None):
         # Preserve observed gaps even if the command later fails. A failure
         # never turns partial output into a complete/clean kernel journal.
         for line in (p.stdout or "").splitlines():
+            stop = re.fullmatch(r"xhci_hcd ([0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]): HC died; cleaning up", line)
+            if stop and len(usb_stops) < 8 and stop[1] not in usb_stops:
+                usb_stops.append(stop[1])
+            timeout = re.fullmatch(r"i2c (i2c-[0-9]{1,5}): SMBus Timeout!", line)
+            if timeout and len(bus_timeouts) < 8 and timeout[1] not in bus_timeouts:
+                bus_timeouts.append(timeout[1])
             m = re.search(r"[Dd]irect firmware load for (\S+) failed", line)
             if m and m.group(1) not in missing:
                 missing.append(m.group(1))
@@ -467,6 +478,26 @@ def detect(machine=None):
             "id": "firmware-inspection-unavailable", "severity": "info",
             "title": "فحص البرامج الثابتة غير مكتمل | Firmware inspection incomplete",
             "detail": "تعذّر تأكيد تحديثات البرامج الثابتة أو قراءة سجل النواة؛ الحالة غير مؤكدة. | Firmware updates or the kernel journal could not be verified; firmware health is unconfirmed.",
+            "url": ""
+        })
+    if firmware_status.get("usb_controller_stops"):
+        if health == "ready":
+            health = "attention"
+        actions.append({
+            "id": "usb-controller-stop", "severity": "important",
+            "title": "توقّف متحكّم USB | USB controller stopped",
+            "detail": "سجّل النظام توقّف متحكّم USB خلال هذا الإقلاع. اختبر المنافذ المتأثرة قبل نقل الملفات. | "
+                      "A USB controller stopped during this boot. Check the affected ports before transferring files.",
+            "url": ""
+        })
+    if firmware_status.get("smbus_timeouts"):
+        if health == "ready":
+            health = "attention"
+        actions.append({
+            "id": "smbus-timeout", "severity": "info",
+            "title": "تأخّر ردّ ناقل الأجهزة | SMBus timeout",
+            "detail": "انتهت مهلة اتصال خلال هذا الإقلاع. لم يتحدّد الجهاز المتأثر. | "
+                      "A bus transaction timed out during this boot. The affected device is unknown.",
             "url": ""
         })
     if missing_firmware:

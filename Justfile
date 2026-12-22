@@ -729,6 +729,7 @@ check:
     python3 tests/test_compat_matrix.py
     python3 tests/test_platform_identity.py
     python3 tests/test_baloo_startup.py
+    python3 tests/test_power_session.py
 
 # Build the main MoOS image. The base is pinned in the Containerfile on purpose — both
 # editions must share it (see the comment there); it is not a build-arg any more.
