@@ -1,0 +1,11 @@
+#!/usr/bin/bash
+# D-Bus activation asks for xdg-desktop-portal.service. Only the login
+# account uses the guarded frontend instead of graphical-session.target.
+# Two Type=dbus units with the same BusName collide before ConditionUser
+# or ConditionPathExists can be evaluated. Alias the existing unit once.
+set -eu
+account=$(/usr/bin/id -un)
+[ "$account" = plasmalogin ] || exit 0
+# Use normal generator precedence. Never replace a mask or another link.
+exec /usr/bin/ln -sT /usr/lib/systemd/user/mo-remote-greeter-portal.service \
+    "${1:?missing generator directory}/xdg-desktop-portal.service"
