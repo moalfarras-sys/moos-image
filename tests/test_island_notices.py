@@ -180,12 +180,25 @@ def probe():
         property bool hasCumulative: true
         property bool hasInternalBatteries: true
     }'''))
+    # Load the real compact-to-clock binding in a small native item. The
+    # PlasmoidItem base exposes compactRepresentationItem as a generic Item.
+    clock = POWER.with_name("main.qml").read_text()
+    start = clock.index("Binding {", clock.index("compactRepresentation: MouseArea"))
+    binding = clock[start:clock.index("}", start) + 1]
+    tooltip = make("""import QtQuick
+Item {
+    id: root
+    property string powerDescription: ""
+    property QtObject batteryGauge: QtObject { property string description: "" }
+    """ + binding + "\n}")
     gauge.setParentItem(window.contentItem())
     width = gauge.implicitWidth()
     for value in (0, 9, 20, 96, 100, -1, 101):
         js(gauge, f'source.percent = {value}')
         assert gauge.property('available') == (0 <= value <= 100)
         assert gauge.implicitWidth() == width
+        js(tooltip, 'batteryGauge').setProperty('description', gauge.property('description'))
+        assert tooltip.property('powerDescription') == gauge.property('description')
     js(gauge, 'source.percent = 75; source.state = Power.BatteryControlModel.Charging')
     assert gauge.property('charging') and '75%' in gauge.property('description')
     lane.setVisible(False)

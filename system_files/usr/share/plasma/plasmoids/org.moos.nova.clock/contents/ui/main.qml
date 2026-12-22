@@ -78,9 +78,12 @@ PlasmoidItem {
         return out;
     }
 
+    // The compact item is optional. Its binding owns this text only while
+    // loaded, so the calendar keeps its tooltip even without a battery.
+    property string powerDescription: ""
     toolTipMainText: Qt.formatTime(now, displayLocale, Locale.LongFormat)
     toolTipSubText: Qt.formatDate(now, displayLocale, Locale.LongFormat)
-        + (root.compactRepresentationItem?.powerDescription ? "\n" + root.compactRepresentationItem.powerDescription : "")
+        + (root.powerDescription ? "\n" + root.powerDescription : "")
 
     // Tick on the minute boundary, not at 1 Hz: nothing here displays seconds,
     // so a per-second timer was 59 needless wakeups a minute in a process that
@@ -102,7 +105,11 @@ PlasmoidItem {
         // former clock-only capsule left tray icons visibly outside their own
         // group's surface. At rest this applet therefore adds no second box;
         // one accent rail and a compact two-line rhythm join tray and time.
-        readonly property string powerDescription: batteryGauge.description
+        Binding {
+            target: root
+            property: "powerDescription"
+            value: batteryGauge.description
+        }
         readonly property int contentWidth: statusRow.implicitWidth
             + Math.round(Kirigami.Units.largeSpacing * 1.5)
 
