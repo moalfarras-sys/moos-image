@@ -58,9 +58,11 @@ still needs a bounded result with an observable exit condition before you change
 
 Fast signals belong in the cycle — targeted tests, `just check`, live/rendered review,
 and reviewable commits integrated as a coherent batch. The expensive signals belong at the end of
-the milestone: the full local image build, the signed candidate, three QCOW2 boots, the
+the milestone: the full local image build, the signed candidate, a QCOW2 proof per selected edition, the
 offline ISO install, the ARM proof and promotion, all started by one command,
-`scripts/release-candidate.sh`. A Tier 1 change (Containerfiles, `build.sh`, packages,
+`scripts/release-candidate.sh`. The desktop default leaves NVIDIA and Cloud tags
+untouched. Include both with `--full` for their updates and shared base, kernel or
+security releases. See RELEASE.md for the signed scope contract. A Tier 1 change (Containerfiles, `build.sh`, packages,
 initramfs, kernel arguments, boot, signing, installer) is the exception that still builds
 and proves before it ships. Batching removes iterations, never gates: signing, rollback,
 identity and every firing gate hold exactly as written below.

@@ -9,19 +9,22 @@
 #
 #   scripts/release-candidate.sh                 # build + proofs from main, print promotion
 #   scripts/release-candidate.sh --promote       # ... and promote when every x86 proof passed
+#   scripts/release-candidate.sh --full --promote  # include NVIDIA and Cloud
 #   scripts/release-candidate.sh --ref BRANCH    # prove a branch without promoting (no --promote)
 #   scripts/release-candidate.sh --expected-revision SHA --promote  # pin reviewed source
 set -euo pipefail
 
 ref="main"
+scope=desktop
 promote=0
 expected_revision=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --ref) ref="${2:?--ref needs a branch}"; shift 2 ;;
+        --full) scope=full; shift ;;
         --promote) promote=1; shift ;;
         --expected-revision) expected_revision="${2:?--expected-revision needs a full commit SHA}"; shift 2 ;;
-        -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
         *) echo "release-candidate: unknown argument: $1" >&2; exit 2 ;;
     esac
 done
@@ -43,7 +46,7 @@ if [ -n "$expected_revision" ] && [ "$revision" != "$expected_revision" ]; then
     echo "release-candidate: $ref moved from reviewed $expected_revision to $revision; refusing dispatch" >&2
     exit 1
 fi
-echo "candidate revision: $revision ($ref)"
+echo "candidate revision: $revision ($ref), x86 scope: $scope"
 work="$(mktemp -d "${TMPDIR:-/var/tmp}/moos-release-candidate.XXXXXX")"
 trap 'rm -rf -- "$work"' EXIT
 
@@ -124,8 +127,8 @@ dispatch() {
 }
 
 # wait_run <run id> <label> [adopt]
-#   adopt: only the signed BUILD may inherit a superseding run, because its only
-#   input is the revision. A disk/ISO proof is dispatched with an explicit image
+#   adopt: only the signed BUILD may inherit a superseding run, when revision
+#   and selected editions both match. A disk/ISO proof is dispatched with an explicit image
 #   reference, so another run on the same commit is not necessarily the same
 #   proof and is never adopted.
 wait_run() {
@@ -159,16 +162,8 @@ wait_run() {
         echo "PASS $label (run $id)"
         return 0
     fi
-    # A run CANCELLED while this cycle waited is usually not a failure of the
-    # revision: build.yml has `cancel-in-progress` on `workflow-ref`, so the
-    # nightly rebuild — or any push to main — supersedes a candidate build on the
-    # same commit. That happened on 2026-09-18: the W8 release dispatched its
-    # build, the 06:00 scheduled rebuild of the SAME `7054e5fb` started minutes
-    # later, GitHub cancelled the dispatched one, and the cycle reported FAIL for
-    # an image nothing was wrong with. Look for the run that superseded it: same
-    # workflow, same revision, completed, successful, first attempt. Its digests
-    # are the same signed candidate, because the revision is the same. Anything
-    # else — a real failure, a cancel with no successful sibling — still fails.
+    # A cancelled dispatch can adopt only a successful first attempt
+    # for the same scope on this branch and revision. Never adopt a nightly.
     if [ "$adopt" = adopt ] && [ "${state#completed }" = "cancelled 1" ]; then
         local workflow="" replacement=""
         workflow="$(gh_read run view "$id" --json workflowName --jq .workflowName 2>/dev/null)" || workflow=""
@@ -177,10 +172,10 @@ wait_run() {
             # is not a replacement. If the nightly cancelled our dispatch and only the
             # nightly finished, this finds nothing and the cycle fails here — which is
             # an hour of proofs saved, and the fix is to run the cycle again.
-            replacement="$(gh_read run list --workflow "$workflow" --json databaseId,headSha,status,conclusion,attempt,event \
+            replacement="$(gh_read run list --workflow "$workflow" --branch "$ref" --json databaseId,displayTitle,headSha,status,conclusion,attempt,event \
                 --jq "[.[] | select(.headSha == \"$revision\" and .status == \"completed\"
                        and .conclusion == \"success\" and .attempt == 1
-                       and .event == \"workflow_dispatch\")][0].databaseId" 2>/dev/null)" || replacement=""
+                       and .event == \"workflow_dispatch\" and .displayTitle == \"MoOS x86 $scope\")][0].databaseId" 2>/dev/null)" || replacement=""
         fi
         if [ -n "$replacement" ] && [ "$replacement" != "null" ] && [ "$replacement" != "$id" ]; then
             echo "PASS $label (run $id was superseded on $revision; run $replacement proved it)"
@@ -192,24 +187,13 @@ wait_run() {
     return 1
 }
 
-# A signed build of this EXACT revision may already exist: the nightly rebuild runs
-# at 06:00 UTC and every push to main builds too. Building it again costs 25 minutes
-# and proves nothing new — the digests are produced from the same commit — and worse,
-# build.yml cancels in-progress runs per ref, so a dispatch and a scheduled run of the
-# same commit fight and one of them dies (measured on 2026-09-18: the W8 cycle's build
-# was cancelled by the nightly of the same commit and the cycle reported FAIL).
-# AGENTS.md already says it: inspect active run IDs and reuse them; never start a
-# duplicate build merely to learn status. Only a completed, successful FIRST attempt
-# counts, which is the same bar promotion applies.
-# The `.event` filter is not optional. promote-x86.yml checks every run it is handed
-# with `.event == "workflow_dispatch"` and REFUSES anything else — so reusing the
-# nightly's or a push's build here bought 25 minutes and then threw away the hour of
-# proofs that followed, with a message that reads like tampering. Only a dispatched
-# build of this revision can be reused, which is exactly the bar promotion applies.
-build_id="$(gh_read run list --workflow build.yml --json databaseId,headSha,status,conclusion,attempt,event \
+# Restrict all three selection paths to the requested build scope and ref.
+# A full release cannot inherit a desktop-only run. The downloaded manifests
+# independently bind the scope, signed digest and revision before any proof.
+build_id="$(gh_read run list --workflow build.yml --branch "$ref" --json databaseId,displayTitle,headSha,status,conclusion,attempt,event \
     --jq "[.[] | select(.headSha == \"$revision\" and .status == \"completed\"
            and .conclusion == \"success\" and .attempt == 1
-           and .event == \"workflow_dispatch\")][0].databaseId")" || {
+           and .event == \"workflow_dispatch\" and .displayTitle == \"MoOS x86 $scope\")][0].databaseId")" || {
     echo "release-candidate: signed build listing is unreadable; refusing duplicate dispatch" >&2
     exit 1
 }
@@ -219,9 +203,9 @@ else
     # A dispatched first attempt of this revision may still be queued or running —
     # for instance after an earlier cycle stopped waiting for it. Wait on that run;
     # a second dispatch would only queue a duplicate build of the same commit.
-    active_id="$(gh_read run list --workflow build.yml --json databaseId,headSha,status,attempt,event \
+    active_id="$(gh_read run list --workflow build.yml --branch "$ref" --json databaseId,displayTitle,headSha,status,attempt,event \
         --jq "[.[] | select(.headSha == \"$revision\" and .status != \"completed\"
-               and .attempt == 1 and .event == \"workflow_dispatch\")][0].databaseId")" || {
+               and .attempt == 1 and .event == \"workflow_dispatch\" and .displayTitle == \"MoOS x86 $scope\")][0].databaseId")" || {
         echo "release-candidate: active signed build listing is unreadable; refusing duplicate dispatch" >&2
         exit 1
     }
@@ -229,7 +213,7 @@ else
         build_id="$active_id"
         echo "signed build: waiting on existing run $build_id ($revision)"
     else
-        build_id="$(dispatch build.yml)"
+        build_id="$(dispatch build.yml -f "scope=$scope")"
         echo "signed build: run $build_id"
     fi
     wait_run "$build_id" "signed x86 build" adopt || exit 1
@@ -242,12 +226,16 @@ if [ -s "$work/signed x86 build.adopted" ]; then
 fi
 
 declare -A ref_of
-for edition in moos moos-nvidia moos-cloud; do
+editions=(moos)
+if [ "$scope" = full ]; then editions+=(moos-nvidia moos-cloud); fi
+for edition in "${editions[@]}"; do
     gh run download "$build_id" -n "moos-candidate-proof-$edition" -D "$work/$edition" >/dev/null
     proof="$work/$edition/candidate.txt"
     repository="$(sed -n 's/^repository=//p' "$proof")"
     digest="$(sed -n 's/^digest=//p' "$proof")"
-    [ "$(sed -n 's/^revision=//p' "$proof")" = "$revision" ] \
+    [ "$(sed -n 's/^scope=//p' "$proof")" = "$scope" ] \
+        && [[ "$repository" =~ ^ghcr\.io/[a-z0-9._-]+/${edition}$ ]] \
+        && [ "$(sed -n 's/^revision=//p' "$proof")" = "$revision" ] \
         && [ "$(sed -n 's/^signature=//p' "$proof")" = verified ] \
         && [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || {
             echo "release-candidate: $edition candidate proof is not a verified $revision digest" >&2
@@ -258,8 +246,10 @@ for edition in moos moos-nvidia moos-cloud; do
 done
 
 disk_id="$(dispatch build-disk.yml -f "image-ref=${ref_of[moos]}")"
-nvidia_disk_id="$(dispatch build-disk.yml -f "image-ref=${ref_of[moos-nvidia]}")"
-cloud_disk_id="$(dispatch build-disk.yml -f "image-ref=${ref_of[moos-cloud]}")"
+if [ "$scope" = full ]; then
+    nvidia_disk_id="$(dispatch build-disk.yml -f "image-ref=${ref_of[moos-nvidia]}")"
+    cloud_disk_id="$(dispatch build-disk.yml -f "image-ref=${ref_of[moos-cloud]}")"
+fi
 iso_id="$(dispatch build-iso.yml -f "image_ref=${ref_of[moos]}")"
 # ARM's main-push run already owns build, disk proof AND promotion. Reuse only
 # that complete pipeline (never a scheduled run or a PR with skipped proof jobs).
@@ -283,10 +273,16 @@ if [ -n "$arm_id" ] && [ "$arm_id" != null ]; then
 else
     arm_id="$(dispatch build-arm.yml)"
 fi
-echo "proofs: generic $disk_id, nvidia $nvidia_disk_id, cloud $cloud_disk_id, iso $iso_id, arm $arm_id"
+pairs=("generic-qcow2:$disk_id" "iso:$iso_id" "arm:$arm_id")
+x86_proofs=(generic-qcow2 iso)
+if [ "$scope" = full ]; then
+    pairs+=("nvidia-qcow2:$nvidia_disk_id" "cloud-qcow2:$cloud_disk_id")
+    x86_proofs+=(nvidia-qcow2 cloud-qcow2)
+fi
+echo "proofs: ${pairs[*]}"
 
 declare -A pid_of
-for pair in "generic-qcow2:$disk_id" "nvidia-qcow2:$nvidia_disk_id" "cloud-qcow2:$cloud_disk_id" "iso:$iso_id" "arm:$arm_id"; do
+for pair in "${pairs[@]}"; do
     wait_run "${pair#*:}" "${pair%%:*}" > "$work/${pair%%:*}.result" &
     pid_of[${pair%%:*}]=$!
 done
@@ -295,7 +291,7 @@ done
 # cycle E) waiting for an answer it then threw away. ARM is still dispatched, still
 # waited for, and still reported: just after the decision it does not take part in.
 x86_ok=1
-for label in generic-qcow2 nvidia-qcow2 cloud-qcow2 iso; do
+for label in "${x86_proofs[@]}"; do
     status=0
     wait "${pid_of[$label]}" || status=$?
     cat "$work/$label.result"
@@ -304,7 +300,10 @@ done
 
 promotion=(gh workflow run promote-x86.yml --ref main
     -f "revision=$revision" -f "build_run_id=$build_id" -f "disk_run_id=$disk_id"
-    -f "nvidia_disk_run_id=$nvidia_disk_id" -f "cloud_disk_run_id=$cloud_disk_id" -f "iso_run_id=$iso_id")
+    -f "scope=$scope" -f "iso_run_id=$iso_id")
+if [ "$scope" = full ]; then
+    promotion+=(-f "nvidia_disk_run_id=$nvidia_disk_id" -f "cloud_disk_run_id=$cloud_disk_id")
+fi
 
 if [ "$x86_ok" -ne 1 ]; then
     echo "release-candidate: at least one x86 proof failed; nothing is promoted" >&2

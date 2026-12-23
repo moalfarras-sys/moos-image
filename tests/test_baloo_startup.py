@@ -48,6 +48,7 @@ class BalooStartup(unittest.TestCase):
             dropin.parent.mkdir()
             env = os.environ.copy()
             env['SYSTEMD_UNIT_PATH'] = directory
+            env["XDG_RUNTIME_DIR"] = directory
             env['DBUS_SESSION_BUS_ADDRESS'] = 'unix:path=/moos-test/no-session-bus'
             command = ['systemd-analyze', '--user', 'verify', '--man=no',
                        '--generators=no', str(root / 'plasma-workspace.target')]

@@ -469,7 +469,9 @@ set -uo pipefail
 # 219: open the same writing tools from the Plasma applet shortcut.
 # 220: combine panel-local unread access, new Island lanes and guarded media gestures.
 # 221: load Island alerts only after the panel notification applet is ready.
-THEME_REV=221
+# 222: open native power management directly from the panel battery.
+# 223: publish the battery description through the clock tooltip binding.
+THEME_REV=223
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}"
 mkdir -p "$state_dir" 2>/dev/null || true
 marker="${state_dir}/moos-ui2-theme-applied.v${THEME_REV}"

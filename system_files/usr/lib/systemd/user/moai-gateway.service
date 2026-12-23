@@ -15,7 +15,8 @@
 [Unit]
 Description=Mo AI free cloud gateway
 Documentation=https://github.com/moalfarras-sys/moos-image
-After=graphical-session.target
+# This headless service is wanted by default.target. Waiting for the desktop
+# here creates a cycle through Plasma core and can drop PowerDevil at login.
 
 # A machine upgrading from the old layout may still have the local brain holding
 # 8080 when this first tries to bind. moai-control moves it to 8081 and starts us

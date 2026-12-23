@@ -5,7 +5,7 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.private.battery as Power
 import org.moos.ui as MoUI
 
-Item {
+MouseArea {
     id: gauge
     Power.BatteryControlModel { id: battery }
     readonly property int level: battery.percent
@@ -18,7 +18,38 @@ Item {
     readonly property string description: !available ? "" :
         MoUI.Locale.local("البطارية ", "Battery ") + level + "%"
         + (charging ? MoUI.Locale.local(" · قيد الشحن", " · Charging") : "")
+        + MoUI.Locale.local(" · إدارة الطاقة", " · Power Management")
     visible: available
+    enabled: visible
+    activeFocusOnTab: true
+    hoverEnabled: true
+    cursorShape: Qt.PointingHandCursor
+    Accessible.role: Accessible.Button
+    Accessible.name: description
+    Accessible.pressed: pressed
+    Accessible.onPressAction: openPower()
+    onClicked: openPower()
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+            event.accepted = true;
+            if (!event.isAutoRepeat) gauge.openPower();
+        }
+    }
+
+    function openPower() {
+        if (enabled && available)
+            Qt.openUrlExternally("moos://settings/energy");
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        anchors.leftMargin: -3
+        anchors.rightMargin: -3
+        radius: 8
+        color: Qt.alpha(Kirigami.Theme.highlightColor, gauge.pressed ? 0.18 : gauge.containsMouse ? 0.10 : 0)
+        border.width: gauge.activeFocus ? 2 : 0
+        border.color: Kirigami.Theme.highlightColor
+    }
     implicitHeight: 28
     implicitWidth: 31 + Math.ceil(digits.advanceWidth)
     TextMetrics { id: digits; font: number.font; text: "100%" }

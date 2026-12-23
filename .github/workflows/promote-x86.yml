@@ -1,17 +1,19 @@
 # Promote one already-built and artifact-tested x86 MoOS release.
 #
-# This workflow intentionally does no build work. It consumes immutable proof
-# from five earlier runs of the exact same revision:
-#   build.yml      -> signed moos/moos-nvidia/moos-cloud candidate digests
-#   build-disk.yml -> one sealed QCOW2 boot proof for EACH x86 edition
-#   build-iso.yml  -> final byte-identical ISO, LiveOS, offline install, login,
-#                     app smoke, reboot and clean poweroff
-# Production tags remain on the previous release unless every proof matches.
+# Desktop consumes one signed candidate, a sealed disk and an offline ISO
+# install at one revision. Full additionally needs NVIDIA and Cloud disks.
+# Only selected channels participate in validation, mutation and rollback.
 name: Promote boot-proven MoOS x86 release
 
 on:
   workflow_dispatch:
     inputs:
+      scope:
+        description: Must match the signed build scope
+        type: choice
+        required: true
+        default: desktop
+        options: [desktop, full]
       revision:
         description: "40-character candidate revision whose tree is now main"
         required: true
@@ -23,10 +25,10 @@ on:
         required: true
       nvidia_disk_run_id:
         description: "Successful exact-digest NVIDIA QCOW2 workflow run"
-        required: true
+        required: false
       cloud_disk_run_id:
         description: "Successful exact-digest cloud QCOW2 workflow run"
-        required: true
+        required: false
       iso_run_id:
         description: "Successful exact-digest ISO workflow run"
         required: true
@@ -47,6 +49,7 @@ jobs:
       packages: write
     env:
       GH_TOKEN: ${{ github.token }}
+      SCOPE: ${{ inputs.scope }}
       REVISION: ${{ inputs.revision }}
       BUILD_RUN_ID: ${{ inputs.build_run_id }}
       DISK_RUN_ID: ${{ inputs.disk_run_id }}
@@ -66,7 +69,13 @@ jobs:
           set -euo pipefail
           [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] \
             || { echo "FATAL: revision must be a full lowercase commit SHA" >&2; exit 1; }
-          for run_id in "$BUILD_RUN_ID" "$DISK_RUN_ID" "$NVIDIA_DISK_RUN_ID" "$CLOUD_DISK_RUN_ID" "$ISO_RUN_ID"; do
+          ids=("$BUILD_RUN_ID" "$DISK_RUN_ID" "$ISO_RUN_ID")
+          case "$SCOPE" in
+            desktop) [[ -z "$NVIDIA_DISK_RUN_ID" && -z "$CLOUD_DISK_RUN_ID" ]] ;;
+            full) ids+=("$NVIDIA_DISK_RUN_ID" "$CLOUD_DISK_RUN_ID") ;;
+            *) exit 1 ;;
+          esac
+          for run_id in "${ids[@]}"; do
             [[ "$run_id" =~ ^[1-9][0-9]*$ ]] \
               || { echo "FATAL: invalid workflow run id: ${run_id}" >&2; exit 1; }
           done
@@ -92,8 +101,10 @@ jobs:
           }
           check_run "$BUILD_RUN_ID" .github/workflows/build.yml
           check_run "$DISK_RUN_ID" .github/workflows/build-disk.yml
-          check_run "$NVIDIA_DISK_RUN_ID" .github/workflows/build-disk.yml
-          check_run "$CLOUD_DISK_RUN_ID" .github/workflows/build-disk.yml
+          if [ "$SCOPE" = full ]; then
+            check_run "$NVIDIA_DISK_RUN_ID" .github/workflows/build-disk.yml
+            check_run "$CLOUD_DISK_RUN_ID" .github/workflows/build-disk.yml
+          fi
           check_run "$ISO_RUN_ID" .github/workflows/build-iso.yml
 
       - name: Download immutable candidate and boot evidence
@@ -101,7 +112,9 @@ jobs:
           set -euo pipefail
           mkdir -p proof/build proof/disk/moos proof/disk/moos-nvidia \
             proof/disk/moos-cloud proof/iso proof/iso-install
-          for image in moos moos-nvidia moos-cloud; do
+          images=(moos)
+          if [ "$SCOPE" = full ]; then images+=(moos-nvidia moos-cloud); fi
+          for image in "${images[@]}"; do
             gh run download "$BUILD_RUN_ID" \
               --repo "$GITHUB_REPOSITORY" \
               --name "moos-candidate-proof-${image}" \
@@ -109,10 +122,12 @@ jobs:
           done
           gh run download "$DISK_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name moos-x86-qcow2-boot-proof --dir proof/disk/moos
-          gh run download "$NVIDIA_DISK_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-            --name moos-x86-qcow2-boot-proof --dir proof/disk/moos-nvidia
-          gh run download "$CLOUD_DISK_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-            --name moos-x86-qcow2-boot-proof --dir proof/disk/moos-cloud
+          if [ "$SCOPE" = full ]; then
+            gh run download "$NVIDIA_DISK_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              --name moos-x86-qcow2-boot-proof --dir proof/disk/moos-nvidia
+            gh run download "$CLOUD_DISK_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              --name moos-x86-qcow2-boot-proof --dir proof/disk/moos-cloud
+          fi
           gh run download "$ISO_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name moos-live-iso-boot-proof --dir proof/iso
           gh run download "$ISO_RUN_ID" --repo "$GITHUB_REPOSITORY" \
@@ -124,7 +139,9 @@ jobs:
           set -euo pipefail
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           date_tag=""
-          for image in moos moos-nvidia moos-cloud; do
+          images=(moos)
+          if [ "$SCOPE" = full ]; then images+=(moos-nvidia moos-cloud); fi
+          for image in "${images[@]}"; do
             manifest="proof/build/${image}/candidate.txt"
             [ -f "$manifest" ] || { echo "FATAL: missing ${image} candidate proof" >&2; exit 1; }
             repository="$(sed -n 's/^repository=//p' "$manifest")"
@@ -135,6 +152,7 @@ jobs:
             [ "$repository" = "ghcr.io/${owner}/${image}" ]
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
             [ "$revision" = "$REVISION" ]
+            [ "$(sed -n 's/^scope=//p' "$manifest")" = "$SCOPE" ]
             [ "$candidate" = "candidate-${BUILD_RUN_ID}-${REVISION:0:12}" ]
             [ "$(grep -cx 'signature=verified' "$manifest")" -eq 1 ]
             [[ "$candidate_date" =~ ^[0-9]{8}$ ]]
@@ -159,11 +177,13 @@ jobs:
             test -s "$directory/graphical-second-boot.png"
           }
           generic_ref="$(sed -n 's/^repository=//p' proof/build/moos/candidate.txt)@$(sed -n 's/^digest=//p' proof/build/moos/candidate.txt)"
-          nvidia_ref="$(sed -n 's/^repository=//p' proof/build/moos-nvidia/candidate.txt)@$(sed -n 's/^digest=//p' proof/build/moos-nvidia/candidate.txt)"
-          cloud_ref="$(sed -n 's/^repository=//p' proof/build/moos-cloud/candidate.txt)@$(sed -n 's/^digest=//p' proof/build/moos-cloud/candidate.txt)"
           prove_disk moos "$generic_ref"
-          prove_disk moos-nvidia "$nvidia_ref"
-          prove_disk moos-cloud "$cloud_ref"
+          if [ "$SCOPE" = full ]; then
+            nvidia_ref="$(sed -n 's/^repository=//p' proof/build/moos-nvidia/candidate.txt)@$(sed -n 's/^digest=//p' proof/build/moos-nvidia/candidate.txt)"
+            cloud_ref="$(sed -n 's/^repository=//p' proof/build/moos-cloud/candidate.txt)@$(sed -n 's/^digest=//p' proof/build/moos-cloud/candidate.txt)"
+            prove_disk moos-nvidia "$nvidia_ref"
+            prove_disk moos-cloud "$cloud_ref"
+          fi
           grep -Fx "image=${generic_ref}" proof/iso/manifest.txt
           grep -Fx "offline-digest=${generic_ref##*@}" proof/iso/runtime.txt
           grep -Fx 'boot=live' proof/iso/runtime.txt
@@ -214,7 +234,13 @@ jobs:
           CLOUD_REF: ${{ steps.release.outputs.cloud_ref }}
         run: |
           set -euo pipefail
-          for ref in "$MOOS_REF" "$NVIDIA_REF" "$CLOUD_REF"; do
+          refs=("$MOOS_REF")
+          case "$SCOPE" in
+            desktop) [[ -z "$NVIDIA_REF" && -z "$CLOUD_REF" ]] ;;
+            full) refs+=("$NVIDIA_REF" "$CLOUD_REF") ;;
+            *) exit 1 ;;
+          esac
+          for ref in "${refs[@]}"; do
             cosign verify --key cosign.pub "$ref" >/dev/null
             image_revision="$(skopeo inspect --format '{{index .Labels "org.opencontainers.image.revision"}}' "docker://${ref}")"
             [ "$image_revision" = "$REVISION" ] \
@@ -231,6 +257,12 @@ jobs:
           DATE_TAG: ${{ steps.release.outputs.date_tag }}
         run: |
           set -Eeuo pipefail
+          refs=("$MOOS_REF")
+          case "$SCOPE" in
+            desktop) [[ -z "$NVIDIA_REF" && -z "$CLOUD_REF" ]] ;;
+            full) refs+=("$NVIDIA_REF" "$CLOUD_REF") ;;
+            *) exit 1 ;;
+          esac
           # Evidence validation and package installation take time. Re-read main
           # at the mutation boundary so a newer merge cannot race the earlier
           # tree check and accidentally receive this older release.
@@ -275,13 +307,13 @@ jobs:
           }
 
           # OCI registries do not provide a multi-repository tag transaction.
-          # Snapshot and verify the three existing channels before mutation,
-          # then restore all three if any latest copy/verification fails. This
+          # Snapshot and verify all selected channels before mutation,
+          # then restore the selected set if any latest copy/verification fails. This
           # prevents a partial moos/moos-nvidia/moos-cloud generation from being
           # left behind after a mid-loop registry failure.
           previous_latest="$RUNNER_TEMP/moos-previous-latest"
           : > "$previous_latest"
-          for ref in "$MOOS_REF" "$NVIDIA_REF" "$CLOUD_REF"; do
+          for ref in "${refs[@]}"; do
             repository="${ref%@*}"
             target_ref="${repository}:latest"
             old_digest="$(skopeo inspect --format '{{.Digest}}' "docker://${target_ref}")"
@@ -320,11 +352,11 @@ jobs:
           # Stage and verify the dated release for every edition before the
           # update channel moves at all. A failure here leaves all latest tags
           # on the prior release.
-          for ref in "$MOOS_REF" "$NVIDIA_REF" "$CLOUD_REF"; do
+          for ref in "${refs[@]}"; do
             promote_tag "$ref" "$DATE_TAG"
           done
           latest_started=1
-          for ref in "$MOOS_REF" "$NVIDIA_REF" "$CLOUD_REF"; do
+          for ref in "${refs[@]}"; do
             promote_tag "$ref" latest
           done
           latest_started=0

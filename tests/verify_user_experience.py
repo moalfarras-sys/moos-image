@@ -3149,7 +3149,7 @@ require("http://127.0.0.1:11434/api/tags" in moai_do_code
 # The versioned migration is what makes the redesign visible to existing users.
 apply_theme = read("system_files/usr/bin/moos-apply-theme")
 apply_theme_code = code(apply_theme)
-require("THEME_REV=221" in apply_theme_code,
+require("THEME_REV=223" in apply_theme_code,
         "MoOS visual schema must purge the cached compile of the retired lock-screen fork (it "
         "asks for a MoOSClock that no longer ships) and of the stock session screen, and "
         "migrate existing users to the Island that hosts Search itself "
@@ -7010,27 +7010,15 @@ for _cloud_promise, _why in (
 
 _workflow = read(".github/workflows/build.yml")
 
-# EVERY edition, from ONE push, or "we all share one tree" is a slogan.
-#
-# The whole argument for keeping three editions in one repository (MOOS_CLOUD_PLAN
-# §1) is that a fix lands once and reaches every machine. That is only true while
-# every edition is a row in the same matrix, built from the same checkout of the
-# same commit. Drop a row and that edition simply stops moving: no error, no failed
-# job, just an image tag that quietly stays at whatever it was, while `main` and the
-# other editions march on. The owner would keep shipping fixes and keep wondering
-# why one machine never changed.
-#
-# moos-nvidia is the dangerous one to lose, because it is the maintainer's own
-# daily driver — the machine AGENTS.md opens by warning about.
-for _edition, _who in (
-    ("moos",        "the generic desktop edition"),
-    ("moos-nvidia", "the maintainer's own daily-driver machine"),
-    ("moos-cloud",  "every server converted with moos-cloud-convert"),
-):
-    require(f"image_name: {_edition}" in _workflow,
-            f"the CI matrix no longer builds {_edition}. That edition stops receiving "
-            f"every fix merged from now on, silently — nothing fails, the tag just "
-            f"stops moving. This one is {_who}.")
+# Desktop releases may move just the generic channel. Full releases and
+# the nightly must still build all editions in the same revision-bound matrix.
+# test_release_workflow_safety executes the selector for each allowed event.
+require('include: ${{ fromJSON(needs.x86-base.outputs.editions) }}' in _workflow
+        and 'workflow_dispatch:full|schedule:) scope=full' in _workflow,
+        "nightly and full builds must use the same complete x86 matrix")
+for _edition, _driver in (("moos", "false"), ("moos-nvidia", "true"), ("moos-cloud", "false")):
+    require(f'"image_name":"{_edition}","nvidia":"{_driver}"' in _workflow,
+            f"the shared full matrix lost {_edition} or changed its driver policy")
 
 # One checkout per run, and the signing step keyed on the matrix name, is what makes
 # the three images the SAME source rather than three things that happen to be built

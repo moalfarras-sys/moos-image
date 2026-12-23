@@ -119,7 +119,8 @@ class SameImage(unittest.TestCase):
         self.assertIn("containerfiles: ./Containerfile", workflow)
         self.assertIn("containerfiles: ./Containerfile", code(RELEASE))
         # build.yml's generic row: image_name moos, nvidia "false" -> AKMODS_IMAGE=scratch.
-        self.assertRegex(code(RELEASE), r'- image_name: moos\n\s+nvidia: "false"')
+        self.assertIn('rows=\'[{"image_name":"moos","nvidia":"false"}]\'', code(RELEASE))
+        self.assertIn('include: ${{ fromJSON(needs.x86-base.outputs.editions) }}', code(RELEASE))
         self.assertIn('echo "image=scratch" >> "$GITHUB_OUTPUT"', RELEASE)
         self.assertIn("IMAGE_NAME=moos\n", workflow)
         self.assertIn("AKMODS_IMAGE=scratch\n", workflow)

@@ -8,6 +8,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -203,6 +204,71 @@ class ManagementTests(unittest.TestCase):
                 G.start_live_greeter(account)
                 self.assertEqual(prepare.call_count,1 if ready else 0)
                 retire.assert_not_called()
+
+    def test_only_login_account_uses_the_same_guarded_portal_for_dbus_activation(self):
+        generator = ROOT / "system_files/usr/lib/systemd/user-generators/moos-greeter-portal"
+        self.assertTrue(os.access(generator, os.X_OK))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            alias = root / "xdg-desktop-portal.service"
+            def invoke(account):
+                # Replace only the UID lookup, never start a greeter or attach to a bus.
+                script = generator.read_text().replace("/usr/bin/id -un", account)
+                return subprocess.run(["bash", "-c", script, "generator", tmp],
+                                      env={"USER": "plasmalogin"}, capture_output=True, timeout=5)
+            for lookup in ("echo desktop", "echo root", "echo plasmalogin2", "false"):
+                self.assertEqual(invoke(lookup).returncode == 0, lookup != "false")
+                self.assertFalse(alias.is_symlink())
+            self.assertEqual(invoke("echo plasmalogin").returncode, 0)
+            self.assertEqual(os.readlink(alias), "/usr/lib/systemd/user/mo-remote-greeter-portal.service")
+            alias.unlink()
+            alias.symlink_to("/dev/null")
+            self.assertNotEqual(invoke("echo plasmalogin").returncode, 0)
+            self.assertEqual(os.readlink(alias), "/dev/null")
+
+    @unittest.skipUnless(shutil.which("systemd-analyze"), "requires native unit loader")
+    def test_native_duplicate_portal_order_independent_of_conditions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vendor = root / "vendor"
+            generated = root / "normal"
+            vendor.mkdir()
+            generated.mkdir()
+            native = "xdg-desktop-portal.service"
+            remote = "mo-remote-greeter-portal.service"
+            generator = ROOT / "system_files/usr/lib/systemd/user-generators/moos-greeter-portal"
+            script = generator.read_text().replace("/usr/bin/id -un", "echo plasmalogin").replace(
+                "/usr/lib/systemd/user/", str(vendor) + "/")
+            portal = (ROOT / "system_files/usr/lib/systemd/user" / remote).read_text()
+            (vendor / remote).write_text(portal.replace("/usr/libexec/xdg-desktop-portal", "/usr/bin/true"))
+            (vendor / native).write_text(
+                "[Unit]\nRequisite=graphical-session.target\nAfter=graphical-session.target\n"
+                "[Service]\nType=dbus\nBusName=org.freedesktop.portal.Desktop\nExecStart=/usr/bin/true\n")
+            for name in ("basic.target", "shutdown.target", "graphical-session.target"):
+                (vendor / name).write_text("[Unit]\nDefaultDependencies=no\n")
+            (vendor / "dbus.socket").write_text("[Socket]\nListenStream=%t/bus\n")
+            for name in ("plasma-login-kwin_wayland", "mo-remote-greeter-session",
+                         "plasma-xdg-desktop-portal-kde", "pipewire", "wireplumber"):
+                (vendor / (name + ".service")).write_text("[Service]\nExecStart=/usr/bin/true\n")
+            # verify prepends the probe directory. Keep it outside vendor so
+            # the fixture respects the real generator precedence.
+            probe = root / "portal.target"
+            env = dict(os.environ, HOME=tmp, XDG_RUNTIME_DIR=tmp, LC_ALL="C", DBUS_SESSION_BUS_ADDRESS="unix:path=/missing",
+                       SYSTEMD_UNIT_PATH=str(generated) + ":" + str(vendor))
+            for fixed in (False, True):
+                if fixed:
+                    subprocess.run(["bash", "-c", script, "generator", str(generated)], check=True)
+                for first, second in ((native, remote), (remote, native)):
+                    probe.write_text(f"[Unit]\nWants={first} {second}\n")
+                    result = subprocess.run(["systemd-analyze", "--user", "verify", "--man=no",
+                                             "--generators=no", str(probe)],
+                                            capture_output=True, text=True, env=env, timeout=15)
+                    log = result.stdout + result.stderr
+                    self.assertEqual("Two services allocated for the same bus name" in log, not fixed, log)
+                    if fixed:
+                        self.assertEqual(result.returncode, 0, log)
+                        self.assertNotIn("Cannot add dependency job", log)
+                        self.assertNotIn("ordering cycle", log)
 
     def test_source_wiring_off_by_default_and_no_authentication_fork(self):
         directory=ROOT / "system_files/usr/lib/systemd/user"

@@ -574,6 +574,10 @@ locking/opt-out, final failure reporting and both installation scopes; prove the
 old successful-but-destructive control loses its runtime while the fixed paths
 retain it. Source controls complement the actual updater/namespace evidence.
 
+**A service condition does not reserve a unique D-Bus name.** Disabled Mawj still collided with the desktop portal during plasmalogin unit loading. Keep the alias scoped to the login account, its enrollment gate intact and normal desktop activation unchanged. Test both request orders with the offline probe outside the vendor directory.
+
+**A running PowerDevil can coexist with discarded login jobs.** On V3 1239 the user manager discarded two DrKonqi jobs. Check simultaneous default and Plasma startup. Keep headless Mo AI independent of the graphical target and retain the crash path's vendor watch and shutdown edges. A personal AC setting can mask a missing image default. Verify both private KConfig and the panel battery route separately.
+
 **A successful unit verifier may discard the service you meant to start.** On
 the actual1090 desktop, vendor Baloo's After=graphical-session.target and the
 workspace target's implicit After=Baloo formed a cycle; systemd-analyze returned0
@@ -1672,13 +1676,16 @@ release cycle for every fix.
 | During the cycle | Once per milestone |
 |---|---|
 | targeted tests, `just check`, live/rendered review | full local image build |
-| commit reviewable slices; integrate the coherent batch after its fast gates | signed candidate + 3×QCOW2 + ISO; separate ARM proof |
+| commit reviewable slices; integrate the coherent batch after its fast gates | signed desktop + QCOW2 + ISO, independent ARM proof, two additional disks with `--full` |
 | keep implementing while CI runs | promotion of the proven digests |
 
-Merging to `main` deploys nothing: `build.yml` pushes only `candidate-*` tags and
-production tags move only through `promote-x86.yml` after exact-revision proofs.
-Start the end-of-milestone cycle with one command — `scripts/release-candidate.sh`
-(`--promote` to promote when every x86 proof passes).
+For the standard desktop use `scripts/release-candidate.sh --expected-revision "$MERGE_SHA" --promote`.
+A main push runs x86 source checks and can start the independent ARM pipeline.
+Only a manual x86 candidate of matching scope and its exact disk and offline ISO
+proofs can move desktop tags. Use `--full` to include NVIDIA and Cloud for shared
+security, kernel, base, NVIDIA or server deliveries. Verify all three disks
+then. Preserve the previous signed specialty channels during desktop releases.
+Follow RELEASE.md. Never switch an installed edition for speed.
 
 Inspect active release runners and workflow SHAs before dispatching. Reuse their
 run IDs; never start duplicate image builds to learn their status. A running

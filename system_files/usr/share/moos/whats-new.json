@@ -3,6 +3,48 @@
  "_": "What a person can SEE or DO after an update, newest first. One entry per user-visible change, written for the owner of the machine, not for a developer: what it is, where it is, and (when MoOS has a route to it) a way to try it now. 'merged' is when the change reached main (a little later is fine, earlier is not: an entry dated before a machine's previous system is never marked new there); a machine marks an entry new when the system it ran BEFORE the update was built earlier than that. tests/test_whats_new.py reads every entry the way MoOS Settings will. The reader refuses a file above 64 KiB, which would hide every card: when a new entry does not fit, retire the oldest cards (Git history keeps them) instead of shortening new ones.",
  "entries": [
   {
+   "id": "panel-battery-settings",
+   "merged": "2026-12-23T08:00:00Z",
+   "glyph": "battery",
+   "route": "moos://settings/energy",
+   "title": {
+    "ar": "إدارة الطاقة من جوار الساعة",
+    "en": "Open Power Management from the clock"
+   },
+   "body": {
+    "ar": "اضغط على نسبة البطارية بجوار الساعة لتفتح إعدادات الطاقة. وما زال الضغط على الوقت يفتح التقويم.",
+    "en": "Select the battery percentage next to the clock to open Power Management. Select the time to open the calendar."
+   }
+  },
+  {
+   "id": "plugged-in-display",
+   "merged": "2026-12-23T08:00:00Z",
+   "glyph": "power",
+   "route": "moos://settings/energy",
+   "title": {
+    "ar": "تبقى الشاشة مضاءة عند توصيل الشاحن",
+    "en": "The screen stays on while plugged in"
+   },
+   "body": {
+    "ar": "عند توصيل الشاحن، لا تخفت الشاشة ولا تنطفئ ولا يدخل الجهاز في السكون بسبب الخمول افتراضياً. تبقى إعداداتك الشخصية وخيارات البطارية وقفل الشاشة كما اخترتها.",
+    "en": "When plugged in, the default idle settings keep the screen bright and the computer awake. Your own preferences, battery settings and screen lock still apply."
+   }
+  },
+  {
+   "id": "device-bus-alerts",
+   "merged": "2026-12-23T08:00:00Z",
+   "glyph": "usb",
+   "route": "moos://settings/usb",
+   "title": {
+    "ar": "تنبيه عند توقّف متحكّم USB",
+    "en": "Warnings when a USB controller stops"
+   },
+   "body": {
+    "ar": "يُظهر فحص الأجهزة الآن توقّف متحكّم USB أو انتهاء مهلة اتصال على ناقل الأجهزة منذ بدء التشغيل. إذا ظهر تنبيه USB، تحقّق من ظهور جهازك في قائمة الأجهزة المتصلة قبل نقل ملفاتك.",
+    "en": "Device diagnostics now report USB controller stops and bus timeouts recorded since startup. If you see a USB warning, check that your device appears in the USB list before copying files."
+   }
+  },
+  {
    "id": "disabled-button-labels",
    "merged": "2026-12-16T22:00:00Z",
    "glyph": "spark",

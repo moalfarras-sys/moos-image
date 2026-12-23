@@ -1308,11 +1308,11 @@ class SessionEnvironmentTests(unittest.TestCase):
             keys.setdefault(f"{section}{key}", []).append(value)
         return keys
 
-    def test_the_unit_runs_headless_and_is_ordered_after_the_session(self):
+    def test_the_unit_runs_headless_without_blocking_the_session(self):
         keys = self.unit()
         self.assertIn("default.target", " ".join(keys.get("[Install]WantedBy", [])),
                       "the phone bridges, ARM and cloud need this API with nobody at a screen")
-        self.assertIn("graphical-session.target", " ".join(keys.get("[Unit]After", [])))
+        self.assertNotIn("graphical-session.target", " ".join(keys.get("[Unit]After", [])))
         self.assertNotIn("[Unit]PartOf", keys, "a session stop would kill a confirmed job")
         self.assertNotIn("[Unit]BindsTo", keys, "a session stop would kill a confirmed job")
         pinned = [value for value in keys.get("[Service]Environment", [])

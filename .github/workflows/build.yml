@@ -28,6 +28,7 @@
 # =============================================================================
 
 name: Build MoOS image
+run-name: MoOS x86 ${{ inputs.scope || github.event_name }}
 
 on:
   push:
@@ -44,13 +45,20 @@ on:
     # can never become `:latest`, no matter how many nights it runs. A base security
     # update reaches a fielded machine ONLY through a release cycle
     # (`scripts/release-candidate.sh --promote`), which is what puts it through the
-    # three QCOW2 boots and the ISO install first. **The cadence of release cycles IS
+    # selected QCOW2 boots and the ISO install first. **The cadence of release cycles IS
     # the security cadence of MoOS.** That is the safety model working as designed —
     # nothing ships unproven — and it is also a real gap: see P6.3. What stood here
     # before claimed this cron delivered base security updates on its own schedule,
     # which was never true of any run it has ever made.
     - cron: "0 6 * * *"
   workflow_dispatch:
+    inputs:
+      scope:
+        description: Desktop only or all x86 editions
+        type: choice
+        required: true
+        default: desktop
+        options: [desktop, full]
 
 # All three editions share one workflow-level group. Main candidates must finish:
 # a delayed nightly cancelled dispatched run 36312882679 after twenty minutes on
@@ -59,7 +67,7 @@ on:
 # protect a pending dispatch. GitHub's bounded queue also preserves branch proofs.
 # Do NOT add per-job concurrency: matrix editions never cancel one another.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   queue: max
   cancel-in-progress: false
 
@@ -71,10 +79,29 @@ jobs:
       contents: read
     outputs:
       reference: ${{ steps.base.outputs.reference }}
+      editions: ${{ steps.scope.outputs.editions }}
+      scope: ${{ steps.scope.outputs.scope }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - name: Select x86 editions
+        id: scope
+        env:
+          REQUEST: ${{ inputs.scope }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_EVENT_NAME:$REQUEST" in
+            push:) exit 0 ;;  # Source checks only. A push can never promote.
+            workflow_dispatch:desktop) scope=desktop ;;
+            workflow_dispatch:full|schedule:) scope=full ;;
+            *) echo "Invalid x86 release scope" >&2; exit 1 ;;
+          esac
+          rows='[{"image_name":"moos","nvidia":"false"}]'
+          if [ "$scope" = full ]; then
+            rows="$(jq -c '. + [{"image_name":"moos-nvidia","nvidia":"true"},{"image_name":"moos-cloud","nvidia":"false"}]' <<<"$rows")"
+          fi
+          printf 'scope=%s\neditions=%s\n' "$scope" "$rows" >> "$GITHUB_OUTPUT"
       - name: Select the reviewed or nightly x86 base
         id: base
         shell: bash
@@ -88,6 +115,24 @@ jobs:
             reference="$repository@$digest"
           fi
           echo "reference=$reference" >> "$GITHUB_OUTPUT"
+
+  # Run 51162365087 spent 8m12s in Repo gates on Cloud. The 240-minute
+  # job timeout then interrupted the push after 118s. Check the same commit
+  # once with read-only permissions before starting any edition's clock.
+  x86-gates:
+    name: Shared x86 repository checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Gate dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil
+      - name: Repo gates
+        run: bash tests/repo-gates.sh
 
   remote-windows-build:
     name: Build Mo PC Remote (Windows)
@@ -151,7 +196,10 @@ jobs:
         run: dotnet run --project moremote/tests/MoRemote.Linux.Input.Tests -c Release --nologo
 
   build-push-sign:
-    needs: x86-base
+    needs: [x86-base, x86-gates]
+    # PRs already built the exact generic inputs. Never queue a second,
+    # non-promotable x86 image ahead of the reviewed manual release.
+    if: github.event_name != 'push'
     name: Build, push and sign (${{ matrix.image_name }})
     runs-on: ubuntu-latest
     # A wedged dnf5/registry step must fail rather than hold a runner for 6h, and
@@ -190,24 +238,8 @@ jobs:
       # failure must not kill the main image build (and vice versa).
       fail-fast: false
       matrix:
-        # Both editions build from the SAME base, which is pinned in the Containerfile (it is
-        # an invariant, not a knob — see the comment there). moos-nvidia used to build from
-        # ghcr.io/ublue-os/kinoite-nvidia:44, which upstream abandoned in May, so the "NVIDIA
-        # image" was really a six-week-old system, ~589 packages behind the generic one.
-        # The only thing that differs here now is whether the NVIDIA driver is layered on.
-        # moos-cloud is the third image from that same tree and that same base: a
-        # VPS edition with no gaming stack, no Android layer, SSH as the front
-        # door, a serial console for the provider's rescue, and effects tuned for
-        # software rendering. It layers no driver either, so it takes the same
-        # scratch akmods stage the generic image does. One repository, one gate
-        # suite, one signing key — a third matrix row, never a second project.
-        include:
-          - image_name: moos
-            nvidia: "false"
-          - image_name: moos-nvidia
-            nvidia: "true"
-          - image_name: moos-cloud
-            nvidia: "false"
+        # One pinned base. Only moos-nvidia layers matching kernel modules.
+        include: ${{ fromJSON(needs.x86-base.outputs.editions) }}
     permissions:
       contents: read      # checkout
       packages: write     # push to GHCR
@@ -236,20 +268,6 @@ jobs:
           # Keep swap: buildah + dnf5 are memory-heavy and we only need ~2 GB of
           # disk, which the caches above already reclaim many times over.
           swap-storage: false
-
-      # The repo gates, before a single layer is built.
-      #
-      # They were not running anywhere. build.sh runs the in-image identity gate, but the
-      # tests under tests/ were never wired into CI or into `just build` — so every "a gate
-      # now guards this" a session wrote could rot silently, on a repo whose image lands on
-      # the maintainer's daily driver. They take seconds and need no container, so a broken
-      # Mo AI button or a dead Konsole key now fails in the first 20 seconds of the run
-      # instead of shipping.
-      # verify_visuals.py opens the shipped PNG/JPG masters with Pillow; the
-      # stock runner has no PIL, so install it before the gates run (apt avoids
-      # PEP-668's externally-managed pip refusal on ubuntu-latest).
-      - name: Gate dependencies
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil
 
       # The controller's TypeScript tests use the lockfile-pinned tsx runner.
       # Install it before npm test: a clean release runner has no node_modules.
@@ -300,12 +318,6 @@ jobs:
             exit 1
           fi
           echo "committed bundle matches the source it was built from"
-
-      # One list, in tests/repo-gates.sh, so the same gates run here before anything is signed
-      # AND on every pull request (repo-gates.yml). They lived only in this job, which runs only
-      # on pushes to main — so on a branch they never ran at all.
-      - name: Repo gates
-        run: bash tests/repo-gates.sh
 
       # GHCR requires a lowercase namespace; github.repository_owner may
       # contain uppercase letters.
@@ -445,6 +457,7 @@ jobs:
           DATE_TAG: ${{ steps.meta.outputs.date_tag }}
           BUILD_TAG: ${{ steps.meta.outputs.build_tag }}
           X86_BASE: ${{ needs.x86-base.outputs.reference }}
+          RELEASE_SCOPE: ${{ needs.x86-base.outputs.scope }}
         run: |
           set -euo pipefail
           proof="${RUNNER_TEMP}/candidate-proof"
@@ -452,7 +465,7 @@ jobs:
           printf 'repository=%s\ndigest=%s\nrevision=%s\ndate-tag=%s\ncandidate-tag=%s\nsignature=verified\n' \
             "${IMAGE_REGISTRY}/${IMAGE_NAME}" "$DIGEST" "$GITHUB_SHA" \
             "$DATE_TAG" "$BUILD_TAG" > "$proof/candidate.txt"
-          printf 'base=%s\n' "$X86_BASE" >> "$proof/candidate.txt"
+          printf 'base=%s\nscope=%s\n' "$X86_BASE" "$RELEASE_SCOPE" >> "$proof/candidate.txt"
           cat "$proof/candidate.txt"
 
       - name: Upload the signed candidate identity

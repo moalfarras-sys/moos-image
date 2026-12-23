@@ -43,7 +43,7 @@ class ReleaseCandidateScript(unittest.TestCase):
         self.assertTrue(SCRIPT.stat().st_mode & 0o111, "the release command must be executable")
 
     def revision_fixture(self, *, move=False, expected=True, text=None, bad=None,
-                         break_fetch=False):
+                         break_fetch=False, fake=None, full=False, proof_scope="desktop"):
         """Real local fetch after review; recording gh cannot dispatch anything."""
         with tempfile.TemporaryDirectory(prefix="moos-release-revision-") as folder:
             root = Path(folder)
@@ -80,12 +80,16 @@ class ReleaseCandidateScript(unittest.TestCase):
             tools.mkdir()
             calls = root / 'gh-calls'
             gh = tools / 'gh'
-            gh.write_text('#!/bin/sh\nprintf "%s\\0" "$*" >> "$MOOS_REVISION_CALLS"\n'
-                          'echo "fixture stops at first metadata read" >&2\nexit 73\n')
+            recorder = '#!/bin/sh\nprintf "%s\\0" "$*" >> "$MOOS_REVISION_CALLS"\n'
+            stop = 'echo "fixture stops at first metadata read" >&2\nexit 73\n'
+            gh.write_text(recorder + (stop if fake is None else fake))
+            env["PROOF_SCOPE"] = proof_scope
             gh.chmod(0o700)
             script = root / 'candidate.sh'
             script.write_text(text if text is not None else self.text)
             args = ['bash', str(script), '--promote']
+            if full:
+                args.append('--full')
             if expected:
                 args += ['--expected-revision', bad if bad is not None else reviewed]
             result = subprocess.run(args, cwd=checkout,
@@ -93,6 +97,52 @@ class ReleaseCandidateScript(unittest.TestCase):
                                          'MOOS_REVISION_CALLS': str(calls)},
                                     capture_output=True, text=True, timeout=15)
             return result, calls.read_text().split('\0')[:-1] if calls.exists() else [], reviewed, current
+
+    def test_scoped_cycle_dispatches_only_the_required_proofs(self):
+        # Record actual dispatch arguments with an isolated Git remote and
+        # a fake GitHub CLI. A wrong scope must stop before any boot proof.
+        fake = r"""
+case "$1 $2" in
+  'run list') echo null ;;
+  'workflow run')
+    case "$3" in
+      build.yml) id=11 ;;
+      build-disk.yml) case "$*" in *moos-nvidia@*) id=13 ;; *moos-cloud@*) id=14 ;; *) id=12 ;; esac ;;
+      build-iso.yml) id=15 ;;
+      build-arm.yml) id=16 ;;
+      promote-x86.yml) id=17 ;;
+      *) exit 9 ;;
+    esac
+    echo "https://github.com/example/project/actions/runs/$id" ;;
+  'run view') case "$*" in *headSha*) git rev-parse HEAD ;; *) echo "completed success 1" ;; esac ;;
+  'run watch') exit 0 ;;
+  'run download')
+    mkdir -p "$7"
+    printf 'repository=ghcr.io/example/%s\ndigest=sha256:%064d\nrevision=%s\nscope=%s\nsignature=verified\n' \
+        "${5#moos-candidate-proof-}" 1 "$(git rev-parse HEAD)" "$PROOF_SCOPE" > "$7/candidate.txt" ;;
+  *) exit 2 ;;
+esac
+"""
+        for scope, proof, ok in (("desktop", "desktop", True), ("full", "full", True),
+                                 ("desktop", "full", False), ("full", "desktop", False)):
+            with self.subTest(scope=scope, proof=proof):
+                result, calls, _, _ = self.revision_fixture(
+                    fake=fake, full=scope == "full", proof_scope=proof)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+                posts = [call for call in calls if call.startswith("workflow run ")]
+                self.assertIn(f"build.yml --ref main -f scope={scope}", posts[0])
+                if not ok:
+                    self.assertEqual(len(posts), 1)
+                    continue
+                self.assertEqual(sum("build-disk.yml" in call for call in posts),
+                                 3 if scope == "full" else 1)
+                self.assertEqual(sum("build-iso.yml" in call for call in posts), 1)
+                self.assertEqual(sum("build-arm.yml" in call for call in posts), 1)
+                self.assertIn("promote-x86.yml", posts[-1])
+                for name in ("build_run_id=11", "disk_run_id=12", "iso_run_id=15", f"scope={scope}"):
+                    self.assertIn(name, posts[-1])
+                for extra in ("nvidia_disk_run_id=13", "cloud_disk_run_id=14"):
+                    self.assertEqual(extra in posts[-1], scope == "full")
 
     def test_expected_revision_refuses_real_branch_advance_before_api_access(self):
         result, calls, reviewed, current = self.revision_fixture(move=True)
@@ -179,6 +229,8 @@ class ReleaseCandidateScript(unittest.TestCase):
         self.assertGreaterEqual(len(selections), 2, "the run-selection queries moved")
         for block in selections:
             query = block[:block.index('][0].databaseId"')]
+            self.assertIn(r'.displayTitle == \"MoOS x86 $scope\"', query)
+            self.assertIn('--branch "$ref"', query)
             if '.status != \\"completed\\"' in query:
                 # A still-active dispatched run is only WAITED on: wait_run passes it on
                 # nothing but "completed success 1", the same bar promotion applies.
@@ -220,7 +272,7 @@ class ReleaseCandidateScript(unittest.TestCase):
 
     def test_arm_reuse_rechecks_metadata_and_refuses_stale_or_unproven_runs(self):
         """Execute the actual selection block without a network or live dispatch."""
-        block = self.text[self.text.index("# ARM's main-push run"):self.text.index('echo "proofs:')]
+        block = self.text[self.text.index("# ARM's main-push run"):self.text.index('pairs=("generic-qcow2:')]
         valid = "abc main push 1 in_progress pending"
         cases = [
             (valid, True), ("abc main workflow_dispatch 1 completed success", True),
@@ -266,7 +318,7 @@ class ReleaseCandidateScript(unittest.TestCase):
                    "MOOS_READ_TEST_VALUE": value}
             stub = r'''
 set -euo pipefail
-work="$MOOS_READ_TEST_WORK"; revision=abc; ref=main
+work="$MOOS_READ_TEST_WORK"; revision=abc; ref=main; scope=desktop
 gh() {
     printf '%s %s\n' "$1" "$2" >> "$work/calls"
     if [ "$1:$2" = workflow:run ]; then
@@ -440,7 +492,7 @@ sleep() { printf 'sleep %s\n' "$1" >> "$work/calls"; }
                 env["MOOS_RELEASE_WAIT_MINUTES"] = str(minutes)
             stub = r'''
 set -euo pipefail
-work="$MOOS_WAIT_TEST_WORK"; revision=abc
+work="$MOOS_WAIT_TEST_WORK"; revision=abc; scope=desktop; ref=main
 gh() { [ "$1:$2" = run:watch ] && return 1; return 9; }
 gh_read() {
     local n=0 state

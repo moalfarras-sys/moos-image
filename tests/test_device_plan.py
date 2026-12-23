@@ -305,6 +305,23 @@ print(json.dumps(module.detect(machine='x86_64')))
             return json.loads(subprocess.check_output([sys.executable, "-c", wrapper, str(plan)],
                                                        text=True, env=env, timeout=5))
 
+    stop = "xhci_hcd 0000:c6:00.4: HC died; cleaning up"
+    timeout = "i2c i2c-2: SMBus Timeout!"
+    for code, gap in ((0, False), (1, True)):
+        observed = firmware_process_case(PLAN, journal_code=code, pci_gap=gap,
+            journal_raw="\n".join([stop, timeout, stop, stop.replace(".4:", ".3:"), timeout]))
+        assert observed["usb_controller_stops"] == ["0000:c6:00.4", "0000:c6:00.3"], observed
+        assert observed["smbus_timeouts"] == ["i2c-2"], observed
+        assert observed["health"] == ("action-needed" if gap else "attention"), observed
+        assert observed["kernel_journal_known"] == (code == 0), observed
+        for key in ("usb-controller-stop", "smbus-timeout"):
+            found = [a for a in observed["actions"] if a["id"] == key]
+            assert len(found) == 1 and not found[0]["url"], observed
+    healthy = firmware_process_case(PLAN, journal_raw="\n".join([
+        "driver: " + stop, stop.replace(".4:", ".8:"), timeout + " ignored",
+        "xhci_hcd 0000:c6:00.4: xHCI Host Controller"]))
+    assert healthy["health"] == "ready" and not healthy["usb_controller_stops"] and not healthy["smbus_timeouts"], healthy
+
     def confidence_contract(plan):
         count = 0
         for fw_code, raw in ((1, '{"Devices":[]}'), (0, "bad-json"), (0, ""),
