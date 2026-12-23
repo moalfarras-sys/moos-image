@@ -225,10 +225,36 @@ class ReleaseWorkflowSafetyTests(unittest.TestCase):
         for token in forbidden:
             self.assertNotIn(token, text, f"{token!r} can kill the image release runner")
 
+    def test_dispatch_and_nightly_select_exact_editions_before_signing(self) -> None:
+        text = WORKFLOW.read_text(encoding="utf-8")
+        select = workflow_run_script(text, "Select x86 editions")
+        desktop = [{"image_name": "moos", "nvidia": "false"}]
+        full = desktop + [{"image_name": "moos-nvidia", "nvidia": "true"},
+                          {"image_name": "moos-cloud", "nvidia": "false"}]
+        self.assertIn("include: ${{ fromJSON(needs.x86-base.outputs.editions) }}", text)
+        self.assertIn("run-name: MoOS x86 ${{ inputs.scope || github.event_name }}", text)
+        for event, request, rows in (("workflow_dispatch", "desktop", desktop),
+                                     ("workflow_dispatch", "full", full),
+                                     ("schedule", "", full), ("push", "", []),
+                                     ("workflow_dispatch", "", None),
+                                     ("workflow_dispatch", "other", None),
+                                     ("pull_request", "desktop", None)):
+            with self.subTest(event=event, request=request), tempfile.NamedTemporaryFile() as output:
+                result = subprocess.run(["bash", "-c", select], capture_output=True,
+                                        env=dict(os.environ, GITHUB_EVENT_NAME=event, REQUEST=request,
+                                                 GITHUB_OUTPUT=output.name))
+                self.assertEqual(result.returncode == 0, rows is not None, result.stderr)
+                values = dict(line.split("=", 1) for line in output.read().decode().splitlines())
+                if rows:
+                    self.assertEqual(json.loads(values["editions"]), rows)
+                    self.assertEqual(values["scope"], request or "full")
+                else:
+                    self.assertFalse(values)
+
     def test_all_three_images_are_signed_then_verified(self) -> None:
         text = WORKFLOW.read_text(encoding="utf-8")
         for image in ("moos", "moos-nvidia", "moos-cloud"):
-            self.assertIn(f"image_name: {image}", text)
+            self.assertIn(f'"image_name":"{image}"', text)
         sign = text.index("- name: Sign image with cosign")
         verify = text.index("- name: Verify signature against the OS-enforced public key")
         self.assertLess(sign, verify)
@@ -389,6 +415,7 @@ printf 'cosign %s\\n' "$*" >> "$LOG_FILE"
             env = os.environ.copy()
             env.update(
                 PATH=f"{temp_path}:/usr/bin",
+                SCOPE="full",
                 LOG_FILE=str(log),
                 RUNNER_TEMP=str(temp_path),
                 STATE_DIR=str(state_dir),
@@ -464,6 +491,22 @@ printf 'cosign %s\\n' "$*" >> "$LOG_FILE"
                 key = f"ghcr.io_example_{image}_latest"
                 self.assertEqual((state_dir / key).read_text().strip(), old_digest)
 
+            # Desktop cannot even read a specialty channel. Mixed inputs
+            # and unknown scopes fail before the first registry operation.
+            for scope, nvidia, ok in (("desktop", "", True), ("desktop", env["NVIDIA_REF"], False),
+                                      ("other", "", False)):
+                log.write_text("")
+                result = subprocess.run(["bash", "-c", script], capture_output=True,
+                                        env=dict(env, SCOPE=scope, NVIDIA_REF=nvidia, CLOUD_REF=""))
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+                calls = log.read_text()
+                self.assertNotIn("moos-nvidia", calls)
+                self.assertNotIn("moos-cloud", calls)
+                if ok:
+                    self.assertIn("docker://ghcr.io/example/moos:latest", calls)
+                else:
+                    self.assertEqual(calls, "")
+
     def test_promotion_rejects_reruns_and_mismatched_runtime_evidence(self) -> None:
         promote = PROMOTE_WORKFLOW.read_text(encoding="utf-8")
         revision = "c" * 40
@@ -488,6 +531,7 @@ printf '{"conclusion":"success","event":"workflow_dispatch","head_sha":"%s","pat
                 PATH=f"{temp_path}:/usr/bin",
                 GITHUB_REPOSITORY="example/moos-image",
                 REVISION=revision,
+                SCOPE="full",
                 BUILD_RUN_ID="11",
                 DISK_RUN_ID="12",
                 NVIDIA_DISK_RUN_ID="13",
@@ -522,7 +566,7 @@ printf '{"conclusion":"success","event":"workflow_dispatch","head_sha":"%s","pat
                     f"revision={revision}\n"
                     "date-tag=20260820\n"
                     f"candidate-tag=candidate-11-{revision[:12]}\n"
-                    "signature=verified\n",
+                    "signature=verified\nscope=full\n",
                     encoding="utf-8",
                 )
             generic = f"ghcr.io/example/moos@{digest}"
@@ -654,6 +698,25 @@ printf '{"conclusion":"success","event":"workflow_dispatch","head_sha":"%s","pat
                 "mo-pc-remote=opened-closed-reopened\n",
                 encoding="utf-8",
             )
+            # Scope cannot be narrowed after a full build. A true desktop
+            # proof still requires both generic boots and the offline install.
+            desktop_env = dict(env, SCOPE="desktop", NVIDIA_DISK_RUN_ID="", CLOUD_DISK_RUN_ID="")
+            manifest = proof / "build/moos/candidate.txt"
+            original = manifest.read_text()
+            def desktop_valid():
+                return subprocess.run(["bash", "-c", evidence_validator], cwd=temp_path,
+                                      env=desktop_env, capture_output=True).returncode == 0
+            self.assertFalse(desktop_valid())
+            manifest.write_text(original.replace("scope=full", "scope=desktop"))
+            self.assertTrue(desktop_valid())
+            for required in (proof / "disk/moos/runtime-second-boot.txt",
+                             iso_install / "installed-second-boot.txt"):
+                saved = required.read_bytes()
+                required.write_bytes(b"")
+                self.assertFalse(desktop_valid())
+                required.write_bytes(saved)
+            manifest.write_text(original)
+
             nvidia_first = proof / "disk" / "moos-nvidia" / "runtime-first-boot.txt"
             nvidia_first.write_text(
                 f"origin=ostree-image-signed:docker://{generic}\n",
@@ -680,7 +743,8 @@ printf '{"conclusion":"success","event":"workflow_dispatch","head_sha":"%s","pat
         self.assertLess(gates.index("python3-pil"), gates.index("run: bash tests/repo-gates.sh"))
         self.assertIn("persist-credentials: false", gates)
         self.assertNotRegex(gates, r"(?m)^\s*(?:ref|if|continue-on-error):")
-        self.assertNotRegex(release, r"(?m)^    (?:if|continue-on-error):")
+        self.assertEqual(re.findall(r"(?m)^    (?:if|continue-on-error):.*$", release),
+                         ["    if: github.event_name != 'push'"])
         self.assertIn("51162365087", text)
 
     def test_release_timeout_covers_measured_final_commit_io_but_stays_bounded(self) -> None:

@@ -378,9 +378,10 @@ a release cycle between slices; keep implementing while CI runs.
 A batch ends with one release cycle, started by `scripts/release-candidate.sh`.
 Before dispatch, inspect active workflow SHA/run IDs and reuse them; never start
 a duplicate build merely to learn status. At dispatch, merges freeze, the signed
-candidate is built from `main`, the three QCOW2
-proofs, the offline ISO proof and the ARM proof run in parallel on the exact
-digests, and promotion happens only when every x86 proof passes. Merges reopen
+candidate is built from `main`, the generic QCOW2 and offline ISO proofs
+run on the exact desktop digest, and ARM remains independent. Use `--full`
+for shared security, kernel, base and specialty releases. This also requires
+NVIDIA and Cloud QCOW2 proofs. Only the selected, fully proven channels move. Merges reopen
 after promotion, or after the failure is fixed and a new cycle starts. The
 candidate SHA stays fixed for its cycle; neither a second branch nor a running
 build is a second release authority. Independent implementation may run in
