@@ -89,6 +89,24 @@ jobs:
           fi
           echo "reference=$reference" >> "$GITHUB_OUTPUT"
 
+  # Run 51162365087 spent 8m12s in Repo gates on Cloud. The 240-minute
+  # job timeout then interrupted the push after 118s. Check the same commit
+  # once with read-only permissions before starting any edition's clock.
+  x86-gates:
+    name: Shared x86 repository checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Gate dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil
+      - name: Repo gates
+        run: bash tests/repo-gates.sh
+
   remote-windows-build:
     name: Build Mo PC Remote (Windows)
     runs-on: windows-latest
@@ -151,7 +169,7 @@ jobs:
         run: dotnet run --project moremote/tests/MoRemote.Linux.Input.Tests -c Release --nologo
 
   build-push-sign:
-    needs: x86-base
+    needs: [x86-base, x86-gates]
     name: Build, push and sign (${{ matrix.image_name }})
     runs-on: ubuntu-latest
     # A wedged dnf5/registry step must fail rather than hold a runner for 6h, and
@@ -237,20 +255,6 @@ jobs:
           # disk, which the caches above already reclaim many times over.
           swap-storage: false
 
-      # The repo gates, before a single layer is built.
-      #
-      # They were not running anywhere. build.sh runs the in-image identity gate, but the
-      # tests under tests/ were never wired into CI or into `just build` — so every "a gate
-      # now guards this" a session wrote could rot silently, on a repo whose image lands on
-      # the maintainer's daily driver. They take seconds and need no container, so a broken
-      # Mo AI button or a dead Konsole key now fails in the first 20 seconds of the run
-      # instead of shipping.
-      # verify_visuals.py opens the shipped PNG/JPG masters with Pillow; the
-      # stock runner has no PIL, so install it before the gates run (apt avoids
-      # PEP-668's externally-managed pip refusal on ubuntu-latest).
-      - name: Gate dependencies
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil
-
       # The controller's TypeScript tests use the lockfile-pinned tsx runner.
       # Install it before npm test: a clean release runner has no node_modules.
       - name: Node for the controller tests
@@ -300,12 +304,6 @@ jobs:
             exit 1
           fi
           echo "committed bundle matches the source it was built from"
-
-      # One list, in tests/repo-gates.sh, so the same gates run here before anything is signed
-      # AND on every pull request (repo-gates.yml). They lived only in this job, which runs only
-      # on pushes to main — so on a branch they never ran at all.
-      - name: Repo gates
-        run: bash tests/repo-gates.sh
 
       # GHCR requires a lowercase namespace; github.repository_owner may
       # contain uppercase letters.

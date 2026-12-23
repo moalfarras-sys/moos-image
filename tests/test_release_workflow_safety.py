@@ -669,6 +669,20 @@ printf '{"conclusion":"success","event":"workflow_dispatch","head_sha":"%s","pat
             )
             self.assertNotEqual(wrong_edition.returncode, 0)
 
+    def test_x86_repo_gates_block_every_edition_outside_the_upload_budget(self) -> None:
+        text = WORKFLOW.read_text(encoding="utf-8")
+        gates = workflow_job(text, "x86-gates")
+        release = workflow_job(text, "build-push-sign")
+        self.assertIn("    needs: [x86-base, x86-gates]\n", release)
+        self.assertIn("    permissions:\n      contents: read\n    steps:", gates)
+        self.assertEqual(text.count("run: bash tests/repo-gates.sh"), 1)
+        self.assertLess(gates.index("uses: actions/checkout@"), gates.index("python3-pil"))
+        self.assertLess(gates.index("python3-pil"), gates.index("run: bash tests/repo-gates.sh"))
+        self.assertIn("persist-credentials: false", gates)
+        self.assertNotRegex(gates, r"(?m)^\s*(?:ref|if|continue-on-error):")
+        self.assertNotRegex(release, r"(?m)^    (?:if|continue-on-error):")
+        self.assertIn("51162365087", text)
+
     def test_release_timeout_covers_measured_final_commit_io_but_stays_bounded(self) -> None:
         text = WORKFLOW.read_text(encoding="utf-8")
         release_job = workflow_job(text, "build-push-sign")
