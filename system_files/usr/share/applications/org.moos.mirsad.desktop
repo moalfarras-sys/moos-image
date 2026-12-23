@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Mirsad
+Name[ar]=مِرصاد
+GenericName=Task Manager
+GenericName[ar]=مدير المهام
+Comment=Inspect resource use, end stuck applications and find open files
+Comment[ar]=راقب الاستهلاك وأنهِ التطبيقات العالقة واعرف من يستخدم ملفاتك
+Exec=moos-mirsad
+TryExec=moos-mirsad
+Icon=moos-mirsad
+StartupWMClass=org.moos.mirsad
+Terminal=false
+Categories=System;Monitor;
+Keywords=Task Manager;Processes;CPU;Memory;Files;Mirsad;
+Keywords[ar]=مرصاد;مدير المهام;العمليات;الذاكرة;المعالج;الملفات;معلق;
+X-KDE-Shortcuts=Ctrl+Shift+Esc,Alt+Shift+Del

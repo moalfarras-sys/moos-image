@@ -3,6 +3,19 @@
  "_": "What a person can SEE or DO after an update, newest first. One entry per user-visible change, written for the owner of the machine, not for a developer: what it is, where it is, and (when MoOS has a route to it) a way to try it now. 'merged' is when the change reached main (a little later is fine, earlier is not: an entry dated before a machine's previous system is never marked new there); a machine marks an entry new when the system it ran BEFORE the update was built earlier than that. tests/test_whats_new.py reads every entry the way MoOS Settings will. The reader refuses a file above 64 KiB, which would hide every card: when a new entry does not fit, retire the oldest cards (Git history keeps them) instead of shortening new ones.",
  "entries": [
   {
+   "id": "mirsad-task-manager",
+   "merged": "2026-12-23T18:00:00Z",
+   "glyph": "pulse",
+   "title": {
+    "ar": "مِرصاد لإدارة المهام والملفات المفتوحة",
+    "en": "Mirsad for tasks and open files"
+   },
+   "body": {
+    "ar": "اضغط Ctrl+Shift+Esc لفتح مِرصاد. راقب استهلاك التطبيقات، وافتح مجموعة لمراجعة كل عملية قبل إنهائها. اسحب ملفاً لمعرفة من يستخدمه قبل نقله أو إرساله إلى المهملات.",
+    "en": "Press Ctrl+Shift+Esc to open Mirsad. See which apps use the most resources and open a group to review individual processes. Drop a file to check who has it open before moving it or sending it to Trash."
+   }
+  },
+  {
    "id": "panel-battery-settings",
    "merged": "2026-12-23T08:00:00Z",
    "glyph": "battery",
