@@ -12,19 +12,7 @@ StartupNotify=false
 Categories=Utility;Accessibility;
 Keywords=Tablet;Touch;Virtual keyboard;On-screen keyboard;
 Keywords[ar]=كيبورد;لمس;لوحة الشاشة;تابلت;لوحة المفاتيح الافتراضية;
-Actions=TabletTouch;Hardware;Configure;
-
-[Desktop Action TabletTouch]
-Name=Allow touch in tablet mode with a USB receiver
-Name[ar]=السماح باللمس في وضع اللوح مع مستقبل USB
-Exec=moos-touch-keyboard --tablet-touch
-Icon=input-keyboard-virtual
-
-[Desktop Action Hardware]
-Name=Prefer connected keyboards
-Name[ar]=تفضيل لوحة المفاتيح المتصلة
-Exec=moos-touch-keyboard --prefer-hardware
-Icon=input-keyboard
+Actions=Configure;
 
 [Desktop Action Configure]
 Name=Touch keyboard settings

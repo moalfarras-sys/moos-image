@@ -231,9 +231,14 @@ appearance_module=absent
 for _so in "${ROOT}"/usr/lib*/qt6/plugins/plasma/kcms/systemsettings/kcm_moos_appearance.so; do
     [ -f "$_so" ] && appearance_module=installed
 done
-python3 - "${APPS}/systemsettings.desktop" "$appearance_module" <<'MOOSSETTINGS'
+# Keep About on that same task and only offer it alongside its native module.
+about_module=absent
+for _so in "${ROOT}"/usr/lib*/qt6/plugins/plasma/kcms/systemsettings/kcm_moos_about.so; do
+    [ -f "$_so" ] && about_module=installed
+done
+python3 - "${APPS}/systemsettings.desktop" "$appearance_module" "$about_module" <<'MOOSSETTINGS'
 import sys
-path, appearance_module = sys.argv[1:3]
+path, appearance_module, about_module = sys.argv[1:4]
 try:
     lines = open(path, encoding="utf-8").read().splitlines()
 except FileNotFoundError:
@@ -255,6 +260,15 @@ THEMES = ["Name=MoOS Themes", "Name[ar]=ثيمات MoOS",
           "Exec=moos-settings --section=appearance"]
 UPDATE = ["[Desktop Action moos-update]", "Name=Update", "Name[ar]=التحديث",
           "Icon=system-software-update", "Exec=moos-settings --section=update"]
+
+
+shortcuts = {"moos-update": UPDATE}
+if about_module == "installed":
+    shortcuts["moos-about"] = ["[Desktop Action moos-about]", "Name=About this system",
+                               "Name[ar]=حول النظام", "Icon=moos-logo",
+                               "Exec=moos-settings --section=about"]
+    HEADER["Keywords"][0] += "about;system information;specifications;"
+    HEADER["Keywords"][1] += "حول النظام;معلومات النظام;مواصفات الجهاز;"
 
 
 def family(line: str) -> str:
@@ -280,8 +294,8 @@ for line in lines:
                 written.add(key)
             continue
         if key == "Actions":
-            actions = [a for a in line.split("=", 1)[1].split(";") if a and a != "moos-update"]
-            out.append("Actions=" + ";".join(["moos-update", *actions]) + ";")
+            actions = [a for a in line.split("=", 1)[1].split(";") if a and a not in shortcuts]
+            out.append("Actions=" + ";".join([*shortcuts, *actions]) + ";")
             continue
     elif group == "Desktop Action kcm-lookandfeel" and appearance_module == "installed":
         if key in ("Name", "Exec"):
@@ -297,8 +311,9 @@ for key in ("StartupWMClass",):
         out[at:at] = HEADER[key]
         written.add(key)
 text = "\n".join(out)
-if "[Desktop Action moos-update]" not in text:
-    text = text.rstrip("\n") + "\n\n" + "\n".join(UPDATE)
+for shortcut in shortcuts.values():
+    if shortcut[0] not in text:
+        text = text.rstrip("\n") + "\n\n" + "\n".join(shortcut)
 open(path, "w", encoding="utf-8").write(text + "\n")
 MOOSSETTINGS
 
@@ -478,7 +493,14 @@ if settings.is_file():
                          "running MoOS Settings as that entry")
     appearance_installed = any(path.is_file() for path in root.glob(
         "usr/lib*/qt6/plugins/plasma/kcms/systemsettings/kcm_moos_appearance.so"))
-    for action in [a for a in entry.get("Actions", "").split(";") if a]:
+    about_installed = any(path.is_file() for path in root.glob(
+        "usr/lib*/qt6/plugins/plasma/kcms/systemsettings/kcm_moos_about.so"))
+    actions = [a for a in entry.get("Actions", "").split(";") if a]
+    if actions.count("moos-about") != int(about_installed) or (
+            about_installed and parsed.get("Desktop Action moos-about", {}).get("Exec") !=
+            "moos-settings --section=about"):
+        fails.append("GATE FAIL: About action must match the installed MoOS About module")
+    for action in actions:
         body = parsed.get(f"Desktop Action {action}")
         if body is None:
             fails.append(f"GATE FAIL: MoOS Settings lists the action {action!r} but has no such "

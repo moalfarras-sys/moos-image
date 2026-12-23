@@ -336,6 +336,24 @@ class CurateAppMenuRun(unittest.TestCase):
         self.assertIn("Exec=moos-settings --section=update", update)
         self.assertIn("Name[ar]=التحديث", update)
 
+    def test_about_is_a_jump_on_the_existing_task_only_with_its_module(self):
+        path = self.apps / "systemsettings.desktop"
+        self.run_ok()
+        self.assertNotIn("moos-about", header(path)["Actions"])
+        write((self.tree / APPEARANCE_KCM).with_name("kcm_moos_about.so"), "ELF", 0o755)
+        self.run_ok()
+        self.run_ok()
+        self.assertEqual(header(path)["Actions"].split(";").count("moos-about"), 1)
+        self.assertIn("معلومات النظام", header(path)["Keywords[ar]"])
+        self.assertEqual(path.read_text().count("[Desktop Action moos-about]"), 1)
+        about = group_text(path, "Desktop Action moos-about")
+        self.assertIn("Name[ar]=حول النظام", about)
+        self.assertIn("Exec=moos-settings --section=about", about)
+        path.write_text(path.read_text().replace("--section=about", "--section=other"))
+        result = curate(self.tree)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("About action must match", result.stdout + result.stderr)
+
     def test_without_moos_themes_the_upstream_theme_item_keeps_its_own_words(self):
         # Before slice F's module ships, `moos-settings --section=appearance` falls back to the
         # stock Global Theme page; a "MoOS Themes" label on it would be a lie.

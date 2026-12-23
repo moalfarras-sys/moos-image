@@ -26,8 +26,8 @@
     "en": "Touch keyboard"
    },
    "body": {
-    "ar": "المس حقل كتابة بعد فصل لوحة المفاتيح. إذا ظلّ مستقبل USB موصولاً، افتح قائمة «لوحة المفاتيح اللمسية» بالزر الأيمن واختر السماح باللمس في وضع اللوح.",
-    "en": "Tap a text field after detaching your keyboard. If a USB receiver stays connected, right-click Touch keyboard in the application launcher and allow touch in tablet mode."
+    "ar": "بعد فصل لوحة المفاتيح المس حقل كتابة على الشاشة. يبقى الفتح التلقائي متوقفاً مع لوحة متصلة، ولا يفتح النقر بالماوس في موج لوحة الشاشة. افتح «لوحة المفاتيح اللمسية» من قائمة التطبيقات عند الحاجة.",
+    "en": "Detach the keyboard and tap a text field on the touchscreen. A connected keyboard suppresses automatic keys. Pointer clicks in Mawj do not summon them. Open Touch keyboard from the launcher when needed."
    }
   },
   {

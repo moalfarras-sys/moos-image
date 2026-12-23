@@ -14,25 +14,7 @@ endpoint=(org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard)
 read_keyboard() {
     "${keyboard[@]}" get-property "${endpoint[@]}" "$1"
 }
-case "$#:${1:-}" in
-    1:--tablet-touch|1:--prefer-hardware)
-        value=false
-        if [[ $1 == --tablet-touch ]]; then value=true; fi
-        key=(--file moos-keyboardrc --group Policy --key TouchWithReceiver)
-        kwriteconfig6 "${key[@]}" --type bool "$value"
-        if [[ $(kreadconfig6 "${key[@]}") != "$value" ]]; then
-            notice "تعذّر حفظ التفضيل." "Could not save your preference."
-            exit 1
-        fi
-        if [[ $value == true ]]; then
-            notice "سُمح بالفتح باللمس في وضع اللوح مع مستقبل خارجي. أوقف شريط سطح المكتب إذا أردت المفاتيح الكاملة." "Touch activation allowed in tablet mode with a receiver. Turn off the desktop bar for full keys."
-        else
-            notice "تم تفضيل لوحة المفاتيح الخارجية عند توصيلها." "The external keyboard is preferred when connected."
-        fi
-        exit 0 ;;
-    0:) ;;
-    *) exit 2 ;;
-esac
+[[ $# == 0 ]] || exit 2
 if [[ $(read_keyboard available) != "b true" ]]; then
     notice "اختر لوحة مفاتيح بلازما لتفعيل الكتابة باللمس." "Select Plasma Keyboard to enable touch typing."
     exec moos-open moos://settings/touch-keyboard

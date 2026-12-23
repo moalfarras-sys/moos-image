@@ -12,9 +12,10 @@ in use, KWin is in tablet mode and the panel kept appearing. This user service f
 KWin's own input-device and tablet-mode signals (no polling) and sets that mode through
 KWin's org.kde.kwin.VirtualKeyboard interface:
 
-  - if explicitly enabled, a receiver in tablet posture permits touch or pen
-    activation (1) without popping up on hardware typing. Remote control, the
-    lock screen and a chosen desktop bar retain their own policies;
+  - a usable physical keyboard always wins, including USB receivers;
+  - a local touchscreen without a keyboard -> 1. KWin distinguishes a touch
+    or pen from pointer focus and keyboard input, including during Mawj control;
+  - a remote-only session without a local touchscreen -> 0;
   - a usable physical keyboard -> 2 (after any input) when the desktop Touch Bar is on:
     the keyboard style then shows the bar alone, never the keys, and KWin's own
     [Wayland] OverlayVirtualKeyboardOnWindows lets it float over the focused window
@@ -22,7 +23,7 @@ KWin's org.kde.kwin.VirtualKeyboard interface:
   - a usable physical keyboard with the Touch Bar off, or while the screen is locked
     (org.freedesktop.ScreenSaver): -> 0 (never), as before the Touch Bar: nothing
     appears over the lock screen of a computer with a keyboard;
-  - none -> the mode it replaced (normally 1), and the overlay option as it was.
+  - no keyboard, touchscreen or control session -> the mode it replaced (normally 1), and the overlay option as it was.
 
 A usable physical keyboard is an enabled, alphanumeric, non-virtual input device; an
 external one (USB, Bluetooth) always counts, an internal one (i8042 and the like) only
@@ -120,8 +121,8 @@ def decide(current: int, keyboard: bool, state: dict, bar: bool = False,
         # The shape older releases wrote is kept for a Never.
         return {"managed": True, "restore": restore, **({"set": value} if value != NEVER else {})}
 
-    if keyboard:
-        want = ANY if bar else TOUCH if tablet_touch else NEVER
+    if keyboard or tablet_touch:
+        want = (ANY if bar else NEVER) if keyboard else TOUCH
         if managed:
             if current == want:
                 return None, held(want, state.get("restore", TOUCH)) if written != want else state
@@ -191,7 +192,6 @@ class Policy:
         self.state_path = Path(os.environ.get("XDG_STATE_HOME") or home / ".local/state") / "moos/keyboard-policy.json"
         self.pending = 0
         self.keyboard_present = False
-        self.tablet = False
         self.remote_dir = Path(GLib.get_user_runtime_dir()) / "mo-remote"
         self.remote_monitor = Gio.File.new_for_path(str(self.remote_dir)).monitor_directory(
             Gio.FileMonitorFlags.NONE, None)
@@ -324,26 +324,25 @@ class Policy:
         self.bus.emit_signal(None, PRESENCE_PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
                              self.GLib.Variant("(sa{sv}as)", (PRESENCE, properties, [])))
 
-    def has_keyboard(self) -> bool:
-        # A controlling Remote session delivers input independently of KWin's libinput backend.
-        self.tablet = False
-        if remote_keyboard(self.remote_dir):
-            return True
+    def local_inputs(self) -> tuple[bool, bool]:
+        """Get physical keyboard and direct touchscreen from the same KWin snapshot."""
         try:
             names = self.get(DEVICES_PATH, DEVICES_IFACE, "devicesSysNames")
         except self.GLib.Error as error:
             # The --virtual backend exports /VirtualKeyboard but no local input-device manager.
             # Pausing or disconnecting Remote must still restore the person's previous mode.
             if error.matches(self.Gio.dbus_error_quark(), self.Gio.DBusError.UNKNOWN_OBJECT):
-                return False
+                return False, False
             raise
         devices = []
         for name in names:
             path = f"{DEVICES_PATH}/{name}"
             devices.append({key: self.get(path, DEVICE_IFACE, key)
-                            for key in ("sysName", "alphaNumericKeyboard", "enabled")})
-        self.tablet = self.get(TABLET_PATH, TABLET_IFACE, "tabletMode") is True
-        return physical_keyboard(devices, self.tablet)
+                            for key in ("sysName", "alphaNumericKeyboard", "enabled", "touch")})
+        tablet = self.get(TABLET_PATH, TABLET_IFACE, "tabletMode") is True
+        touch = any(d["touch"] is True and d["enabled"] is True
+                    and classify(d["sysName"]) != "virtual" for d in devices)
+        return physical_keyboard(devices, tablet), touch
 
     def evaluate(self):
         self.pending = 0
@@ -358,13 +357,16 @@ class Policy:
             if not enabled_by_owner(self.config):
                 mode, state = decide(self.get(VK_PATH, VK_IFACE, "mode"), False, state)
             else:
-                keyboard = self.has_keyboard()
-                bar = desktop_bar_by_owner(self.config)
-                touch = (keyboard and self.tablet and not bar
-                         and owner_setting(self.config, "Policy", "TouchWithReceiver", default=False))
-                locked = keyboard and (bar or touch) and self.locked()
+                physical, screen = self.local_inputs()
+                remote = remote_keyboard(self.remote_dir)
+                # A remote pointer must not enable an AnyInput panel. With a
+                # real touchscreen KWin can still trigger on actual touch.
+                keyboard = physical or (remote and not screen)
+                bar = physical and not remote and desktop_bar_by_owner(self.config)
+                locked = bar and self.locked()
                 current = int(self.get(VK_PATH, VK_IFACE, "mode"))
-                mode, state = decide(current, keyboard, state, bar and not locked, touch and not locked)
+                mode, state = decide(current, keyboard, state, bar and not locked,
+                                     tablet_touch=screen and not keyboard)
                 effective = current if mode is None else mode
             attached = keyboard and self.keyboard_present is not True
             self.publish_presence(keyboard)

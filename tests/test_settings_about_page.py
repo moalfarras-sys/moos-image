@@ -65,10 +65,9 @@ class RouterAndHelper(unittest.TestCase):
         self.assertNotIn("kcm_about-distro", launcher)
 
     def test_about_has_a_search_entry_and_a_direct_hero_action(self) -> None:
-        desktop = ROOT / "system_files/usr/share/applications/org.moos.about.desktop"
-        self.assertIn("Name[ar]=حول النظام", desktop.read_text())
-        self.assertIn("Exec=moos-settings --section=about", desktop.read_text())
-        self.assertNotIn("NoDisplay=true", desktop.read_text())
+        metadata = json.loads((PAGE.parents[1] / "kcm_moos_about.json").read_text())
+        self.assertEqual(metadata["KPlugin"]["Name[ar]"], "حول النظام")
+        self.assertIn("معلومات النظام", metadata["X-KDE-Keywords[ar]"])
         overview = ROOT / "moos-settings-kcm/modules/overview/ui/main.qml"
         self.assertIn('root.open("moos://settings/about")', overview.read_text().split("MoosWalletCard")[0])
         self.assertNotIn("id: deviceFacts", overview.read_text())

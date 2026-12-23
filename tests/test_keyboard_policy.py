@@ -85,7 +85,10 @@ class Decision(unittest.TestCase):
         self.assertIn("[Wayland]\nInputMethod[$e]=/usr/share/applications/org.kde.plasma.keyboard.desktop",
                       defaults.read_text())
         self.assertEqual(P.decide(0, True, {}, tablet_touch=True), (None, {}))
-        self.assertEqual(P.decide(0, True, {"managed": True, "restore": 1}, tablet_touch=True)[0], 1)
+        self.assertEqual(P.decide(0, False, {"managed": True, "restore": 1}, tablet_touch=True)[0], 1)
+        self.assertEqual(P.decide(0, False, {}, tablet_touch=True), (None, {}))
+        self.assertEqual(P.decide(1, True, {}, tablet_touch=True)[0], 0)
+        self.assertNotIn("VirtualKeyboardMode", (ROOT / "system_files/usr/bin/moos-apply-theme").read_text())
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             for name in ("notify-send", "busctl", "moos-open"):
@@ -178,7 +181,7 @@ XML = """<node>
 <interface name="org.kde.KWin.InputDeviceManager"><property name="devicesSysNames" type="as" access="read"/>
  <signal name="deviceAdded"><arg type="s"/></signal><signal name="deviceRemoved"><arg type="s"/></signal></interface>
 <interface name="org.kde.KWin.InputDevice"><property name="sysName" type="s" access="read"/>
- <property name="alphaNumericKeyboard" type="b" access="read"/><property name="enabled" type="b" access="read"/></interface>
+ <property name="touch" type="b" access="read"/><property name="alphaNumericKeyboard" type="b" access="read"/><property name="enabled" type="b" access="read"/></interface>
 <interface name="org.kde.KWin.TabletModeManager"><property name="tabletMode" type="b" access="read"/>
  <signal name="tabletModeChanged"><arg type="b"/></signal></interface>
 <interface name="org.kde.KWin"><method name="reconfigure"/></interface>
@@ -204,7 +207,8 @@ def get_property(conn, sender, path, interface, name):
     if interface == "org.kde.KWin.TabletModeManager": return GLib.Variant("b", state["tablet"])
     sys_name = path.rsplit("/", 1)[1]
     alnum = state["devices"][sys_name]
-    return {"sysName": GLib.Variant("s", sys_name), "alphaNumericKeyboard": GLib.Variant("b", alnum),
+    return {"touch": GLib.Variant("b", sys_name in ("event4", "event22")),
+            "sysName": GLib.Variant("s", sys_name), "alphaNumericKeyboard": GLib.Variant("b", alnum),
             "enabled": GLib.Variant("b", True)}[name]
 
 def set_property(conn, sender, path, interface, name, value):
@@ -292,7 +296,7 @@ class NativeJourney(unittest.TestCase):
         self.processes = []
         for name in ("home", "config", "state", "run"):
             (self.tmp / name).mkdir(mode=0o700)
-        self.sysfs = fake_sysfs(self.tmp / "sys", {"event8": (0x03, False), "event2": (0x11, False),
+        self.sysfs = fake_sysfs(self.tmp / "sys", {"event4": (0x18, False), "event8": (0x03, False), "event2": (0x11, False),
                                                    "event22": (0x06, True)})
         conf = self.tmp / "bus.conf"
         conf.write_text(f'<busconfig><type>session</type><listen>unix:path={self.tmp}/run/bus</listen>'
@@ -439,27 +443,30 @@ class NativeJourney(unittest.TestCase):
         self.call("Tablet", True)
         self.wait_mode(2)
 
-    def test_explicit_tablet_touch_with_receiver_never_forces_any_input(self):
+    def test_direct_touch_keyboard_priority_and_remote_pointer(self):
         self.no_desktop_bar()
         self.fake(mode=2, tablet=True)
-        self.call("Add", "event8", True)
+        self.call("Add", "event4", False)       # local I2C touchscreen
+        self.call("Add", "event2", True)        # built-in keyboard, cover off
         self.policy()
-        self.wait_mode(0)
-        config = self.tmp / "config/moos-keyboardrc"
-        config.write_text("[Policy]\nTouchWithReceiver=true\n")
         self.wait_mode(1)
-        self.call("Lock", True)
+        self.call("Add", "event8", True)        # receiver trumps tablet posture
         self.wait_mode(0)
-        self.call("Lock", False)
-        self.wait_mode(1)
+        directory = self.tmp / "run/mo-remote"
+        directory.mkdir(mode=0o700, exist_ok=True)
+        active = directory / "presence-active-1"
+        active.write_text("1\n")
+        self.call("Remove", "event8")
+        self.wait_mode(1)                       # touch, never remote pointer focus
         self.call("Tablet", False)
         self.wait_mode(0)
         self.call("Tablet", True)
         self.wait_mode(1)
-        config.write_text("[Policy]\nTouchWithReceiver=false\n")
+        self.call("Add", "event22", False)      # virtual touch cannot replace local
+        self.call("Remove", "event4")
         self.wait_mode(0)
-        self.call("Remove", "event8")
-        self.wait_mode(2)
+        active.unlink()
+        self.wait_mode(2)                       # no local touchscreen, restore preference
 
     def test_a_never_the_person_chose_is_kept_and_the_opt_out_restores(self):
         if not shutil.which("gdbus"):
