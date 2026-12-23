@@ -144,6 +144,17 @@ MARKS: dict[str, dict[str, str]] = {
   </g>
 """,
     },
+    "moos-mirsad": {
+        "tile": "Highlight",
+        "ink": "HighlightedText",
+        "body": """
+  <g class="$INK" fill="none" stroke="currentColor" stroke-linecap="round">
+    <circle cx="512" cy="512" r="248" opacity=".34" stroke-width="58"/>
+    <path d="M272 520h102l76-151 113 285 68-134h121" stroke-width="68" stroke-linejoin="round"/>
+  </g>
+  <circle class="$INK" fill="currentColor" cx="688" cy="337" r="59"/>
+""",
+    },
     "moos-pc-remote": {
         "tile": "Highlight",
         "ink": "HighlightedText",

@@ -1,0 +1,15 @@
+#!/usr/bin/python3 -I
+"""Launch Mirsad in the user's Plasma session."""
+import os
+from pathlib import Path
+import sys
+
+base = Path(__file__).resolve().parents[1] / "share/moos/mirsad"
+sys.path.insert(0, str(base))
+sys.dont_write_bytecode = True
+os.environ["QML_DISABLE_DISK_CACHE"] = "1"
+os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+
+from mirsad_app import main
+
+sys.exit(main())
