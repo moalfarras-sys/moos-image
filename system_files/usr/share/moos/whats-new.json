@@ -20,7 +20,7 @@
    "id": "tablet-touch-keyboard",
    "merged": "2026-12-24T05:00:00Z",
    "glyph": "keyboard",
-   "route": "moos://settings/touch-keyboard",
+   "route": "moos://settings/virtual-keyboard",
    "title": {
     "ar": "لوحة المفاتيح اللمسية",
     "en": "Touch keyboard"

@@ -107,7 +107,7 @@ esac
                        AVAILABLE="false", VISIBLE="true")
             command = [str(ROOT / "system_files/usr/bin/moos-touch-keyboard")]
             subprocess.run(command, env=env, check=True, capture_output=True)
-            self.assertIn("moos-open moos://settings/touch-keyboard", log.read_text())
+            self.assertIn("moos-open moos://settings/virtual-keyboard", log.read_text())
             self.assertNotIn("forceActivate", log.read_text())
             env["AVAILABLE"] = "true"
             log.write_text("")
@@ -118,6 +118,7 @@ esac
             env["VISIBLE"] = "false"
             self.assertNotEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
             self.assertIn("notify-send", log.read_text())
+            self.assertIn("--hint=string:desktop-entry:systemsettings", log.read_text())
 
     def test_table(self):
         self.assertEqual(P.decide(1, True, {}), (0, {"managed": True, "restore": 1}))

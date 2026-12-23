@@ -17,5 +17,5 @@ Actions=Configure;
 [Desktop Action Configure]
 Name=Touch keyboard settings
 Name[ar]=إعدادات لوحة اللمس للكتابة
-Exec=moos-open moos://settings/touch-keyboard
+Exec=moos-open moos://settings/virtual-keyboard
 Icon=configure

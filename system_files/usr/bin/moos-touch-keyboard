@@ -4,9 +4,9 @@ set -eu
 case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in ar*) arabic=1 ;; *) arabic=0 ;; esac
 notice() {
     if [[ $arabic == 1 ]]; then
-        notify-send --icon=input-keyboard-virtual "لوحة المفاتيح اللمسية" "$1"
+        notify-send --app-name=MoOS --hint=string:desktop-entry:systemsettings --icon=input-keyboard-virtual "لوحة المفاتيح اللمسية" "$1"
     else
-        notify-send --icon=input-keyboard-virtual "Touch keyboard" "$2"
+        notify-send --app-name=MoOS --hint=string:desktop-entry:systemsettings --icon=input-keyboard-virtual "Touch keyboard" "$2"
     fi
 }
 keyboard=(busctl --user --timeout=2s)
@@ -17,7 +17,7 @@ read_keyboard() {
 [[ $# == 0 ]] || exit 2
 if [[ $(read_keyboard available) != "b true" ]]; then
     notice "اختر لوحة مفاتيح بلازما لتفعيل الكتابة باللمس." "Select Plasma Keyboard to enable touch typing."
-    exec moos-open moos://settings/touch-keyboard
+    exec moos-open moos://settings/virtual-keyboard
 fi
 # Allow the launcher to hand focus back. Never type, change the layout or
 # replace a personal Never setting to satisfy a one-time request.

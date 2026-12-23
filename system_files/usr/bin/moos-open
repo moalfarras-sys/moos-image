@@ -393,7 +393,6 @@ case "${cat}/${tgt}" in
     settings/audio)             gui systemsettings kcm_pulseaudio ;;
     settings/network)           gui systemsettings kcm_networkmanagement ;;
     settings/bluetooth)         gui systemsettings kcm_bluetooth ;;
-    settings/touch-keyboard)    gui systemsettings kcm_virtualkeyboard ;;
     settings/keyboard)          gui systemsettings kcm_keyboard ;;
     settings/mouse)             gui systemsettings kcm_mouse ;;
     settings/touchpad)          gui systemsettings kcm_touchpad ;;

@@ -367,8 +367,8 @@ KCM.SimpleKCM {
                 glyph: "keyboard"
                 text: root.t("لوحة المفاتيح اللمسية", "Touch keyboard")
                 description: root.t("اختيار اللوحة ومتى تظهر عند لمس حقل كتابة", "Choose a keyboard and when it appears in a text field")
-                enabled: root.routeAvailable("moos://settings/touch-keyboard")
-                onClicked: root.open("moos://settings/touch-keyboard")
+                enabled: root.routeAvailable("moos://settings/virtual-keyboard")
+                onClicked: root.open("moos://settings/virtual-keyboard")
             }
             FormCard.FormDelegateSeparator {}
             MoosActionRow {
