@@ -12,6 +12,10 @@ in use, KWin is in tablet mode and the panel kept appearing. This user service f
 KWin's own input-device and tablet-mode signals (no polling) and sets that mode through
 KWin's org.kde.kwin.VirtualKeyboard interface:
 
+  - a usable physical keyboard always wins, including USB receivers;
+  - a local touchscreen without a keyboard -> 1. KWin distinguishes a touch
+    or pen from pointer focus and keyboard input, including during Mawj control;
+  - a remote-only session without a local touchscreen -> 0;
   - a usable physical keyboard -> 2 (after any input) when the desktop Touch Bar is on:
     the keyboard style then shows the bar alone, never the keys, and KWin's own
     [Wayland] OverlayVirtualKeyboardOnWindows lets it float over the focused window
@@ -19,7 +23,7 @@ KWin's org.kde.kwin.VirtualKeyboard interface:
   - a usable physical keyboard with the Touch Bar off, or while the screen is locked
     (org.freedesktop.ScreenSaver): -> 0 (never), as before the Touch Bar: nothing
     appears over the lock screen of a computer with a keyboard;
-  - none -> the mode it replaced (normally 1), and the overlay option as it was.
+  - no keyboard, touchscreen or control session -> the mode it replaced (normally 1), and the overlay option as it was.
 
 A usable physical keyboard is an enabled, alphanumeric, non-virtual input device; an
 external one (USB, Bluetooth) always counts, an internal one (i8042 and the like) only
@@ -101,7 +105,8 @@ def remote_keyboard(directory: Path) -> bool:
     return False
 
 
-def decide(current: int, keyboard: bool, state: dict, bar: bool = False) -> tuple[int | None, dict]:
+def decide(current: int, keyboard: bool, state: dict, bar: bool = False,
+           tablet_touch: bool = False) -> tuple[int | None, dict]:
     """The mode to set (None: leave it) and the state to keep.
 
     With a keyboard the panel either never appears (0) or, with the desktop Touch Bar on,
@@ -116,8 +121,8 @@ def decide(current: int, keyboard: bool, state: dict, bar: bool = False) -> tupl
         # The shape older releases wrote is kept for a Never.
         return {"managed": True, "restore": restore, **({"set": value} if value != NEVER else {})}
 
-    if keyboard:
-        want = ANY if bar else NEVER
+    if keyboard or tablet_touch:
+        want = (ANY if bar else NEVER) if keyboard else TOUCH
         if managed:
             if current == want:
                 return None, held(want, state.get("restore", TOUCH)) if written != want else state
@@ -319,25 +324,25 @@ class Policy:
         self.bus.emit_signal(None, PRESENCE_PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged",
                              self.GLib.Variant("(sa{sv}as)", (PRESENCE, properties, [])))
 
-    def has_keyboard(self) -> bool:
-        # A controlling Remote session delivers input independently of KWin's libinput backend.
-        if remote_keyboard(self.remote_dir):
-            return True
+    def local_inputs(self) -> tuple[bool, bool]:
+        """Get physical keyboard and direct touchscreen from the same KWin snapshot."""
         try:
             names = self.get(DEVICES_PATH, DEVICES_IFACE, "devicesSysNames")
         except self.GLib.Error as error:
             # The --virtual backend exports /VirtualKeyboard but no local input-device manager.
             # Pausing or disconnecting Remote must still restore the person's previous mode.
             if error.matches(self.Gio.dbus_error_quark(), self.Gio.DBusError.UNKNOWN_OBJECT):
-                return False
+                return False, False
             raise
         devices = []
         for name in names:
             path = f"{DEVICES_PATH}/{name}"
             devices.append({key: self.get(path, DEVICE_IFACE, key)
-                            for key in ("sysName", "alphaNumericKeyboard", "enabled")})
-        tablet = self.get(TABLET_PATH, TABLET_IFACE, "tabletMode")
-        return physical_keyboard(devices, tablet)
+                            for key in ("sysName", "alphaNumericKeyboard", "enabled", "touch")})
+        tablet = self.get(TABLET_PATH, TABLET_IFACE, "tabletMode") is True
+        touch = any(d["touch"] is True and d["enabled"] is True
+                    and classify(d["sysName"]) != "virtual" for d in devices)
+        return physical_keyboard(devices, tablet), touch
 
     def evaluate(self):
         self.pending = 0
@@ -352,11 +357,16 @@ class Policy:
             if not enabled_by_owner(self.config):
                 mode, state = decide(self.get(VK_PATH, VK_IFACE, "mode"), False, state)
             else:
-                keyboard = self.has_keyboard()
-                bar = desktop_bar_by_owner(self.config)
-                locked = keyboard and bar and self.locked()
+                physical, screen = self.local_inputs()
+                remote = remote_keyboard(self.remote_dir)
+                # A remote pointer must not enable an AnyInput panel. With a
+                # real touchscreen KWin can still trigger on actual touch.
+                keyboard = physical or (remote and not screen)
+                bar = physical and not remote and desktop_bar_by_owner(self.config)
+                locked = bar and self.locked()
                 current = int(self.get(VK_PATH, VK_IFACE, "mode"))
-                mode, state = decide(current, keyboard, state, bar and not locked)
+                mode, state = decide(current, keyboard, state, bar and not locked,
+                                     tablet_touch=screen and not keyboard)
                 effective = current if mode is None else mode
             attached = keyboard and self.keyboard_present is not True
             self.publish_presence(keyboard)
@@ -364,6 +374,8 @@ class Policy:
                 self.bus.call_sync(KWIN, VK_PATH, "org.freedesktop.DBus.Properties", "Set",
                                    self.GLib.Variant("(ssv)", (VK_IFACE, "mode", self.GLib.Variant("i", mode))),
                                    None, self.Gio.DBusCallFlags.NONE, 3000, None)
+                if self.get(VK_PATH, VK_IFACE, "mode") != mode:
+                    raise RuntimeError("KWin did not accept the requested keyboard mode")
                 print(f"moos-keyboard-policy: on-screen keyboard mode {mode}", flush=True)
             if overlay_held:
                 state = {**state, "overlay": True}

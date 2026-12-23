@@ -713,25 +713,8 @@ elif [ "$font_status" != 0 ]; then
     exit 1
 fi
 
-# Let the native input panel open its compact bar on pointer focus. Only adopt
-# the new default for this keyboard, with neither a modern nor legacy KWin
-# visibility choice. The compositor persists the accepted mode itself.
-if [ "$(kreadconfig6 --file kwinrc --group Wayland --key InputMethod 2>/dev/null)" = /usr/share/applications/org.kde.plasma.keyboard.desktop ] \
-        && [ "$(kreadconfig6 --file kwinrc --group Wayland --key VirtualKeyboardMode --default absent)" = absent ] \
-        && [ "$(kreadconfig6 --file kwinrc --group Wayland --key VirtualKeyboardEnabled --default true)" = true ] \
-        && [ "$(kreadconfig6 --file "${XDG_CONFIG_HOME:-$HOME/.config}/kwinrc" --group Wayland --key VirtualKeyboardEnabled --default absent)" = absent ] \
-        && grep -q 'MoOSKeyboard.InputPanelFocus' /usr/lib64/qt6/qml/QtQuick/VirtualKeyboard/Styles/Breeze/style.qml; then
-    vk_iface=org.kde.kwin.VirtualKeyboard
-    if [ "$(busctl --user get-property org.kde.KWin /VirtualKeyboard "$vk_iface" available 2>/dev/null)" = 'b true' ] \
-            && [ "$(busctl --user get-property org.kde.KWin /VirtualKeyboard "$vk_iface" mode 2>/dev/null)" = 'i 1' ]; then
-        if busctl --user set-property org.kde.KWin /VirtualKeyboard "$vk_iface" mode i 2 >>"$log" 2>&1 \
-                && [ "$(busctl --user get-property org.kde.KWin /VirtualKeyboard "$vk_iface" mode)" = 'i 2' ]; then
-            echo "Native keyboard now offers its Touch Bar on desktop text focus" >>"$log"
-        else
-            echo "KWin did not confirm its desktop keyboard mode" >>"$log"
-        fi
-    fi
-fi
+# KWin and moos-keyboard-policy own input triggers. A theme migration must
+# never promote touch-only activation to automatic pointer activation.
 
 migration_completed=false
 if [ -e "$marker" ]; then

@@ -8,12 +8,13 @@ window.
 
 | Module | Directory | Weight | What it shows |
 |---|---|---|---|
-| `kcm_moos` | `modules/overview` | 1 | Native Control Center, measured device states, audio, destinations and device facts |
+| `kcm_moos` | `modules/overview` | 1 | Native Control Center, measured device states, audio, destinations and About shortcut |
 | `kcm_moos_update` | `modules/update` | 2 | System, Applications and Device firmware rows, each from its owner's record |
 | `kcm_moos_whatsnew` | `modules/whatsnew` | 3 | What each update brought, fresh marker, "Try it" routes |
 | `kcm_moos_ai` | `modules/ai` | 4 | Mo AI (slice B) |
 | `kcm_moos_remote` | `modules/remote` | 5 | Mo PC Remote on/off/restart, Fast Remote, open the app |
 | `kcm_moos_recovery` | `modules/recovery` | 6 | Saved images, queued rollback and its target |
+| `kcm_moos_about` | `modules/about` | 7 | Device and system facts from the booted deployment, copy details and What’s new |
 | `kcm_moos_appearance` | `modules/appearance` | 1 in *appearance* | MoOS Themes: the 18 looks with their previews, apply and undo, the desktop canvas image, glass clarity, wallpaper motion, and the native pages for fine control |
 
 `moos-settings --section=<s>` maps a section to one of these ids and runs

@@ -1,0 +1,36 @@
+#!/usr/bin/bash
+# Explicit user actions only. KWin owns the panel and the input context.
+set -eu
+case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in ar*) arabic=1 ;; *) arabic=0 ;; esac
+notice() {
+    if [[ $arabic == 1 ]]; then
+        notify-send --app-name=MoOS --hint=string:desktop-entry:systemsettings --icon=input-keyboard-virtual "لوحة المفاتيح اللمسية" "$1"
+    else
+        notify-send --app-name=MoOS --hint=string:desktop-entry:systemsettings --icon=input-keyboard-virtual "Touch keyboard" "$2"
+    fi
+}
+keyboard=(busctl --user --timeout=2s)
+endpoint=(org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard)
+read_keyboard() {
+    "${keyboard[@]}" get-property "${endpoint[@]}" "$1"
+}
+[[ $# == 0 ]] || exit 2
+if [[ $(read_keyboard available) != "b true" ]]; then
+    notice "اختر لوحة مفاتيح بلازما لتفعيل الكتابة باللمس." "Select Plasma Keyboard to enable touch typing."
+    exec moos-open moos://settings/virtual-keyboard
+fi
+# Allow the launcher to hand focus back. Never type, change the layout or
+# replace a personal Never setting to satisfy a one-time request.
+for attempt in {1..10}; do
+    if [[ $(read_keyboard activeClientSupportsTextInput) == "b true" && $(read_keyboard active) == "b true" ]]; then
+        "${keyboard[@]}" call "${endpoint[@]}" forceActivate
+        for pending in {1..15}; do
+            if [[ $(read_keyboard visible) == "b true" ]]; then exit 0; fi
+            sleep 0.1
+        done
+        break
+    fi
+    sleep 0.1
+done
+notice "المس حقل كتابة يدعم لوحة الشاشة ثم أعد المحاولة." "Focus a supported text field and try again."
+exit 1

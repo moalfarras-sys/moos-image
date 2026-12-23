@@ -80,6 +80,46 @@ class Classification(unittest.TestCase):
 
 
 class Decision(unittest.TestCase):
+    def test_manual_launch_and_provider_selection_are_separate(self):
+        defaults = ROOT / "system_files/etc/xdg/kwinrc"
+        self.assertIn("[Wayland]\nInputMethod[$e]=/usr/share/applications/org.kde.plasma.keyboard.desktop",
+                      defaults.read_text())
+        self.assertEqual(P.decide(0, True, {}, tablet_touch=True), (None, {}))
+        self.assertEqual(P.decide(0, False, {"managed": True, "restore": 1}, tablet_touch=True)[0], 1)
+        self.assertEqual(P.decide(0, False, {}, tablet_touch=True), (None, {}))
+        self.assertEqual(P.decide(1, True, {}, tablet_touch=True)[0], 0)
+        self.assertNotIn("VirtualKeyboardMode", (ROOT / "system_files/usr/bin/moos-apply-theme").read_text())
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            for name in ("notify-send", "busctl", "moos-open"):
+                tool = root / name
+                tool.write_text("""#!/bin/sh
+echo "$0 $*" >> "$CALLS"
+case "$*" in
+    *available) echo "b $AVAILABLE" ;;
+    *visible) echo "b $VISIBLE" ;;
+    *) echo "b true" ;;
+esac
+""")
+                tool.chmod(0o755)
+            log = root / "calls"
+            env = dict(PATH=f"{root}:/usr/bin:/bin", CALLS=str(log), HOME=raw,
+                       AVAILABLE="false", VISIBLE="true")
+            command = [str(ROOT / "system_files/usr/bin/moos-touch-keyboard")]
+            subprocess.run(command, env=env, check=True, capture_output=True)
+            self.assertIn("moos-open moos://settings/virtual-keyboard", log.read_text())
+            self.assertNotIn("forceActivate", log.read_text())
+            env["AVAILABLE"] = "true"
+            log.write_text("")
+            subprocess.run(command, env=env, check=True, capture_output=True)
+            self.assertEqual(log.read_text().count("forceActivate"), 1)
+            self.assertNotIn("set-property", log.read_text())
+            self.assertEqual(subprocess.run(command + ["--unknown"], env=env).returncode, 2)
+            env["VISIBLE"] = "false"
+            self.assertNotEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
+            self.assertIn("notify-send", log.read_text())
+            self.assertIn("--hint=string:desktop-entry:systemsettings", log.read_text())
+
     def test_table(self):
         self.assertEqual(P.decide(1, True, {}), (0, {"managed": True, "restore": 1}))
         self.assertEqual(P.decide(2, True, {}), (0, {"managed": True, "restore": 2}))
@@ -142,7 +182,7 @@ XML = """<node>
 <interface name="org.kde.KWin.InputDeviceManager"><property name="devicesSysNames" type="as" access="read"/>
  <signal name="deviceAdded"><arg type="s"/></signal><signal name="deviceRemoved"><arg type="s"/></signal></interface>
 <interface name="org.kde.KWin.InputDevice"><property name="sysName" type="s" access="read"/>
- <property name="alphaNumericKeyboard" type="b" access="read"/><property name="enabled" type="b" access="read"/></interface>
+ <property name="touch" type="b" access="read"/><property name="alphaNumericKeyboard" type="b" access="read"/><property name="enabled" type="b" access="read"/></interface>
 <interface name="org.kde.KWin.TabletModeManager"><property name="tabletMode" type="b" access="read"/>
  <signal name="tabletModeChanged"><arg type="b"/></signal></interface>
 <interface name="org.kde.KWin"><method name="reconfigure"/></interface>
@@ -168,7 +208,8 @@ def get_property(conn, sender, path, interface, name):
     if interface == "org.kde.KWin.TabletModeManager": return GLib.Variant("b", state["tablet"])
     sys_name = path.rsplit("/", 1)[1]
     alnum = state["devices"][sys_name]
-    return {"sysName": GLib.Variant("s", sys_name), "alphaNumericKeyboard": GLib.Variant("b", alnum),
+    return {"touch": GLib.Variant("b", sys_name in ("event4", "event22")),
+            "sysName": GLib.Variant("s", sys_name), "alphaNumericKeyboard": GLib.Variant("b", alnum),
             "enabled": GLib.Variant("b", True)}[name]
 
 def set_property(conn, sender, path, interface, name, value):
@@ -256,7 +297,7 @@ class NativeJourney(unittest.TestCase):
         self.processes = []
         for name in ("home", "config", "state", "run"):
             (self.tmp / name).mkdir(mode=0o700)
-        self.sysfs = fake_sysfs(self.tmp / "sys", {"event8": (0x03, False), "event2": (0x11, False),
+        self.sysfs = fake_sysfs(self.tmp / "sys", {"event4": (0x18, False), "event8": (0x03, False), "event2": (0x11, False),
                                                    "event22": (0x06, True)})
         conf = self.tmp / "bus.conf"
         conf.write_text(f'<busconfig><type>session</type><listen>unix:path={self.tmp}/run/bus</listen>'
@@ -402,6 +443,31 @@ class NativeJourney(unittest.TestCase):
         self.wait_mode(0)
         self.call("Tablet", True)
         self.wait_mode(2)
+
+    def test_direct_touch_keyboard_priority_and_remote_pointer(self):
+        self.no_desktop_bar()
+        self.fake(mode=2, tablet=True)
+        self.call("Add", "event4", False)       # local I2C touchscreen
+        self.call("Add", "event2", True)        # built-in keyboard, cover off
+        self.policy()
+        self.wait_mode(1)
+        self.call("Add", "event8", True)        # receiver trumps tablet posture
+        self.wait_mode(0)
+        directory = self.tmp / "run/mo-remote"
+        directory.mkdir(mode=0o700, exist_ok=True)
+        active = directory / "presence-active-1"
+        active.write_text("1\n")
+        self.call("Remove", "event8")
+        self.wait_mode(1)                       # touch, never remote pointer focus
+        self.call("Tablet", False)
+        self.wait_mode(0)
+        self.call("Tablet", True)
+        self.wait_mode(1)
+        self.call("Add", "event22", False)      # virtual touch cannot replace local
+        self.call("Remove", "event4")
+        self.wait_mode(0)
+        active.unlink()
+        self.wait_mode(2)                       # no local touchscreen, restore preference
 
     def test_a_never_the_person_chose_is_kept_and_the_opt_out_restores(self):
         if not shutil.which("gdbus"):

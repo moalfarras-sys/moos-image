@@ -45,6 +45,7 @@ EXPECTED = {
     "usr/bin/moos-app-drop": {"org.moos.store"},
     "usr/bin/moos-health": {"org.moos.moai"},
     "usr/bin/moos-installer": {"systemsettings"},
+    "usr/bin/moos-touch-keyboard": {"systemsettings"},
     "usr/libexec/moos-update-ready": {"systemsettings"},
     "usr/libexec/moos-whats-new-notify": {"systemsettings"},
     "usr/libexec/moos-store-notify": {"org.moos.store"},
