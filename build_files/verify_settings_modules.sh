@@ -23,7 +23,7 @@ category=/usr/share/systemsettings/categories/settings-moos.desktop
 
 [ -s "$list" ] \
     || { echo "GATE FAIL: $list is missing — the MoOS System Settings modules did not install"; exit 1; }
-for core in kcm_moos kcm_moos_update kcm_moos_whatsnew kcm_moos_remote kcm_moos_recovery kcm_moos_appearance kcm_moos_ai; do
+for core in kcm_moos kcm_moos_about kcm_moos_update kcm_moos_whatsnew kcm_moos_remote kcm_moos_recovery kcm_moos_appearance kcm_moos_ai; do
     grep -qx "$core" "$list" \
         || { echo "GATE FAIL: $core is not among the built MoOS System Settings modules"; exit 1; }
 done

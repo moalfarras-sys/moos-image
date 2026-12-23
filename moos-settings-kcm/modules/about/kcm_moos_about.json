@@ -1,0 +1,17 @@
+{
+  "KPlugin": {
+    "Name": "About this system",
+    "Name[ar]": "حول النظام",
+    "Description": "Your MoOS version, signature and this device's details",
+    "Description[ar]": "إصدار MoOS وتوقيعه وتفاصيل هذا الجهاز",
+    "Icon": "moos-logo",
+    "FormFactors": [
+      "desktop"
+    ],
+    "EnabledByDefault": true
+  },
+  "X-KDE-System-Settings-Parent-Category": "moos",
+  "X-KDE-Weight": 7,
+  "X-KDE-Keywords": "MoOS,about,about this device,this device,version,edition,build,kernel,processor,graphics,memory,storage,signature,copy details,system information,about this system,system info,specifications,RAM",
+  "X-KDE-Keywords[ar]": "MoOS,حول,حول هذا الجهاز,هذا الجهاز,إصدار,الإصدار,الإصدارة,النواة,المعالج,الرسوميات,الذاكرة,التخزين,التوقيع,نسخ التفاصيل,معلومات النظام,حول النظام,مواصفات الجهاز,حول الكمبيوتر,الرام,معلومات الجهاز"
+}

@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// kcm_moos — MoOS and this device: what is installed, whether it is the image MoOS
-// signed, and the machine it runs on. Every fact is a field of the status document
-// moos-settings-status publishes; identity values (kernel, edition, architecture,
-// session) arrive already normalised and are bound as labels, never raw.
+// kcm_moos opens the control center. Hardware and system facts live in kcm_moos_about.
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
@@ -23,8 +20,6 @@ KCM.SimpleKCM {
     readonly property var updateRecord: kcm.status.update || ({})
     readonly property var remote: kcm.status.remote || ({})
     readonly property var whatsNew: kcm.status.whatsNew || ({})
-    readonly property var memory: kcm.status.memory || ({})
-    readonly property var storage: kcm.status.storage || ({})
     readonly property var network: kcm.status.network || ({})
     readonly property var bluetooth: kcm.status.bluetooth || ({})
     readonly property var battery: kcm.status.battery || ({})
@@ -41,7 +36,6 @@ KCM.SimpleKCM {
     function label(pair) { return pair ? t(pair.ar || "", pair.en || "") : "" }
     // A field of the status document as text: "" for anything that is not a string.
     function text(value) { return typeof value === "string" ? value : "" }
-    function isolated(value) { return "\u2068" + text(value) + "\u2069" }
 
     function routeAvailable(route) {
         var text = String(route)
@@ -55,17 +49,7 @@ KCM.SimpleKCM {
                                                     "Could not open that page. Try again.")
     }
 
-    // Day and year in digits, the month in words, in the page's language.
-    function builtLabel(epoch) {
-        if (!(epoch > 0))
-            return ""
-        var date = new Date(epoch * 1000)
-        return date.getDate() + " " + Qt.locale().monthName(date.getMonth(), Locale.LongFormat)
-               + " " + date.getFullYear()
-    }
-
     readonly property string versionText: ready && deployment.known ? "MoOS " + text(deployment.version) : ""
-    readonly property string editionText: ready ? label(kcm.status.editionLabel) : ""
     readonly property string signatureText: !ready || !deployment.known
         ? t("حالة التوقيع غير معروفة", "Signature status unknown")
         : deployment.signed ? t("صورة نظام موقّعة", "Signed system image")
@@ -129,26 +113,6 @@ KCM.SimpleKCM {
         return count + (count <= 10 ? " تغييرات جديدة" : " تغييرًا جديدًا") + " منذ آخر تحديث"
     }
 
-    // What "Copy details" puts on the clipboard: the facts the page shows, in the page's
-    // language, one per line, for a support conversation.
-    function aboutReport() {
-        var lines = [versionText || "MoOS"]
-        function add(name, value) { if (value) lines.push(name + ": " + value) }
-        add(t("الإصدارة", "Edition"), editionText)
-        add(t("تاريخ البناء", "Built"), builtLabel(deployment.builtAt))
-        add(t("صورة النظام", "System image"), ready ? text(deployment.digest) : "")
-        add(t("التوقيع", "Signature"), signatureText)
-        add(t("النواة", "Kernel"), ready ? text(kcm.status.kernelLabel) : "")
-        add(t("الجلسة", "Session"), ready ? label(kcm.status.sessionLabel) : "")
-        add(t("اسم الجهاز", "Device name"), ready ? text(kcm.status.hostname) : "")
-        add(t("المعالج", "Processor"), ready ? text(kcm.status.cpu) : "")
-        add(t("الرسوميات", "Graphics"), ready ? text(kcm.status.gpu) : "")
-        add(t("الذاكرة", "Memory"), ready ? text(memory.total) : "")
-        add(t("التخزين", "Storage"), ready ? text(storage.total) : "")
-        add(t("المعمارية", "Architecture"), ready ? label(kcm.status.archLabel) : "")
-        return lines.join("\n")
-    }
-
     LayoutMirroring.enabled: rtl
     LayoutMirroring.childrenInherit: true
     Component.onCompleted: kcm.ensureFresh()
@@ -162,9 +126,6 @@ KCM.SimpleKCM {
             onTriggered: kcm.refresh()
         }
     ]
-
-    // A TextEdit is the clipboard a QML page has.
-    TextEdit { id: clipboard; visible: false; Accessible.ignored: true }
 
     ColumnLayout {
         spacing: Kirigami.Units.largeSpacing
@@ -197,13 +158,21 @@ KCM.SimpleKCM {
                     glyph: root.updateState.glyph
                     label: root.updateState.text
                     tone: root.updateState.tone
-                }
-            ]
-            actions: [
+                },
                 MoosChip {
                     glyph: "about"
                     label: root.versionText || root.unknownLabel
                     tone: "neutral"
+                }
+            ]
+            actions: [
+                Controls.Button {
+                    objectName: "aboutSystem"
+                    Layout.fillWidth: true
+                    text: root.t("حول النظام", "About this system")
+                    icon.name: MoUI.SymbolCatalog.resolve("about")
+                    Accessible.description: root.t("معلومات الجهاز وإصدار النظام", "Device information and system version")
+                    onClicked: root.open("moos://settings/about")
                 },
                 Controls.Button {
                     Layout.fillWidth: true
@@ -395,6 +364,14 @@ KCM.SimpleKCM {
             maximumWidth: root.cardWidth
 
             MoosActionRow {
+                glyph: "keyboard"
+                text: root.t("لوحة المفاتيح اللمسية", "Touch keyboard")
+                description: root.t("اختيار اللوحة ومتى تظهر عند لمس حقل كتابة", "Choose a keyboard and when it appears in a text field")
+                enabled: root.routeAvailable("moos://settings/touch-keyboard")
+                onClicked: root.open("moos://settings/touch-keyboard")
+            }
+            FormCard.FormDelegateSeparator {}
+            MoosActionRow {
                 glyph: "safe-update"
                 text: root.t("التحديث", "Update")
                 description: root.updateState.text
@@ -425,109 +402,6 @@ KCM.SimpleKCM {
                 description: root.rollbackText
                 enabled: root.routeAvailable("moos://settings/recovery")
                 onClicked: root.open("moos://settings/recovery")
-            }
-        }
-
-        Controls.Button {
-            id: copyButton
-            property bool copied: false
-            Layout.alignment: Qt.AlignHCenter
-            text: copied ? root.t("تم النسخ", "Copied") : root.t("نسخ التفاصيل", "Copy details")
-            icon.name: MoUI.SymbolCatalog.resolve(copied ? "check" : "copy")
-            enabled: root.ready
-            Accessible.description: root.t("ينسخ إصدار MoOS ومواصفات الجهاز كنص لمحادثة دعم",
-                                           "Copies the MoOS version and device facts as text for a support conversation")
-            onClicked: {
-                clipboard.text = root.aboutReport()
-                clipboard.selectAll()
-                clipboard.copy()
-                clipboard.deselect()
-                copied = true
-                copiedReset.restart()
-            }
-            Timer { id: copiedReset; interval: 2200; onTriggered: copyButton.copied = false }
-        }
-
-        FormCard.FormHeader {
-            maximumWidth: root.cardWidth
-            title: root.t("النظام", "System")
-        }
-        FormCard.FormCard {
-            id: systemFacts
-            maximumWidth: root.cardWidth
-
-            MoosFactRow {
-                label: root.t("الإصدار", "Version")
-                value: root.ready && root.deployment.known ? "MoOS " + root.text(root.deployment.version) : ""
-                technical: true
-            }
-            MoosFactRow {
-                label: root.t("الإصدارة", "Edition")
-                value: root.ready ? root.label(kcm.status.editionLabel) : ""
-            }
-            MoosFactRow {
-                label: root.t("صورة النظام", "System image")
-                value: root.ready ? root.text(root.deployment.digest) : ""
-                technical: true
-            }
-            MoosFactRow {
-                label: root.t("التوقيع", "Signature")
-                value: root.ready && root.deployment.known ? root.signatureText : ""
-                valueColor: root.deployment.signed ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.neutralTextColor
-            }
-            MoosFactRow {
-                label: root.t("تاريخ البناء", "Built")
-                value: root.ready ? root.builtLabel(root.deployment.builtAt) : ""
-            }
-            MoosFactRow {
-                label: root.t("النواة", "Kernel")
-                value: root.ready ? root.text(kcm.status.kernelLabel) : ""
-                technical: true
-            }
-            MoosFactRow {
-                label: root.t("الجلسة", "Session")
-                value: root.ready ? root.label(kcm.status.sessionLabel) : ""
-            }
-        }
-
-        FormCard.FormHeader {
-            maximumWidth: root.cardWidth
-            title: root.t("هذا الجهاز", "This device")
-        }
-        FormCard.FormCard {
-            id: deviceFacts
-            maximumWidth: root.cardWidth
-
-            MoosFactRow {
-                label: root.t("اسم الجهاز", "Device name")
-                value: root.ready ? root.text(kcm.status.hostname) : ""
-                technical: true
-            }
-            MoosFactRow {
-                label: root.t("المعالج", "Processor")
-                value: root.ready ? root.text(kcm.status.cpu) : ""
-                technical: true
-            }
-            MoosFactRow {
-                label: root.t("الرسوميات", "Graphics")
-                value: root.ready ? root.text(kcm.status.gpu) : ""
-                technical: true
-            }
-            MoosFactRow {
-                label: root.t("الذاكرة", "Memory")
-                value: root.ready ? root.text(root.memory.total) : ""
-                technical: true
-            }
-            MoosFactRow {
-                label: root.t("التخزين", "Storage")
-                value: root.ready && root.text(root.storage.total) && root.storage.total !== "—"
-                    ? root.isolated(root.text(root.storage.free)) + root.t(" متاحة من ", " free of ")
-                      + root.isolated(root.text(root.storage.total))
-                    : ""
-            }
-            MoosFactRow {
-                label: root.t("المعمارية", "Architecture")
-                value: root.ready ? root.label(kcm.status.archLabel) : ""
             }
         }
     }

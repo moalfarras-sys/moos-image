@@ -10,12 +10,12 @@ heading the owner reads as "my system". The identity contract says a person who 
 computer what it is running gets one answer. Every identity gate was green, because those
 gates read MoOS's files and that page is not one of them.
 
-The page is now kcm_moos, the first module of System Settings' MoOS group, drawn from the
+The page is now kcm_moos_about, the dedicated module of System Settings' MoOS group, drawn from the
 status document moos-settings-status publishes. This gate holds what makes it true rather
 than merely branded:
 
   * the router and the status helper agree that `about` is MoOS Settings' own section, which
-    `moos-settings` opens as kcm_moos, and nothing opens the desktop's About module any more;
+    `moos-settings` opens as kcm_moos_about, and nothing opens the desktop's About module any more;
   * the helper derives the EDITION and BUILD DATE from the booted deployment's own record and
     answers "" / 0 for an origin it does not recognise — never a guess;
   * identity is normalised ONCE, at the source: the helper publishes kernelLabel ("Linux
@@ -37,7 +37,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGE = ROOT / "moos-settings-kcm/modules/overview/ui/main.qml"
+PAGE = ROOT / "moos-settings-kcm/modules/about/ui/main.qml"
 FACT_ROW = ROOT / "moos-settings-kcm/common/MoosFactRow.qml"
 STATUS = ROOT / "system_files/usr/libexec/moos-settings-status"
 ROUTER = ROOT / "system_files/usr/bin/moos-open"
@@ -60,9 +60,18 @@ class RouterAndHelper(unittest.TestCase):
         self.assertEqual(scope["DESTINATIONS"]["about"], ("moos-settings", "--section=about"))
         self.assertNotIn("kcm_about-distro", code_only(STATUS.read_text(encoding="utf-8"), "#"))
         launcher = code_only(LAUNCHER.read_text(encoding="utf-8"), "#")
-        self.assertRegex(launcher, r"--section=about\)\s*module=kcm_moos\s*;;",
+        self.assertRegex(launcher, r"--section=about\)\s*module=kcm_moos_about\s*;;",
                          "moos-settings --section=about must open MoOS's own module")
         self.assertNotIn("kcm_about-distro", launcher)
+
+    def test_about_has_a_search_entry_and_a_direct_hero_action(self) -> None:
+        desktop = ROOT / "system_files/usr/share/applications/org.moos.about.desktop"
+        self.assertIn("Name[ar]=حول النظام", desktop.read_text())
+        self.assertIn("Exec=moos-settings --section=about", desktop.read_text())
+        self.assertNotIn("NoDisplay=true", desktop.read_text())
+        overview = ROOT / "moos-settings-kcm/modules/overview/ui/main.qml"
+        self.assertIn('root.open("moos://settings/about")', overview.read_text().split("MoosWalletCard")[0])
+        self.assertNotIn("id: deviceFacts", overview.read_text())
 
     def test_an_option_is_not_mistaken_for_a_settings_module(self) -> None:
         probe = runpy.run_path(str(STATUS))["destinations_state"]
@@ -160,7 +169,8 @@ class TheLabels(unittest.TestCase):
 class PageSource(unittest.TestCase):
     def test_every_fact_is_a_field_of_the_status_document(self) -> None:
         qml = code_only(PAGE.read_text(encoding="utf-8"), "//")
-        view = qml[qml.index("id: systemFacts"):]
+        view = qml[qml.index("id: deviceFacts"):]
+        self.assertIn("id: systemFacts", view)
         rows = re.findall(r"MoosFactRow \{(.*?)\n            \}", view, re.S)
         self.assertGreaterEqual(len(rows), 12, "the About facts lost rows")
         for row in rows:

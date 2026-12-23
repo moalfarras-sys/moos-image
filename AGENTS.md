@@ -1,5 +1,7 @@
 # Working on MoOS — read this first
 
+**A touch trigger needs an input provider.** On signed 1256 a deleted personal InputMethod left KWin unavailable after the cover detached. Read available, mode, visible and physical presence separately. Preserve chosen input methods, Never, lock and Remote policy. A connected receiver can outlive its keyboard. Check tablet touch opt-in with both cover states and verify a focused field. Keep About directly reachable through its own native module and the shared status backend.
+
 **A launch reply can hide a receiver exception.** For Mirsad, check the existing Qt window and its journal after a second launch. A paused file tab must immediately discard unrelated rows. Keep process groups navigation-only, revalidate the individual pidfd target, and exercise TERM refusal and delayed explicit force only on disposable children. Preserve native KIO and session shortcuts.
 
 **The installer timeline sits outside the page stack.** Its Arabic labels escaped into the disk chooser while all page bounds passed. Keep the node and text on mirrored anchors together. Measure each visible row and its natural text bounds in both languages, including the old fixed-x refusal.

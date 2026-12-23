@@ -64,6 +64,7 @@ NODE = shutil.which("node")
 # are built by their own slices and are held to the same checks once their directory exists.
 CORE = {
     "kcm_moos": ("overview", "moos", 1),
+    "kcm_moos_about": ("about", "moos", 7),
     "kcm_moos_update": ("update", "moos", 2),
     "kcm_moos_whatsnew": ("whatsnew", "moos", 3),
     "kcm_moos_remote": ("remote", "moos", 5),
@@ -77,7 +78,7 @@ CONTRACTED = {
 # and Mo AI (every Mo AI settings entry opens it); neither has a stand-in.
 REQUIRED = [*CORE, "kcm_moos_appearance", "kcm_moos_ai"]
 SECTIONS = {
-    "overview": "kcm_moos", "home": "kcm_moos", "system": "kcm_moos", "about": "kcm_moos",
+    "overview": "kcm_moos", "home": "kcm_moos", "system": "kcm_moos", "about": "kcm_moos_about",
     "update": "kcm_moos_update", "whats-new": "kcm_moos_whatsnew",
     "assistant": "kcm_moos_ai", "remote": "kcm_moos_remote", "recovery": "kcm_moos_recovery",
     "appearance": "kcm_moos_appearance", "themes": "kcm_moos_appearance",
@@ -211,7 +212,7 @@ class TheFamily(unittest.TestCase):
                 for key in ("X-KDE-Keywords", "X-KDE-Keywords[ar]"):
                     words = [k for k in metadata.get(key, "").split(",") if k.strip()]
                     self.assertGreaterEqual(len(words), 3, key)
-        overview = found["kcm_moos"][1]
+        overview = found["kcm_moos_about"][1]
         for word in ("about", "version"):
             self.assertIn(word, overview["X-KDE-Keywords"].split(","),
                           "a search for About or version must find MoOS's own page")
@@ -263,7 +264,7 @@ class TheFamily(unittest.TestCase):
         self.assertTrue(os.access(GATE, os.X_OK))
         for contract in (
             "list=/usr/share/moos/settings-modules.list",
-            "for core in kcm_moos kcm_moos_update kcm_moos_whatsnew kcm_moos_remote kcm_moos_recovery kcm_moos_appearance kcm_moos_ai; do",
+            "for core in kcm_moos kcm_moos_about kcm_moos_update kcm_moos_whatsnew kcm_moos_remote kcm_moos_recovery kcm_moos_appearance kcm_moos_ai; do",
             '[ -s "$kcm_dir/$module.so" ]',
             "X-KDE-System-Settings-Category=moos",
             "for duplicate in kcm_updates kcm_about-distro; do",

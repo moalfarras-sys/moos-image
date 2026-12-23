@@ -1,0 +1,54 @@
+#!/usr/bin/bash
+# Explicit user actions only. KWin owns the panel and the input context.
+set -eu
+case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in ar*) arabic=1 ;; *) arabic=0 ;; esac
+notice() {
+    if [[ $arabic == 1 ]]; then
+        notify-send --icon=input-keyboard-virtual "لوحة المفاتيح اللمسية" "$1"
+    else
+        notify-send --icon=input-keyboard-virtual "Touch keyboard" "$2"
+    fi
+}
+keyboard=(busctl --user --timeout=2s)
+endpoint=(org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard)
+read_keyboard() {
+    "${keyboard[@]}" get-property "${endpoint[@]}" "$1"
+}
+case "$#:${1:-}" in
+    1:--tablet-touch|1:--prefer-hardware)
+        value=false
+        if [[ $1 == --tablet-touch ]]; then value=true; fi
+        key=(--file moos-keyboardrc --group Policy --key TouchWithReceiver)
+        kwriteconfig6 "${key[@]}" --type bool "$value"
+        if [[ $(kreadconfig6 "${key[@]}") != "$value" ]]; then
+            notice "تعذّر حفظ التفضيل." "Could not save your preference."
+            exit 1
+        fi
+        if [[ $value == true ]]; then
+            notice "سُمح بالفتح باللمس في وضع اللوح مع مستقبل خارجي. أوقف شريط سطح المكتب إذا أردت المفاتيح الكاملة." "Touch activation allowed in tablet mode with a receiver. Turn off the desktop bar for full keys."
+        else
+            notice "تم تفضيل لوحة المفاتيح الخارجية عند توصيلها." "The external keyboard is preferred when connected."
+        fi
+        exit 0 ;;
+    0:) ;;
+    *) exit 2 ;;
+esac
+if [[ $(read_keyboard available) != "b true" ]]; then
+    notice "اختر لوحة مفاتيح بلازما لتفعيل الكتابة باللمس." "Select Plasma Keyboard to enable touch typing."
+    exec moos-open moos://settings/touch-keyboard
+fi
+# Allow the launcher to hand focus back. Never type, change the layout or
+# replace a personal Never setting to satisfy a one-time request.
+for attempt in {1..10}; do
+    if [[ $(read_keyboard activeClientSupportsTextInput) == "b true" && $(read_keyboard active) == "b true" ]]; then
+        "${keyboard[@]}" call "${endpoint[@]}" forceActivate
+        for pending in {1..15}; do
+            if [[ $(read_keyboard visible) == "b true" ]]; then exit 0; fi
+            sleep 0.1
+        done
+        break
+    fi
+    sleep 0.1
+done
+notice "المس حقل كتابة يدعم لوحة الشاشة ثم أعد المحاولة." "Focus a supported text field and try again."
+exit 1

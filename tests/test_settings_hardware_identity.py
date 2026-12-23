@@ -23,8 +23,8 @@ from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 STATUS = ROOT / "system_files/usr/libexec/moos-settings-status"
-# The Device facts live in kcm_moos, System Settings' MoOS module; its rows come from common/.
-QML_FILES = (ROOT / "moos-settings-kcm/modules/overview/ui/main.qml",
+# The Device facts live in kcm_moos_about, System Settings' MoOS module; its rows come from common/.
+QML_FILES = (ROOT / "moos-settings-kcm/modules/about/ui/main.qml",
              ROOT / "moos-settings-kcm/common/MoosFactRow.qml")
 
 HARDWARE = ROOT / "system_files/usr/lib/moos/moos_hardware.py"

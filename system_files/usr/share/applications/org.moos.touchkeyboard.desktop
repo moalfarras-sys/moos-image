@@ -1,0 +1,33 @@
+[Desktop Entry]
+Type=Application
+Name=Touch keyboard
+Name[ar]=لوحة المفاتيح اللمسية
+Comment=Show the on-screen keyboard in the current text field
+Comment[ar]=أظهر لوحة الشاشة في حقل الكتابة الحالي
+Exec=moos-touch-keyboard
+TryExec=moos-touch-keyboard
+Icon=input-keyboard-virtual
+Terminal=false
+StartupNotify=false
+Categories=Utility;Accessibility;
+Keywords=Tablet;Touch;Virtual keyboard;On-screen keyboard;
+Keywords[ar]=كيبورد;لمس;لوحة الشاشة;تابلت;لوحة المفاتيح الافتراضية;
+Actions=TabletTouch;Hardware;Configure;
+
+[Desktop Action TabletTouch]
+Name=Allow touch in tablet mode with a USB receiver
+Name[ar]=السماح باللمس في وضع اللوح مع مستقبل USB
+Exec=moos-touch-keyboard --tablet-touch
+Icon=input-keyboard-virtual
+
+[Desktop Action Hardware]
+Name=Prefer connected keyboards
+Name[ar]=تفضيل لوحة المفاتيح المتصلة
+Exec=moos-touch-keyboard --prefer-hardware
+Icon=input-keyboard
+
+[Desktop Action Configure]
+Name=Touch keyboard settings
+Name[ar]=إعدادات لوحة اللمس للكتابة
+Exec=moos-open moos://settings/touch-keyboard
+Icon=configure

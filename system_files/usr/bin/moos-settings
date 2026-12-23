@@ -9,7 +9,8 @@ set -euo pipefail
 module=kcm_moos
 for arg in "$@"; do
     case "$arg" in
-        --section=overview|--section=home|--section=system|--section=about) module=kcm_moos ;;
+        --section=overview|--section=home|--section=system) module=kcm_moos ;;
+        --section=about) module=kcm_moos_about ;;
         --section=update) module=kcm_moos_update ;;
         --section=whats-new) module=kcm_moos_whatsnew ;;
         --section=assistant) module=kcm_moos_ai ;;

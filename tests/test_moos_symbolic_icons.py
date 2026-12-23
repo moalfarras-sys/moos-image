@@ -773,7 +773,7 @@ class MoOSSymbolicIconTests(unittest.TestCase):
             glyph = re.search(r'glyph: "([a-z-]+)"', block)
             if route and glyph:
                 rows[route.group(1)] = glyph.group(1)
-        self.assertEqual(rows, {"update": "safe-update", "whats-new": "spark",
+        self.assertEqual(rows, {"touch-keyboard": "keyboard", "update": "safe-update", "whats-new": "spark",
                                 "remote": "phone", "recovery": "repair"})
 
 if __name__ == "__main__":

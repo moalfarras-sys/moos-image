@@ -294,3 +294,8 @@ BorderSizeAuto=false
 
 [Outline]
 QmlPath=kwin/outline/moos/outline.qml
+
+# Keep the compositor's input provider available across tablet transitions.
+# KWin owns activation. Explicit per-account choices, including None, win.
+[Wayland]
+InputMethod[$e]=/usr/share/applications/org.kde.plasma.keyboard.desktop

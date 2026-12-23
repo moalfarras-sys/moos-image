@@ -80,6 +80,42 @@ class Classification(unittest.TestCase):
 
 
 class Decision(unittest.TestCase):
+    def test_manual_launch_and_provider_selection_are_separate(self):
+        defaults = ROOT / "system_files/etc/xdg/kwinrc"
+        self.assertIn("[Wayland]\nInputMethod[$e]=/usr/share/applications/org.kde.plasma.keyboard.desktop",
+                      defaults.read_text())
+        self.assertEqual(P.decide(0, True, {}, tablet_touch=True), (None, {}))
+        self.assertEqual(P.decide(0, True, {"managed": True, "restore": 1}, tablet_touch=True)[0], 1)
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            for name in ("notify-send", "busctl", "moos-open"):
+                tool = root / name
+                tool.write_text("""#!/bin/sh
+echo "$0 $*" >> "$CALLS"
+case "$*" in
+    *available) echo "b $AVAILABLE" ;;
+    *visible) echo "b $VISIBLE" ;;
+    *) echo "b true" ;;
+esac
+""")
+                tool.chmod(0o755)
+            log = root / "calls"
+            env = dict(PATH=f"{root}:/usr/bin:/bin", CALLS=str(log), HOME=raw,
+                       AVAILABLE="false", VISIBLE="true")
+            command = [str(ROOT / "system_files/usr/bin/moos-touch-keyboard")]
+            subprocess.run(command, env=env, check=True, capture_output=True)
+            self.assertIn("moos-open moos://settings/touch-keyboard", log.read_text())
+            self.assertNotIn("forceActivate", log.read_text())
+            env["AVAILABLE"] = "true"
+            log.write_text("")
+            subprocess.run(command, env=env, check=True, capture_output=True)
+            self.assertEqual(log.read_text().count("forceActivate"), 1)
+            self.assertNotIn("set-property", log.read_text())
+            self.assertEqual(subprocess.run(command + ["--unknown"], env=env).returncode, 2)
+            env["VISIBLE"] = "false"
+            self.assertNotEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
+            self.assertIn("notify-send", log.read_text())
+
     def test_table(self):
         self.assertEqual(P.decide(1, True, {}), (0, {"managed": True, "restore": 1}))
         self.assertEqual(P.decide(2, True, {}), (0, {"managed": True, "restore": 2}))
@@ -401,6 +437,28 @@ class NativeJourney(unittest.TestCase):
         self.call("Tablet", False)
         self.wait_mode(0)
         self.call("Tablet", True)
+        self.wait_mode(2)
+
+    def test_explicit_tablet_touch_with_receiver_never_forces_any_input(self):
+        self.no_desktop_bar()
+        self.fake(mode=2, tablet=True)
+        self.call("Add", "event8", True)
+        self.policy()
+        self.wait_mode(0)
+        config = self.tmp / "config/moos-keyboardrc"
+        config.write_text("[Policy]\nTouchWithReceiver=true\n")
+        self.wait_mode(1)
+        self.call("Lock", True)
+        self.wait_mode(0)
+        self.call("Lock", False)
+        self.wait_mode(1)
+        self.call("Tablet", False)
+        self.wait_mode(0)
+        self.call("Tablet", True)
+        self.wait_mode(1)
+        config.write_text("[Policy]\nTouchWithReceiver=false\n")
+        self.wait_mode(0)
+        self.call("Remove", "event8")
         self.wait_mode(2)
 
     def test_a_never_the_person_chose_is_kept_and_the_opt_out_restores(self):
