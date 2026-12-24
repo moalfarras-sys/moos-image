@@ -139,7 +139,8 @@ FAST_REMOTE_VALUES = ("on", "off")
 # desktop reaches a phone pixel for pixel; the larger one gives a computer's browser more room.
 # It applies at the next sign-in and restarts nothing, so it can never cut off an owner whose
 # only screen is Mo PC Remote — which is why it needs no card.
-DESKTOP_SIZES = {"phone": "1280x720", "desk": "1920x1080"}
+DESKTOP_SIZES = {"phone": "1280x720", "desk": "1920x1080",
+                 "live-phone": "1280x720", "live-desk": "1920x1080"}
 # How long a Fast Remote switch is waited for. `remote restart` and `fast-remote off` need no
 # card, so moai-control runs them in the request itself and gives up after 60 s — reporting a
 # failure for an action that is still going. Every such verb therefore answers within 50 s:
@@ -231,7 +232,7 @@ USAGE = """moos-control — تحكّم فوري بالجهاز | instant control
   moos-control click <single|double>
   moos-control remote <on|off|restart>
   moos-control fast-remote <on|off>
-  moos-control desktop-size <phone|desk>
+  moos-control desktop-size <phone|desk|live-phone|live-desk>
 """
 
 
@@ -1362,9 +1363,13 @@ def desktop_size(value):
     # Read back from the tool, never from what was asked.
     now = re.sub(r"\x1b\[[0-9;]*m", "", run(["moos-cloud-desktop", "display"]))
     first = now.strip().splitlines()[0].strip() if now.strip() else ""
-    if pixels not in first:
+    if value.startswith("live-") and not re.fullmatch(
+            rf"desktop size: {pixels}( now, .*)?", first):
+        raise Unavailable("could not verify the live desktop")
+    configured = first.split(", ")[-1] if " now, " in first else first
+    if pixels not in (first if value.startswith("live-") else configured):
         raise Unavailable(f"the desktop size was not changed ({first or 'no answer'})")
-    if f"{pixels} from the next sign-in" in first:
+    if f"{pixels} from the next sign-in" in first or f"{pixels} configured for the next sign-in" in first:
         return (f"🖥️ سطح المكتب سيصبح {pixels} عند تسجيل الدخول التالي | "
                 f"The desktop will be {pixels} from the next sign-in")
     return f"🖥️ سطح المكتب {pixels} | The desktop is {pixels}"

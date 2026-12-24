@@ -653,6 +653,8 @@ size=1920x1080; read -r size < "$STUB_ROOT/size" 2>/dev/null
 case "${2:-}" in
   "") if [ "$size" = 1920x1080 ]; then echo "  desktop size: $size"
       else echo "  desktop size: 1920x1080 now, $size from the next sign-in"; fi;;
+  live-phone) echo 1280x720 > "$STUB_ROOT/size";;
+  live-desk) echo "live desktop: 1920x1080 at 100%";;
   phone) [ -n "$STUB_SIZE_STUCK" ] || echo 1280x720 > "$STUB_ROOT/size"
          echo "✓ the desktop will be 1280x720 from the next sign-in";;
   desk) echo 1920x1080 > "$STUB_ROOT/size"; echo "✓ the desktop will be 1920x1080 from the next sign-in";;
@@ -813,7 +815,15 @@ class TestRemoteVerbs(unittest.TestCase):
         self.assertNotIn("\x1b[", done.stderr, "terminal colours must not reach the model")
         self.assertNotIn("✗", done.stderr)
 
-    def test_desktop_size_takes_two_names_and_nothing_else(self):
+    def test_live_readback_does_not_accept_a_future_setting(self):
+        self.assertEqual(self.control("desktop-size", "live-desk").returncode, 0)
+        self.assertNotEqual(self.control("desktop-size", "live-phone").returncode, 0)
+
+    def test_live_profiles_require_review(self):
+        for value in ("live-phone", "live-desk"):
+            self.assertTrue(needs_confirmation("desktop_size", {"value": value}))
+
+    def test_desktop_size_takes_only_known_profiles(self):
         for value in ("1600x900", "tablet", "phone;id", "--help", ""):
             done = self.control("desktop-size", value)
             self.assertNotEqual(done.returncode, 0, value)

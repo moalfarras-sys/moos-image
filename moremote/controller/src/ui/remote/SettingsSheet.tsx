@@ -40,8 +40,7 @@ export function SettingsSheet({ m }: { m: RemoteModel }) {
 
 function LiveReadout({ m }: { m: RemoteModel }) {
   const { tr, stream } = m;
-  const live = m.status === "live" && stream.width > 0;
-  const height = Math.round(stream.width * 9 / 16);
+  const live = m.status === "live" && m.decoded;
   return (
     <div className={"live-readout " + m.health} role="status" aria-live="polite">
       <span className="orb-dot" aria-hidden="true" />
@@ -49,9 +48,10 @@ function LiveReadout({ m }: { m: RemoteModel }) {
         <b>{live ? tr("streamingNow") : m.statusText}</b>
         <span dir="ltr">
           {live
-            ? `${stream.width}×${height} · ${stream.fps} fps · ${m.codec === "h264" ? "H.264" : "JPEG"}`
+            ? `${live.w}×${live.h} · ${m.fps} fps · ${m.codec === "h264" ? "H.264" : "JPEG"}`
             : "—"}
         </span>
+        {live && stream.width > 0 && <small>{tr("streamLimit")} <bdi dir="ltr">{stream.width}px · {stream.fps} fps</bdi></small>}
       </div>
       <div className="live-side" dir="ltr">
         <b>{m.latency > 0 ? `${m.latency} ms` : "—"}</b>

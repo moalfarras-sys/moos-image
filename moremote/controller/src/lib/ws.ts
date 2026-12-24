@@ -482,6 +482,12 @@ export class RemoteConnection {
     this.flushText();
     this.input({ type: "combo", keys });
   }
+  // A reviewed suggestion belongs only to the current session. Never replay it on reconnect.
+  insertSuggestion(value: string) {
+    if (!this.open || !value || /[\r\n]/.test(value)) return;
+    this.flushText();
+    this.input({ type: "text", value });
+  }
   text(value: string) {
     if (this.closedByUs || !value) return;
     this.pendingText+=value;

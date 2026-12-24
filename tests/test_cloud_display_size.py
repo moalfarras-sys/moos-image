@@ -59,6 +59,7 @@ class DisplaySize(unittest.TestCase):
         self.bin.mkdir()
         self.log = Path(self.tmp.name) / "systemctl.log"
         self.stub("systemctl", f'#!/bin/sh\necho "$@" >> "{self.log}"\n')
+        self.stub("kscreen-doctor", "#!/bin/sh\nexit 1\n")
         self.uid = "1000"
         self.dropin = self.dropdir / "20-moos-arm-virtual-output.conf"
         self.dropin.write_text(ARM_DROPIN, encoding="utf-8")
@@ -86,6 +87,48 @@ class DisplaySize(unittest.TestCase):
                  if l.startswith("ExecStart=/")]
         self.assertEqual(len(lines), 1)
         return lines[0]
+
+    def screen(self, name="Virtual-0", fail=False, extra=False):
+        self.stub("kscreen-doctor", f"""#!/usr/bin/python3
+import json, sys
+from pathlib import Path
+p = Path("{self.home}/mode")
+mode = p.read_text() if p.exists() else "1"
+modes = [dict(id="1", size=dict(width=720, height=404))]
+if (p.parent / "added").exists():
+    modes.append(dict(id="2", size=dict(width=1280, height=720)))
+if sys.argv[1] == "-j":
+    scale = 1 if mode == "2" and not {fail} else 0.75
+    screen = dict(name="{name}", connected=True, enabled=True, modes=modes, id=1,
+                  currentModeId=mode, size=modes[int(mode)-1]["size"], scale=scale)
+    print(json.dumps(dict(outputs=[screen] * {2 if extra else 1})))
+elif sys.argv[1] == "output.Virtual-0.addCustomMode.1280.720.60000.reduced":
+    (p.parent / "added").touch()
+else:
+    p.write_text(sys.argv[1].split(".")[-1])
+""")
+
+    def test_live_mode_is_measured_and_changed_without_restarting(self):
+        self.screen()
+        self.assertIn("720x404 now", self.run_tool().stdout)
+        done = self.run_tool("live-phone")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("1280x720 now", self.run_tool().stdout)
+        self.assertEqual(self.dropin.read_text(), ARM_DROPIN)
+        self.assertEqual(self.calls(), [])
+
+    def test_failed_live_scale_restores_the_original_mode(self):
+        self.screen(fail=True)
+        self.assertNotEqual(self.run_tool("live-phone").returncode, 0)
+        self.assertEqual((self.home / "mode").read_text(), "1")
+
+    def test_live_change_refuses_physical_multiple_and_missing_outputs(self):
+        for config in (None, {"name": "HDMI-1"}, {"extra": True}):
+            if config:
+                self.screen(**config)
+            self.assertNotEqual(self.run_tool("live-phone").returncode, 0)
+            self.assertFalse((self.home / "mode").exists())
+            self.assertFalse((self.home / "added").exists())
 
     def test_asking_changes_nothing_and_says_what_auto_will_do(self):
         state = self.home / ".local/state"

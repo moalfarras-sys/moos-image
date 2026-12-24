@@ -817,12 +817,21 @@ try {
     assert.equal(await gp.getByRole('dialog').count(), 0, 'a desktop command closes the sheet so its result shows');
     await gp.getByRole('button',{name:'MoOS commands',exact:true}).click();
     gc.packets.length = 0;
+    await gp.getByRole('button',{name:'List open windows',exact:true}).click();
+    assert.deepEqual(gc.packets.filter(p => p.type === 'combo').at(-1)?.keys, ['Meta','Space']);
+    assert.ok(!gc.packets.some(p => p.type === 'text'));
+    await gp.getByRole('button',{name:'Insert in focused field'}).click();
+    assert.deepEqual(gc.packets.filter(p => p.type === 'text').map(p => p.value), ['List open windows']);
+    assert.ok(!gc.packets.some(p => p.type === 'key' && p.code === 'Enter'));
+    await gp.getByRole('button',{name:'MoOS commands',exact:true}).click();
+    gc.packets.length = 0;
     await gp.getByRole('button',{name:'Overview',exact:true}).click();
     assert.deepEqual(gc.packets.filter(p => p.type === 'combo').map(p => p.keys), [['Meta','w']]);
 
     // Frame rate is its own choice on top of the resolution, and the readout follows it.
     await gp.getByRole('button',{name:'Settings',exact:true}).click();
     await gp.getByRole('tab',{name:'Picture'}).click();
+    assert.match(await gp.locator('.live-main').innerText(), /640×360/);
     await gp.getByRole('button',{name:/^Sharp/}).click();
     gc.packets.length = 0;
     await gp.getByRole('button',{name:'60 fps',exact:true}).click();

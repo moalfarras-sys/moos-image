@@ -5,7 +5,7 @@
 #   sudo moos-cloud-desktop off
 #        moos-cloud-desktop status
 #        moos-cloud-desktop doctor [user]
-#        moos-cloud-desktop display [phone|desk|WIDTHxHEIGHT]
+#        moos-cloud-desktop display [phone|desk|WIDTHxHEIGHT] or display live-phone|live-desk
 #   sudo moos-cloud-desktop grant-input <user> [donor]
 #
 # WHY THIS IS A COMMAND AND NOT A DEFAULT
@@ -1037,15 +1037,79 @@ display_size_in() {
     sed -n -E 's/^ExecStart=.* --width ([0-9]+) --height ([0-9]+).*/\1x\2/p' "$1" | tail -n 1
 }
 
-# What the compositor that is running NOW was started with, or nothing when that cannot be read.
-display_size_running() {
-    local pid
-    pid="$(systemctl --user show plasma-kwin_wayland.service -p MainPID --value 2>/dev/null || true)"
-    case "$pid" in ''|0|*[!0-9]*) return 0 ;; esac
-    [ -r "/proc/${pid}/cmdline" ] || return 0
-    tr '\0' ' ' < "/proc/${pid}/cmdline" \
-        | sed -n -E 's/.* --width ([0-9]+) --height ([0-9]+).*/\1x\2/p'
+# KWin may restore another mode after launch. Only operate on one virtual output.
+display_session() {
+    python3 - "$@" <<'PYSCREEN'
+import json
+import subprocess
+import sys
+
+
+def doctor(*args):
+    return subprocess.run(["kscreen-doctor", *args], capture_output=True,
+                          timeout=4, check=True, text=True).stdout
+
+
+def read_screen():
+    screen, = json.loads(doctor("-j"))["outputs"]
+    if not (screen["enabled"] and screen["connected"] and screen["name"].startswith("Virtual-")):
+        raise ValueError("expected one active virtual screen")
+    return screen
+
+
+def pixels(screen):
+    return (screen["size"]["width"], screen["size"]["height"])
+
+
+def apply(target):
+    screen = read_screen()
+    if not target:
+        print("%dx%d" % pixels(screen))
+        return
+    name = screen["name"]
+    prefix = "output." + name
+    old = screen["currentModeId"]
+    scale = screen["scale"]
+    if pixels(screen) == target and scale == 1:
+        print("%dx%d" % target)
+        return
+
+    def current():
+        result = read_screen()
+        if result["name"] != name or result["id"] != screen["id"]:
+            raise ValueError("output changed")
+        return result
+
+    def find(output):
+        return next((m["id"] for m in output["modes"] if pixels(m) == target), None)
+
+    mode = find(screen)
+    try:
+        if mode is None:
+            doctor(prefix + ".addCustomMode.%d.%d.60000.reduced" % target)
+            mode = find(current())
+        if mode is None:
+            raise ValueError("mode unavailable")
+        doctor(f"{prefix}.mode.{mode}", prefix + ".scale.1")
+        result = current()
+        if pixels(result) != target or result["scale"] != 1:
+            raise ValueError("mode verification failed")
+        print("%dx%d" % target)
+    except Exception:
+        result = current()
+        if result["currentModeId"] != old or result["scale"] != scale:
+            doctor(f"{prefix}.mode.{old}", f"{prefix}.scale.{scale}")
+        raise
+
+
+try:
+    apply({"live-phone": (1280, 720), "live-desk": (1920, 1080)}[sys.argv[1]]
+          if len(sys.argv) > 1 else None)
+except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+    sys.exit(1)
+PYSCREEN
 }
+
 
 cmd_display() {
     [ "$(id -u)" != 0 ] \
@@ -1057,13 +1121,16 @@ cmd_display() {
 
     if [ -z "$want" ]; then
         local running
-        running="$(display_size_running)"
+        running="$(display_session || true)"
         if [ -n "$running" ] && [ "$running" != "$current" ]; then
-            printf '  desktop size: %s now, %s from the next sign-in\n' "$running" "$current"
+            printf '  desktop size: %s now, %s configured for the next sign-in\n' "$running" "$current"
+        elif [ -z "$running" ]; then
+            printf '  desktop size: %s from the next sign-in (live size unavailable)\n' "$current"
         else
             printf '  desktop size: %s\n' "$current"
         fi
         local sent
+        current="${running:-$current}"
         sent="$(python3 - "${XDG_STATE_HOME:-${HOME}/.local/state}/moos-visual-tier.json" <<'PYBUDGET' 2>/dev/null || true
 import json, sys
 try:
@@ -1075,17 +1142,21 @@ PYBUDGET
         case "$sent" in
             ''|*[!0-9]*) ;;
             *)  if [ "${current%x*}" -le "$sent" ]; then
-                    note "Mawj on Auto sends ${sent} px wide here: this desktop arrives 1:1, pixel for pixel."
+                    note "Mawj Auto budget: ${sent} px wide. This size can fit 1:1."
                 else
-                    note "Mawj on Auto sends ${sent} px wide here: this desktop is scaled down to fit, which softens small text."
+                    note "Mawj Auto budget: ${sent} px wide. This size may be scaled down."
                 fi ;;
         esac
-        note "phone  1280x720   sent as it is drawn: sharper on a phone, more frames for less work"
+        note "phone  1280x720   smaller desktop for a phone, more frames for less work"
         note "desk   1920x1080  more room: for a laptop or desktop browser with the quality set to Sharp"
         return 0
     fi
 
     case "$want" in
+        live-phone|live-desk)
+            size="$(display_session "$want")" || die "cannot verify the live mode on a single virtual screen"
+            ok "live desktop: ${size} at 100%"
+            return 0 ;;
         phone) size=1280x720 ;;
         desk)  size=1920x1080 ;;
         *)     size="$want" ;;
@@ -1106,8 +1177,8 @@ PYBUDGET
     [ "$(display_size_in "$file")" = "$size" ] || die "could not write ${size} into ${file}"
     systemctl --user daemon-reload >/dev/null 2>&1 || true
     ok "the desktop will be ${size} from the next sign-in"
-    note "Nothing was restarted, so nothing you have open was closed. It is ${current} until this"
-    note "account signs in again or the machine restarts; Mawj reconnects by itself."
+    note "Nothing was restarted, so nothing you have open was closed. The launch setting applies when this"
+    note "account signs in again. KWin can restore a different live mode."
 }
 
 case "${1:-status}" in

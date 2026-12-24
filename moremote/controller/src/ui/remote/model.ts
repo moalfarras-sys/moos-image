@@ -37,6 +37,8 @@ export interface RemoteModel {
   codec: "jpeg" | "h264";
   weak: boolean;
   clipboardOk: boolean;
+  decoded: { w: number; h: number } | null;
+  startMira: ((action: HostAction, draft: string) => void) | null;
   stream: { width: number; fps: number; quality: number };
   hostEncode: HostEncode | null;
   deviceHints: DeviceHints;
