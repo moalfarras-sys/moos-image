@@ -78,9 +78,18 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
             for prompt in ('اضبط الشاشة الافتراضية الآن على 1280×720', 'Set virtual screen to 1920×1080 now'):
                 result = await assistant.ask(prompt, self.emit)
                 self.assertEqual(result['route'], 'router')
+                self.assertEqual(result['status'], 'pending')
                 self.assertEqual(result['tools'][0]['status'], 'pending')
             self.assertEqual(execute.call_count, 2)
         self.assertEqual([c['args']['value'] for c in cards], ['live-phone', 'live-desk'])
+        self.assertEqual(client.models.calls, [])
+
+    async def test_mawj_health_is_local_in_both_languages(self):
+        client = FakeClient([])
+        assistant = brain.TextBrain(client=client)
+        with patch('moai_tools.health', return_value={'status': 'ok', 'summary': 'سليم', 'summary_en': 'Healthy'}):
+            for prompt, expected in (('افحص حالة النظام', 'سليم'), ('Check system health', 'Healthy')):
+                self.assertEqual((await assistant.ask(prompt, self.emit))['reply'], expected)
         self.assertEqual(client.models.calls, [])
 
     async def test_mawj_window_list_is_local_and_respects_tool_scope(self):

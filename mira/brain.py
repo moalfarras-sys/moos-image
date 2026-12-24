@@ -609,8 +609,8 @@ class TextBrain:
                 labels = [str(w.get('title') or w.get('app') or '—') for w in result['windows']]
                 title = 'Open windows' if ctx.lang == 'en' else 'النوافذ المفتوحة'
                 reply = f'{title} ({len(labels)})' + ''.join('\n• ' + label for label in labels)
-            return {'status': 'ok' if result['status'] in ('ok', 'pending') else 'error',
-                    'route': 'router', 'reply': reply}
+            status = result['status'] if result['status'] in ('ok', 'pending') else 'error'
+            return {'status': status, 'route': 'router', 'reply': reply}
         try:
             async with asyncio.timeout(ASK_TIMEOUT_S):
                 models = self._models()
