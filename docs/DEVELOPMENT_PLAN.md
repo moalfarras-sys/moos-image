@@ -165,7 +165,7 @@ Its import trace charged 17.21 seconds to ESPHome and 4.34 seconds to the HTTP
 server on a computer without a paired Echo. Load these only for a paired device.
 Repeat both boots of the desktop disk with the same time limit before promotion.
 
-Dec24 P2.17. On signed ARM and x86 verify Mawj → Mira in both languages, display approval and cancellation, reconnect and KScreen readback after login. Confirm physical screens stay unchanged.
+Dec24 P2.17. On signed ARM and x86 verify Mawj → Mira in both languages, display approval and cancellation, reconnect and KScreen readback after login. Check the installed desktop MCP with local deny and one approved window action. Confirm physical screens stay unchanged.
 
 Nov21 P2.17. The owner uses Mawj (موج) as the daily phone/browser connection.
 Keep the existing account, pre-login boundary, routes and pairing through the

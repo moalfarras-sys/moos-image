@@ -1,6 +1,6 @@
 # Working on MoOS — read this first
 
-**Mawj display checks.** Compare KScreen live pixels, the configured launch mode and the decoded frame separately. Keep reviewed Mira suggestions local, unlocked and outside the greeter. Rebuild the controller and test the shipped bundle.
+**Mawj display checks.** Compare KScreen live pixels, the configured launch mode and the decoded frame separately. Keep moos-station read-only and desktop MCP opt-in. Keep reviewed Mira suggestions local, unlocked and outside the greeter. Rebuild the controller and test the shipped bundle.
 
 **A touch trigger needs an input provider.** On signed 1256 a deleted personal InputMethod left KWin unavailable after the cover detached. Read available, mode, visible and physical presence separately. Preserve chosen input methods, Never, lock and Remote policy. A connected receiver can outlive its keyboard. Check suppression with either cover or receiver and touch-only activation with neither, including during Mawj control. Keep the About jump on the single Settings task. Keep About directly reachable through its own native module and the shared status backend.
 
