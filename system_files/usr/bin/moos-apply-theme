@@ -471,7 +471,8 @@ set -uo pipefail
 # 221: load Island alerts only after the panel notification applet is ready.
 # 222: open native power management directly from the panel battery.
 # 223: publish the battery description through the clock tooltip binding.
-THEME_REV=223
+# 224: label reviewed virtual display changes in the Island.
+THEME_REV=224
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}"
 mkdir -p "$state_dir" 2>/dev/null || true
 marker="${state_dir}/moos-ui2-theme-applied.v${THEME_REV}"

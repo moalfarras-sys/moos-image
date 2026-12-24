@@ -1,5 +1,7 @@
 """Desktop MCP must refuse by default. Never talk to the owner's session from CI."""
 import json
+import os
+from types import SimpleNamespace
 from pathlib import Path
 import runpy
 import subprocess
@@ -17,7 +19,25 @@ def answer(text, code=0):
     return subprocess.CompletedProcess([], code, stdout=text, stderr='')
 
 
+class SessionEnvironment(unittest.TestCase):
+    def test_minimal_client_environment_recovers_only_display_fields(self):
+        manager = answer("WAYLAND_DISPLAY=wayland-7\nDISPLAY=:2\nOTHER_SECRET=private\nXDG_SESSION_TYPE=wayland")
+        with patch.dict(os.environ, {}, clear=True), patch("os.getuid", return_value=1234), \
+                patch("os.path.isdir", return_value=True), patch("os.stat", return_value=SimpleNamespace(st_uid=1234)), \
+                patch("subprocess.run", return_value=manager):
+            env = api["desktop_environment"]()
+        self.assertEqual(env["DBUS_SESSION_BUS_ADDRESS"], "unix:path=/run/user/1234/bus")
+        self.assertEqual(env["WAYLAND_DISPLAY"], "wayland-7")
+        self.assertEqual(env["DISPLAY"], ":2")
+        self.assertNotIn("OTHER_SECRET", env)
+
+
 class DesktopTools(unittest.TestCase):
+    def setUp(self):
+        mocked = patch.dict(scope, desktop_environment=lambda: {"PATH": "/usr/bin:/bin"})
+        mocked.start()
+        self.addCleanup(mocked.stop)
+
     def test_stdio(self):
         requests = [{'jsonrpc': '2.0', 'id': n, 'method': method} for n, method in
                     enumerate(('initialize', 'tools/list', 'ping'))]

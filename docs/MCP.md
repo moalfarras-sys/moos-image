@@ -297,7 +297,7 @@ Keep the default `moos-station` diagnostics read-only. To opt in on an image
 that ships the desktop tool, run `codex mcp add moos-desktop -- /usr/bin/moos-desktop-mcp`.
 Start a fresh client session. Remove it with `codex mcp remove moos-desktop`.
 
-The state tool reads screen geometry. For each action, including listing window
+Clients with a minimal environment resolve the current user’s session bus and display through the user manager. The state tool reads screen geometry. For each action, including listing window
 titles, the owner selects Allow once in the desktop dialog. Deny is selected
 initially. A locked or unavailable session refuses access. The server delegates
 fixed operations to installed moos-control with user privileges. It accepts no

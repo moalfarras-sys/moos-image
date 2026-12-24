@@ -12,6 +12,8 @@ APP = r"[A-Za-z0-9][A-Za-z0-9._-]{2,254}"
 ACTIONS = {
     "list_windows": ("List window titles and IDs • عرض عناوين النوافذ ومعرّفاتها", ["windows"]),
     "overview": ("Show windows • نظرة عامة", ["window", "overview"]),
+    "thirds": ("Arrange in thirds • تقسيم إلى ثلاثة", ["arrange", "thirds"]),
+    "quarters": ("Arrange in quarters • تقسيم إلى أربعة", ["arrange", "quarters"]),
     "split": ("Arrange windows • ترتيب النوافذ", ["arrange", "halves"]),
     "next_desktop": ("Next desktop • سطح المكتب التالي", ["desktop", "next"]),
     "previous_desktop": ("Previous desktop • سطح المكتب السابق", ["desktop", "previous"]),
@@ -21,6 +23,9 @@ ACTIONS = {
     "desk": ("Virtual screen 1920×1080 at 100% • دقة الشاشة الافتراضية", ["desktop-size", "live-desk"]),
     "open_app": ("Launch installed app • فتح تطبيق مثبّت", ["open"]),
     "focus": ("Focus window • تنشيط نافذة", ["window-do", "focus"]),
+    "fullscreen": ("Full screen • ملء الشاشة", ["window-do", "fullscreen"]),
+    "exit_fullscreen": ("Exit full screen • مغادرة ملء الشاشة", ["window-do", "exit-fullscreen"]),
+    "unmaximize": ("Undo maximize • إلغاء التكبير", ["window-do", "unmaximize"]),
     "maximize": ("Maximize window • تكبير نافذة", ["window-do", "maximize"]),
     "minimize": ("Minimize window • تصغير نافذة", ["window-do", "minimize"]),
     "restore": ("Restore window • استعادة نافذة", ["window-do", "restore"]),
@@ -40,9 +45,34 @@ TOOLS = [
 ]
 
 
+def desktop_environment():
+    """Some stdio clients pass only HOME, PATH and LANG. Resolve only our own seat."""
+    env = {**os.environ, "PATH": "/usr/bin:/bin"}
+    uid = os.getuid()
+    runtime = f"/run/user/{uid}"
+    if uid == 0 or not os.path.isdir(runtime) or os.stat(runtime).st_uid != uid:
+        raise ValueError("No desktop runtime for this user")
+    env["XDG_RUNTIME_DIR"] = runtime
+    env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={runtime}/bus"
+    if not env.get("WAYLAND_DISPLAY") and not env.get("DISPLAY"):
+        # Ask the user's manager for the session it started. Never guess wayland-0
+        # or inherit another user's display. Only copy simple display identifiers.
+        manager = subprocess.run(["/usr/bin/systemctl", "--user", "show-environment"],
+                                 env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                                 timeout=3, text=True, errors="replace")
+        names = {"WAYLAND_DISPLAY": r"wayland-[0-9]+", "DISPLAY": r":[0-9]+(?:\.[0-9]+)?",
+                 "XDG_SESSION_TYPE": r"wayland|x11", "XDG_CURRENT_DESKTOP": "KDE"}
+        if manager.returncode == 0:
+            for line in manager.stdout.splitlines():
+                key, _, value = line.partition("=")
+                if key in names and re.fullmatch(names[key], value):
+                    env[key] = value
+    return env
+
+
 def run(argv, timeout):
     return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
-                          text=True, env={**os.environ, "PATH": "/usr/bin:/bin"})
+                          text=True, env=desktop_environment())
 
 
 def unlocked():
@@ -74,9 +104,12 @@ def call(name, args):
         label += "\n" + target
     elif set(args) != {"action"}:
         raise ValueError("Unexpected arguments")
-    permission = run(["/usr/bin/kdialog", "--title", "MoOS · Desktop agent · وكيل سطح المكتب",
-                      "--radiolist", label, "deny", "Deny • رفض", "on",
-                      "allow", "Allow once • سماح لمرة واحدة", "off"], 45)
+    try:
+        permission = run(["/usr/bin/kdialog", "--title", "MoOS · Desktop agent · وكيل سطح المكتب",
+                          "--radiolist", label, "deny", "Deny • رفض", "on",
+                          "allow", "Allow once • سماح لمرة واحدة", "off"], 45)
+    except subprocess.TimeoutExpired:
+        raise ValueError("Approval expired. No action taken.") from None
     if permission.returncode or permission.stdout.strip() != "allow" or not unlocked():
         raise ValueError("Not approved or screen locked")
     result = run(["/usr/bin/moos-control", *command], 35)
