@@ -951,6 +951,10 @@ class WindowTest(unittest.TestCase):
             pump(0.2)
             self.assertEqual(controller.copied, [])              # nothing under the drawer was reached
             self.assertEqual(chat.property('contentY'), y)       # nor scrolled
+            # A late reply must also wait for the drawer to close before following it.
+            controller._add('mira', 'جواب جديد ' * 14, persist=False)
+            pump(0.3)
+            self.assertEqual(chat.property('contentY'), y)
             # the keyboard stays out of the hidden conversation too
             QMetaObject.invokeMethod(visible(root, 'chatSearch'), 'forceActiveFocus')
             for key, modifier in [(Qt.Key_Backtab, Qt.ShiftModifier)] * 6 + [(Qt.Key_Tab, Qt.NoModifier)] * 14:
@@ -960,6 +964,7 @@ class WindowTest(unittest.TestCase):
         finally:
             close_drawer(root, panel)
         self.assertTrue(chat.property('enabled'))
+        self.assertTrue(pump(5, lambda: chat.property('atYEnd')), 'following did not resume')
         # with the drawer closed a right-click copies again (the gate above can fail)
         entry = QPoint(int(scene_rect(chat).center().x()), int(scene_rect(chat).bottom() - 40))
         QTest.mouseClick(root, Qt.RightButton, Qt.NoModifier, entry)

@@ -875,6 +875,27 @@ try {
     console.log('PASS: Glass Console modes, pad zone, desktop commands, frame rate, sticky keys and Windows host');
   }
 
+  // A local draft must not survive lock, unknown lock state, or an input revocation.
+  const arabic = await viewer({viewport:{width:393,height:852},isMobile:true,hasTouch:true,
+    reducedMotion:'reduce'}, 'touch', 'ar');
+  const ar = arabic.page;
+  for (const state of [{type:'hostState',locked:true}, {type:'hostState'}, {type:'inputState',ready:false}]) {
+    await ar.getByRole('button',{name:'أوامر MoOS',exact:true}).click();
+    arabic.packets.length = 0;
+    await ar.getByRole('button',{name:'اضبط الشاشة الافتراضية الآن على 1920×1080',exact:true}).click();
+    const draft = ar.locator('.mira-draft');
+    await draft.waitFor();
+    const socket = arabic.sockets.at(-1);
+    socket.send(JSON.stringify(state));
+    await draft.waitFor({state:'detached',timeout:3000});
+    socket.send(JSON.stringify({type:'hostState',locked:false}));
+    socket.send(JSON.stringify({type:'inputState',ready:true,secureText:true}));
+    await ar.waitForTimeout(100);
+    assert.equal(await draft.count(),0);
+    assert.ok(!arabic.packets.some(p => p.type === 'text' || (p.type === 'key' && p.code === 'Enter')));
+  }
+  console.log('PASS: Arabic Mira display drafts expire on lock, unknown lock and loss of input');
+
   for (const language of ['ar', 'en']) {
     const greeter = await viewer({viewport:{width:393,height:852},isMobile:true,hasTouch:true,
       reducedMotion:'reduce'}, 'touch', language, false, 'off', null, 'default', false, null, 'KWin EIS', true);
