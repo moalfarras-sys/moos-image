@@ -210,7 +210,13 @@ def outputs():
 
 
 def foreground():
-    screen, = outputs()
+    screens = outputs()
+    if any(type(output.get("enabled")) is not bool for output in screens):
+        raise ValueError("Unknown display state")
+    active = [output for output in screens if output["enabled"]]
+    if len(active) != 1:
+        raise ValueError("One active display required")
+    screen = active[0]
     if not (screen["enabled"] is True and screen["connected"] is True and
             screen["rotation"] == 1 and screen["pos"] == {"x": 0, "y": 0}):
         raise ValueError("One upright display required")

@@ -33,6 +33,18 @@ class SessionEnvironment(unittest.TestCase):
         self.assertNotIn("OTHER_SECRET", env)
 
 
+class DisplaySelection(unittest.TestCase):
+    def test_ignore_only_explicitly_disabled_outputs(self):
+        active = dict(enabled=True, connected=True, rotation=1, pos={"x": 0, "y": 0})
+        for other, reason in (({"enabled": False}, "No foreground application"),
+                              (active, "One active display"), ({"enabled": 0}, "Unknown display"),
+                              ({}, "Unknown display")):
+            with patch.dict(scope, outputs=lambda: [other, active],
+                            run=Mock(return_value=answer('{"data":""}'))):
+                with self.assertRaisesRegex(ValueError, reason):
+                    api["foreground"]()
+
+
 class DesktopTools(unittest.TestCase):
     def setUp(self):
         mocked = patch.dict(scope, permissions=lambda: api["ASK"], desktop_environment=lambda: {"PATH": "/usr/bin:/bin"})

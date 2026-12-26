@@ -377,3 +377,34 @@ For browser forms and Arabic text use the separate isolated Chrome DevTools
 server documented above. A client expecting an existing debugging port needs
 that browser running. The repository's isolated launch avoids a persistent
 listener and does not inherit personal cookies.
+
+#### Local editor profiles
+
+Run the following from the source checkout on a signed-in MoOS workstation
+with the installed desktop tool. Choose only the clients you use. The first
+command previews changes. Review the profile names before adding `--apply`.
+
+```sh
+python3 scripts/register-desktop-agent.py copilot vscode cursor roo gemini antigravity
+```
+
+Copilot uses its native user configuration and VS Code uses its editor-managed
+profile. The script keeps unrelated keys, refuses conflicting definitions,
+links, duplicate keys and JSON with comments, and leaves client trust decisions
+to the owner. Reload the client to discover new tools. The desktop launcher
+lets you change access at any time.
+
+For a separate **visible** browser install the reviewed launcher at a stable
+user path and add `--browser "$HOME/.local/bin/moos-browser-mcp"` to the preview
+and apply commands. This requires Node/npm, native Wayland and a working
+Chromium from `just mcp-setup` or `MOOS_CHROME`.
+
+```sh
+install -Dm700 scripts/moos-browser-mcp "$HOME/.local/bin/moos-browser-mcp"
+python3 scripts/register-desktop-agent.py copilot vscode --browser "$HOME/.local/bin/moos-browser-mcp" --apply
+```
+
+The optional `moos-browser` server launches Chrome DevTools MCP 1.17.0
+in a fresh profile. It does not attach to personal tabs. Its browser tools
+are controlled by the requesting client's MCP settings, independently of
+desktop grants. Remove the corresponding server entries there to disconnect.
