@@ -309,11 +309,12 @@ when switching to the shipped executable. No system service is installed.
 #### Owner permissions
 
 Open **Desktop Agent Permissions** (صلاحيات وكيل سطح المكتب) from the app
-launcher, or run `moos-desktop-mcp --permissions` locally. Keep Enable checked
-and select the ongoing grants you want. Each unchecked permission still asks
-every time. Uncheck Enable and save to stop all desktop MCP tools, including
-state. Cancel leaves the previous choice intact. The setting applies to **all
-local clients of this server under your account**, including future sessions.
+launcher, or run `moos-desktop-mcp --permissions` locally. Choose **Allow all desktop
+tools** or **Don’t allow** and save. Allow persists for all three permissions.
+Don’t allow stops every desktop MCP tool, including state. Cancel preserves
+the previous choice. Legacy partial grants stay partial until an explicit
+selection. The setting applies to **all local clients of this server under
+your account**, including future sessions.
 Only give ongoing access on a trusted account. A client may send screenshots
 to a remote model. The three permissions cover distinct operations.
 

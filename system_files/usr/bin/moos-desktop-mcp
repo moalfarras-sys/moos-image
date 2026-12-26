@@ -125,6 +125,7 @@ if INPUT_ENABLED:
 POLICY = Path.home() / ".config/moos/desktop-agent.json"
 SCOPES = ("actions", "screen", "input")
 ASK = frozenset({"enabled"})
+FULL = ASK.union(SCOPES)
 PORTALS = {}
 
 
@@ -154,30 +155,30 @@ def configure():
     if os.getuid() == 0 or not unlocked():
         return 1
     current = permissions()
-    choices = {"enabled": "تفعيل الوكيل • Enable desktop agent",
-               "actions": "السماح دائماً بالتطبيقات والنوافذ والإعدادات • Always allow desktop actions",
-               "screen": "مشاركة الشاشة كاملة دائماً • Always share the entire screen",
-               "input": "السماح دائماً بالكيبورد والماوس • Always allow keyboard and mouse"}
-    args = ["/usr/bin/kdialog", "--title", "صلاحيات وكيل سطح المكتب • Desktop agent permissions",
+    full = current == FULL
+    args = ["/usr/bin/kdialog", "--title", "صلاحيات وكيل سطح المكتب • Desktop Agent Permissions",
             "--ok-label", "حفظ • Save", "--cancel-label", "إلغاء • Cancel",
-            "--separate-output", "--checklist",
-            "تنطبق على كل وكلاء هذا الحساب. ألغِ التفعيل لإيقاف الجميع.\n"
-            "حدّد الصلاحيات الدائمة فقط. سيُطلب إذنك للباقي.\n"
-            "Applies to all local agents on this account. Uncheck Enable to stop all.\n"
-            "Select ongoing permissions. Other actions ask each time."]
-    for name, label in choices.items():
-        args.extend([name, label, "on" if name in current else "off"])
-    result = run(args, 300)
-    if result.returncode or not unlocked():
+            "--radiolist",
+            "السماح يشمل كل وكلاء هذا الحساب حتى تغيّر اختيارك.\n"
+            "مشاركة الشاشة كاملة، التحكم بالتطبيقات والنوافذ والإعدادات، والكيبورد والماوس.\n"
+            "All local agents on this account can share the entire screen, control apps,\n"
+            "windows and settings, and use the keyboard and mouse until you revoke access.",
+            "off", "عدم السماح • Don’t allow", "off" if full else "on",
+            "all", "السماح بكل أدوات الوكيل • Allow all desktop tools", "on" if full else "off"]
+    try:
+        result = run(args, 300)
+    except subprocess.TimeoutExpired:
         return 1
-    selected = set(result.stdout.splitlines())
-    if not selected <= choices.keys():
+    decision = result.stdout.strip()
+    if (result.returncode or decision not in ("off", "all") or not unlocked()
+            or permissions() != current):
         return 1
+    selected = FULL if decision == "all" else frozenset()
     POLICY.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if POLICY.parent.is_symlink() or POLICY.parent.stat().st_uid != os.getuid():
         return 1
     with tempfile.NamedTemporaryFile(dir=POLICY.parent, delete=False) as tmp:
-        tmp.write(json.dumps(sorted(selected) if "enabled" in selected else []).encode())
+        tmp.write(json.dumps(sorted(selected)).encode())
     os.replace(tmp.name, POLICY)
     return 0
 

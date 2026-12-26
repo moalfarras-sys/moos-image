@@ -119,15 +119,31 @@ class LocalPermissions(unittest.TestCase):
         self.path.symlink_to(self.path.parent / "missing")
         self.assertFalse(api["permissions"]())
 
+    def test_binary_choice_never_promotes_partial_grants_or_unknown_answers(self):
+        self.path.write_text('["enabled", "input"]')
+        self.path.chmod(0o600)
+        previous = self.path.read_bytes()
+        for result in (answer("all", 1), answer(""), answer("all\noff"), answer("enabled")):
+            with patch.dict(scope, run=Mock(return_value=result)):
+                self.assertEqual(api["configure"](), 1)
+                args = scope["run"].call_args.args[0]
+                self.assertIn("--radiolist", args)
+                self.assertEqual(args[-6::3], ["off", "all"])
+                self.assertEqual(args[-4::3], ["on", "off"])
+                self.assertEqual(self.path.read_bytes(), previous)
+        with patch.dict(scope, run=Mock(return_value=answer("all")), unlocked=Mock(side_effect=[True, False])):
+            self.assertEqual(api["configure"](), 1)
+        self.assertEqual(self.path.read_bytes(), previous)
+
     def test_local_settings_cancel_disable_and_revoke(self):
-        with patch.dict(scope, run=Mock(return_value=answer("enabled\nactions\n"))):
+        with patch.dict(scope, run=Mock(return_value=answer("all\n"))):
             self.assertEqual(api["configure"](), 0)
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(api["permissions"](), {"enabled", "actions"})
+        self.assertEqual(api["permissions"](), api["FULL"])
         with patch.dict(scope, run=Mock(return_value=answer("", 1))):
             self.assertNotEqual(api["configure"](), 0)
-        self.assertEqual(api["permissions"](), {"enabled", "actions"})
-        with patch.dict(scope, run=Mock(return_value=answer("input"))):
+        self.assertEqual(api["permissions"](), api["FULL"])
+        with patch.dict(scope, run=Mock(return_value=answer("off"))):
             self.assertEqual(api["configure"](), 0)
         with patch.dict(scope, run=Mock(), approve=Mock()):
             for name in ("desktop_action", "desktop_state", "desktop_view", "desktop_input"):
