@@ -125,11 +125,12 @@ class InputReview(unittest.TestCase):
         self.assertEqual(self.actions, [(None, (100, 50), (600, 400), "left"), ("Tab", None, (600, 400), None)])
 
     def test_review_names_one_pointer_action_and_rejects_mixed_arguments(self):
-        for pointer in ("left", "right", "scroll_up", "scroll_down"):
+        for pointer in ("left", "right", "move", "scroll_up", "scroll_down", "scroll_left", "scroll_right"):
             self.arm()
             labels = []
             with patch.dict(scope, approve=labels.append):
                 call("desktop_input", {"frame": "token", "x": 150, "y": 75, "pointer": pointer})
+                self.assertIsNone(scope["frame"])
             self.assertEqual(len(labels), 1)
             self.assertIn(api["POINTER"][pointer], labels[0])
             self.assertEqual(self.actions[-1], (None, (100, 50), (600, 400), pointer))
@@ -138,7 +139,72 @@ class InputReview(unittest.TestCase):
             self.arm()
             with self.assertRaises(ValueError):
                 call("desktop_input", dict(frame="token", **args))
-        self.assertEqual(len(self.actions), 4)
+        self.assertEqual(len(self.actions), 7)
+
+    @patch("time.sleep")
+    def test_frame_metadata_uses_original_pixels(self, _):
+        self.image.width, self.image.height = 900, 600
+        self.image.save = lambda data, format: data.write(b"fixture")
+        metadata = json.loads(call("desktop_view", {})[0]["text"])
+        self.assertEqual((metadata["width"], metadata["height"]), (900, 600))
+        self.assertEqual(metadata["expiresInSeconds"], 120)
+        call("desktop_input", {"frame": metadata["frame"], "x": 150, "y": 75, "pointer": "move"})
+        self.assertEqual(self.actions, [(None, (100, 50), (600, 400), "move")])
+
+    @patch("time.sleep")
+    def test_motion_only_wheel_axes_and_focus_guard(self, _):
+        events = []
+        def send(method, signature, args):
+            events.append((method, args[-2:]))
+
+        def pointer(action):
+            events.clear()
+            api["send_pointer"](send, "session", 1, (100., 50.), action, self.target)
+
+        motion = ("NotifyPointerMotionAbsolute", (100., 50.))
+        pointer("move")
+        self.assertEqual(events, [motion])
+        for action, expected in (("scroll_up", (0, -1)), ("scroll_down", (0, 1)),
+                                 ("scroll_left", (1, -1)), ("scroll_right", (1, 1))):
+            pointer(action)
+            self.assertEqual(events, [motion, ("NotifyPointerAxisDiscrete", expected)])
+        for action in api["POINTER"]:
+            self.focus = ("other",)
+            with self.assertRaises(ValueError):
+                pointer(action)
+            self.assertEqual(events, [motion])
+            self.focus = self.target
+            with patch.dict(scope, unlocked=lambda: False), self.assertRaises(ValueError):
+                pointer(action)
+            self.assertEqual(events, [motion])
+
+    def test_shortcut_review_and_release_order(self):
+        labels, events = [], []
+        def send(method, signature, args):
+            self.assertEqual(method, "NotifyKeyboardKeycode")
+            events.append(args[-2:])
+        for key, (modifier, code) in api["SHORTCUTS"].items():
+            self.arm()
+            with patch.dict(scope, approve=labels.append):
+                call("desktop_input", {"frame": "token", "key": key})
+                self.assertIsNone(scope["frame"])
+            self.assertIn(key, labels[-1])
+            api["send_key"](send, "session", self.actions[-1][0], self.target)
+            self.assertEqual(events[-4:], [(modifier, 1), (code, 1), (code, 0), (modifier, 0)])
+
+    def test_release_modifier_on_focus_change_lock_or_delivery_error(self):
+        for reason in ("focus", "lock", "modifier", "key", "release"):
+            events = []
+            def send(method, signature, args):
+                events.append(args[-2:])
+                if len(events) == {"modifier": 1, "key": 2, "release": 3}.get(reason):
+                    raise OSError("portal error")
+            self.focus = ("other",) if reason == "focus" else self.target
+            with patch.dict(scope, unlocked=lambda: reason != "lock"):
+                with self.assertRaises((ValueError, OSError)):
+                    api["send_key"](send, "session", "Ctrl+F", self.target)
+            expected = [(33, 1), (33, 0)] if reason in ("key", "release") else []
+            self.assertEqual(events, [(29, 1), *expected, (29, 0)])
 
     def test_invalid_requests_consume_frame(self):
         for args in ({"key": "Ctrl+V"}, {"key": "Enter", "text": "cmd"}, {"x": True, "y": 30},

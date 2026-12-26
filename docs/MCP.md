@@ -322,15 +322,25 @@ content before approving. The server keeps a fingerprint of the foreground
 window and a single-use token for up to 120 seconds. Use the returned frame
 immediately with `desktop_input`, for example with `key` set to `Tab` or with
 integer `x` and `y` in original image pixels. With coordinates, `pointer`
-accepts `left` (default), `right`, `scroll_up` and `scroll_down`. The wheel
-moves one step per approval. Another tool call invalidates it.
+accepts `left` (default), `right`, `move`, `scroll_up`, `scroll_down`,
+`scroll_left` and `scroll_right`. Use `move` to hover without clicking.
+The wheel moves one step per approval. Another tool call invalidates the frame.
+Use the returned `width` and `height` to map a resized preview back to
+original image pixels. The server handles display scaling.
+
+The `key` field also accepts one fixed shortcut per approval. Use
+`Shift+Tab` for reverse focus, `Ctrl+Tab` for cycling tabs, `Ctrl+F` for
+find, `Ctrl+L` for the address bar and `Alt+Left` or `Alt+Right` for history.
+These are physical keys. The active application and keyboard layout determine
+their effect. Check the target before approving. The server checks focus
+again after pressing the modifier and attempts release even on failure.
 
 Review the app and event locally and respond to the desktop portal. A changed
 window, moving content, multiple windows for one app, unsupported monitor
 geometry or missing portal metadata can cause refusal. Input requires one
 upright output and the MoOS keyboard policy service. Desktop events are global.
 Keep the target still until the call completes. Inspect the result again before
-continuing. The portal connection closes after one key, click or wheel step.
+continuing. The portal connection closes after each reviewed action.
 There is no arbitrary command, clipboard, typing or password API here.
 
 For browser forms and Arabic text use the separate isolated Chrome DevTools
