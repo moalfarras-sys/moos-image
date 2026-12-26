@@ -297,7 +297,7 @@ Keep the default `moos-station` diagnostics read-only. To opt in on an image
 that ships the desktop tool, run `codex mcp add moos-desktop -- /usr/bin/moos-desktop-mcp`.
 Start a fresh client session. Remove it with `codex mcp remove moos-desktop`.
 
-Clients with a minimal environment resolve the current user’s session bus and display through the user manager. The state tool reads screen geometry. For each action, including listing window
+Clients with a minimal environment resolve the current user’s session bus and display through the user manager. The state tool reads screen geometry. By default, for each action, including listing window
 titles, the owner selects Allow once in the desktop dialog. Deny is selected
 initially. A locked or unavailable session refuses access. The server delegates
 fixed operations to installed moos-control with user privileges. It accepts no
@@ -305,6 +305,30 @@ shell command or input text. The live display profiles also need the updated
 moos-control and moos-cloud-desktop in the installed image. For local review
 register a versioned copy under ~/.local/lib/moos-review and remove that copy
 when switching to the shipped executable. No system service is installed.
+
+#### Owner permissions
+
+Open **Desktop Agent Permissions** (صلاحيات وكيل سطح المكتب) from the app
+launcher, or run `moos-desktop-mcp --permissions` locally. Keep Enable checked
+and select the ongoing grants you want. Each unchecked permission still asks
+every time. Uncheck Enable and save to stop all desktop MCP tools, including
+state. Cancel leaves the previous choice intact. The setting applies to **all
+local clients of this server under your account**, including future sessions.
+Only give ongoing access on a trusted account. A client may send screenshots
+to a remote model. The three permissions cover distinct operations.
+
+* Desktop actions include launching installed apps, listing window titles,
+  changing the virtual display profile and managing windows.
+* Sharing sends the entire screen, including other windows and notifications.
+* Input allows supported keyboard and pointer events after a fresh view.
+  The system portal still controls device and monitor grants.
+
+The local editor saves a private per-user file at
+`~/.config/moos/desktop-agent.json`. A missing file restores the original
+ask-each-time behavior. Invalid permissions or malformed data block access.
+There is no permission-writing MCP method. Restart old clients after upgrading
+the executable. Separate browser tools and other desktop services have their
+own access settings.
 
 #### Optional visual input for MCP clients
 
@@ -324,11 +348,11 @@ immediately with `desktop_input`, for example with `key` set to `Tab` or with
 integer `x` and `y` in original image pixels. With coordinates, `pointer`
 accepts `left` (default), `right`, `move`, `scroll_up`, `scroll_down`,
 `scroll_left` and `scroll_right`. Use `move` to hover without clicking.
-The wheel moves one step per approval. Another tool call invalidates the frame.
+The wheel moves one step per request. Another tool call invalidates the frame.
 Use the returned `width` and `height` to map a resized preview back to
 original image pixels. The server handles display scaling.
 
-The `key` field also accepts one fixed shortcut per approval. Use
+The `key` field also accepts one fixed shortcut per request. Use
 `Shift+Tab` for reverse focus, `Ctrl+Tab` for cycling tabs, `Ctrl+F` for
 find, `Ctrl+L` for the address bar and `Alt+Left` or `Alt+Right` for history.
 These are physical keys. The active application and keyboard layout determine
@@ -340,7 +364,12 @@ window, moving content, multiple windows for one app, unsupported monitor
 geometry or missing portal metadata can cause refusal. Input requires one
 upright output and the MoOS keyboard policy service. Desktop events are global.
 Keep the target still until the call completes. Inspect the result again before
-continuing. The portal connection closes after each reviewed action.
+continuing. The portal connection closes after each action by default.
+Ongoing input permission allows reuse of a live keyboard connection.
+The pointer also requires ongoing screen permission to reuse its monitor
+grant. Keyboard and pointer connections remain separate. No restore token is stored. Locking, revoking permissions
+or disconnecting closes idle grants. Each event still needs fresh pixels,
+matching foreground geometry and an unused frame.
 There is no arbitrary command, clipboard, typing or password API here.
 
 For browser forms and Arabic text use the separate isolated Chrome DevTools

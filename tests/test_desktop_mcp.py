@@ -5,9 +5,10 @@ from types import SimpleNamespace
 from pathlib import Path
 import runpy
 import subprocess
+import tempfile
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SERVER = Path(__file__).resolve().parents[1] / 'system_files/usr/bin/moos-desktop-mcp'
 api = runpy.run_path(str(SERVER))
@@ -34,7 +35,7 @@ class SessionEnvironment(unittest.TestCase):
 
 class DesktopTools(unittest.TestCase):
     def setUp(self):
-        mocked = patch.dict(scope, desktop_environment=lambda: {"PATH": "/usr/bin:/bin"})
+        mocked = patch.dict(scope, permissions=lambda: api["ASK"], desktop_environment=lambda: {"PATH": "/usr/bin:/bin"})
         mocked.start()
         self.addCleanup(mocked.stop)
 
@@ -67,13 +68,24 @@ class DesktopTools(unittest.TestCase):
 
     @patch('os.getuid', return_value=1000)
     def test_default_deny_cancel_and_lock_during_prompt(self, _):
-        for reply, active in ((answer('deny'), True), (answer('', 1), True), (answer('allow'), False)):
+        for reply, active, reason in ((answer('deny'), True, 'not granted'),
+                                      (answer('', 1), True, 'cancelled'),
+                                      (answer('allow'), False, 'locked after approval')):
             states = iter([True, active])
             with patch.dict(scope, unlocked=lambda: next(states)), patch('subprocess.run', return_value=reply) as run:
-                with self.assertRaises(ValueError):
+                with self.assertRaisesRegex(ValueError, reason):
                     call('desktop_action', {'action': 'phone'})
                 self.assertEqual(run.call_count, 1)
-                self.assertEqual(run.call_args.args[0][0], '/usr/bin/kdialog')
+                argv = run.call_args.args[0]
+                self.assertEqual(argv[0], '/usr/bin/kdialog')
+                self.assertEqual(argv[-6::3], ['deny', 'allow'])
+                self.assertEqual(argv[-4::3], ['on', 'off'])
+
+    def test_expired_dialog_does_not_execute(self):
+        with patch.dict(scope, run=Mock(side_effect=subprocess.TimeoutExpired("kdialog", 45))):
+            with self.assertRaisesRegex(ValueError, "Approval expired"):
+                api["approve"]("test")
+            self.assertEqual(scope["run"].call_count, 1)
 
     @patch('os.getuid', return_value=1000)
     def test_each_call_needs_its_own_local_decision(self, _):
@@ -84,6 +96,76 @@ class DesktopTools(unittest.TestCase):
             with self.assertRaises(ValueError):
                 call('desktop_action', {'action': 'phone'})
 
+
+
+class LocalPermissions(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.path = Path(directory) / "desktop-agent.json"
+        self.enterContext(patch.dict(scope, POLICY=self.path, unlocked=lambda: True, PORTALS={}))
+        self.enterContext(patch("os.getuid", return_value=self.path.parent.stat().st_uid or 1000))
+
+    def test_absence_asks_malformed_link_and_insecure_files_refuse(self):
+        self.assertEqual(api["permissions"](), {"enabled"})
+        self.path.write_text("invalid")
+        self.path.chmod(0o600)
+        self.assertFalse(api["permissions"]())
+        self.path.write_text('["enabled", "unknown"]')
+        self.assertFalse(api["permissions"]())
+        self.path.write_text('["enabled", "input"]')
+        self.path.chmod(0o644)
+        self.assertFalse(api["permissions"]())
+        self.path.unlink()
+        self.path.symlink_to(self.path.parent / "missing")
+        self.assertFalse(api["permissions"]())
+
+    def test_local_settings_cancel_disable_and_revoke(self):
+        with patch.dict(scope, run=Mock(return_value=answer("enabled\nactions\n"))):
+            self.assertEqual(api["configure"](), 0)
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(api["permissions"](), {"enabled", "actions"})
+        with patch.dict(scope, run=Mock(return_value=answer("", 1))):
+            self.assertNotEqual(api["configure"](), 0)
+        self.assertEqual(api["permissions"](), {"enabled", "actions"})
+        with patch.dict(scope, run=Mock(return_value=answer("input"))):
+            self.assertEqual(api["configure"](), 0)
+        with patch.dict(scope, run=Mock(), approve=Mock()):
+            for name in ("desktop_action", "desktop_state", "desktop_view", "desktop_input"):
+                with self.assertRaisesRegex(ValueError, "off"):
+                    call(name, {})
+            scope["run"].assert_not_called()
+            scope["approve"].assert_not_called()
+
+    def test_no_remote_permission_editor_and_actions_stay_bounded(self):
+        with patch.dict(scope, permissions=lambda: {"enabled", "actions"}, approve=Mock(),
+                        run=Mock(return_value=answer("opened"))):
+            self.assertEqual(call("desktop_action", {"action": "mawj_settings"}), "opened")
+            for action in ("--permissions", "allow", "shell"):
+                with self.assertRaises(ValueError):
+                    call("desktop_action", {"action": action})
+            scope["approve"].assert_not_called()
+            self.assertEqual(scope["run"].call_count, 1)
+
+    def test_keyboard_permission_does_not_keep_monitor_channel(self):
+        keyboard, pointer = Mock(), Mock()
+        keyboard.is_closed.return_value = pointer.is_closed.return_value = False
+        for device, bus in ((1, keyboard), (2, pointer)):
+            scope["PORTALS"][device] = (bus, "session", None, (600, 400))
+        api["close_portals"]({"enabled", "input"})
+        pointer.close_sync.assert_called_once_with(None)
+        keyboard.close_sync.assert_not_called()
+        api["close_portals"]({"enabled", "screen"})
+        keyboard.close_sync.assert_called_once_with(None)
+
+    def test_idle_revocation_closes_device_channels(self):
+        bus = Mock()
+        bus.is_closed.return_value = False
+        scope["PORTALS"][1] = (bus, "session", None, (600, 400))
+        with patch.dict(scope, permissions=lambda: api["ASK"]), patch("os.read", return_value=b""), patch("sys.stdin") as stdin:
+            stdin.fileno.return_value = 0
+            self.assertEqual(list(api["requests"]()), [])
+        bus.close_sync.assert_called_once_with(None)
+        self.assertFalse(scope["PORTALS"])
 
 
 class InputReview(unittest.TestCase):
@@ -97,7 +179,7 @@ class InputReview(unittest.TestCase):
             verify()
             self.actions.append((key, point, size, pointer))
 
-        mocked = patch.dict(scope, INPUT_ENABLED=True, frame=None, unlocked=lambda: True,
+        mocked = patch.dict(scope, permissions=lambda: api["ASK"], INPUT_ENABLED=True, frame=None, unlocked=lambda: True,
                             foreground=lambda: self.focus, approve=lambda label: None,
                             capture=lambda target: self.image, portal_input=submit)
         mocked.start()
@@ -106,7 +188,25 @@ class InputReview(unittest.TestCase):
 
     def arm(self):
         scope["frame"] = ("token", scope["time"].monotonic(), self.target,
-                          api["fingerprint"](self.image, self.target))
+                          api["fingerprint"](self.image, self.target), scope["permissions"]())
+
+    @patch("time.sleep")
+    def test_separate_persistent_grants_revoke_and_preserve_frame_guard(self, _):
+        self.image.width, self.image.height = 900, 600
+        self.image.save = lambda data, format: data.write(b"fixture")
+        for flags, prompts in (({"enabled", "screen"}, 1), ({"enabled", "input"}, 1),
+                               ({"enabled", "input", "screen"}, 0)):
+            with patch.dict(scope, permissions=lambda: flags, approve=Mock()):
+                token = json.loads(call("desktop_view", {})[0]["text"])["frame"]
+                call("desktop_input", {"frame": token, "key": "Tab"})
+                self.assertEqual(scope["approve"].call_count, prompts)
+                with self.assertRaises(ValueError):
+                    call("desktop_input", {"frame": token, "key": "Tab"})
+        with patch.dict(scope, permissions=lambda: {"enabled", "input", "screen"}):
+            self.arm()
+            scope["permissions"] = lambda: {"enabled"}
+            with self.assertRaisesRegex(ValueError, "Permissions changed"):
+                call("desktop_input", {"frame": "token", "key": "Tab"})
 
     def test_explicit_opt_in(self):
         self.assertFalse(api["INPUT_ENABLED"])
@@ -229,10 +329,27 @@ class InputReview(unittest.TestCase):
                     self.image.crop = lambda bounds: SimpleNamespace(tobytes=lambda: b"changed")
 
             if reason == "expiry":
-                scope["frame"] = ("token", -500, self.target, b"")
+                scope["frame"] = ("token", -500, self.target, b"", api["ASK"])
             with patch.dict(scope, approve=change), self.assertRaises(ValueError):
                 call("desktop_input", {"frame": "token", "key": "Tab"})
         self.assertEqual(self.actions, [])
+
+    def test_no_portal_prompt_after_stale_approval(self):
+        for reason in ("locked", "expired", "display changed"):
+            self.focus = self.target
+            self.arm()
+            def change(label):
+                if reason == "locked":
+                    scope["unlocked"] = lambda: False
+                elif reason == "expired":
+                    scope["time"] = SimpleNamespace(monotonic=lambda: 10**12, sleep=Mock())
+                else:
+                    self.focus = (*self.target[:4], 2, *self.target[5:])
+            with patch.dict(scope, approve=change, portal_input=Mock()):
+                with self.assertRaisesRegex(ValueError, reason):
+                    call("desktop_input", {"frame": "token", "key": "Tab"})
+                scope["portal_input"].assert_not_called()
+                self.assertIsNone(scope["frame"])
 
 
 if __name__ == '__main__':
