@@ -32,6 +32,7 @@ Glass {
     }
     function closeDrawer() {
         drawerOpen = false
+        Qt.callLater(list.followNewest)
         if (search.text !== "") search.text = ""
     }
     function newChat() {
@@ -211,10 +212,15 @@ Glass {
         // Follow the newest entry until the owner scrolls up to read; scrolling back down resumes it.
         property bool follow: true
         onMovementEnded: follow = atYEnd
-        onContentHeightChanged: if (follow) Qt.callLater(positionViewAtEnd)
-        onCountChanged: if (follow || count <= 1) { follow = true; Qt.callLater(positionViewAtEnd) }
-        onHeightChanged: if (follow) Qt.callLater(positionViewAtEnd)
-        Component.onCompleted: Qt.callLater(positionViewAtEnd)
+        // A layout pass can finish after the drawer takes focus. Check again
+        // inside the queued callback, including when the owner has scrolled up.
+        function followNewest() {
+            if (follow && !panel.drawerOpen) positionViewAtEnd()
+        }
+        onContentHeightChanged: if (follow) Qt.callLater(followNewest)
+        onCountChanged: if (follow || count <= 1) { follow = true; Qt.callLater(followNewest) }
+        onHeightChanged: if (follow) Qt.callLater(followNewest)
+        Component.onCompleted: Qt.callLater(followNewest)
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 6 }
         // No `add` transition: a view transition freezes where the entries after a new one land, and an
         // entry's height settles a frame after it is made (its reply pieces are laid out then), which

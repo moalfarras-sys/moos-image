@@ -887,12 +887,15 @@ _CONTROL_TOOLS: list[dict[str, Any]] = [
         "desktop_size",
         "Choose the size of this computer's desktop when it has NO monitor and is watched "
         "through Mawj: phone (sharper and smoother on a phone) or desk (more room for "
-        "a computer). Applies at the next sign-in — يختار حجم سطح المكتب لحاسوب بلا شاشة "
-        "يُشاهَد عبر موج: هاتف أو مكتب، ويُطبَّق عند الدخول التالي",
+        "a computer). For immediate changes use live-phone (1280x720) or live-desk (1920x1080) at 100%. Plain profiles apply at the next sign-in — يختار حجم سطح المكتب لحاسوب بلا شاشة "
+        "يُشاهَد عبر موج: هاتف أو مكتب، ويُطبَّق عند الدخول التالي، أو فوراً مع live-phone أو live-desk",
         category=CONTROL, executor="moos-control", command="desktop-size",
-        parameters={"value": {"type": "string", "enum": ["phone", "desk"],
+        parameters={"value": {"type": "string", "enum": ["phone", "desk", "live-phone", "live-desk"],
                               "description": "phone for a phone-sized desktop, desk for a larger one"}},
         required=["value"],
+        confirm_values={"value": ["live-phone", "live-desk"]},
+        consequence=("تتغيّر دقة الشاشة الافتراضية الآن بمقياس ١٠٠٪ وقد تتحرّك النوافذ.",
+                     "Changes the virtual screen now at 100% scale. Windows may move."),
     ),
 ]
 

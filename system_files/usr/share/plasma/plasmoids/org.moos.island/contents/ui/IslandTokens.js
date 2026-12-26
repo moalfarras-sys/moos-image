@@ -62,6 +62,7 @@ var MOAI_JOB_LABELS = {
     set_do_not_disturb: ["تشغيل عدم الإزعاج", "Turning on Do Not Disturb"],
     set_mic_mute: ["تشغيل الميكروفون", "Turning the microphone on"],
     remote_control: ["تبديل موج", "Switching Mawj"],
+    desktop_size: ["تغيير دقة الشاشة الافتراضية", "Resizing the virtual screen"],
     fast_remote: ["تشغيل الاتصال السريع", "Turning on Fast Remote"]
 };
 

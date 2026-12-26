@@ -1200,7 +1200,9 @@ class MoosOpenControlRouteTests(unittest.TestCase):
     # ONLY through Mo AI's structured tool loop, never as a moos:// route, because moos: is a
     # public scheme and a window title or a URL is free text a web page must never hand the
     # router. So their command verbs are deliberately absent from moos-open.
+    # A web link must not change the virtual display either. Only the tool loop asks.
     STRUCTURED_ONLY_VERBS = frozenset({
+        "desktop-size",
         "window-do", "window-move", "go-desktop", "desktops", "media", "lock", "remind",
         "reminders", "open-url", "open-folder", "animations", "screen-lock", "click", "windows",
     })
@@ -1238,12 +1240,14 @@ class MoosOpenControlRouteTests(unittest.TestCase):
         self.assertEqual(sorted(carded & instant), [], "a carded value also has an instant arm")
 
     def test_the_structured_hands_confirm_only_in_the_tool_loop(self):
-        """The two disruptive W9.10 verbs are carded by the schema, and absent from moos://."""
+        """Disruptive structured actions are carded by the schema, and absent from moos://."""
         sys.path.insert(0, str(ROOT / "system_files/usr/lib/moai"))
         import moai_tool_schemas as schemas
         self.assertTrue(schemas.needs_confirmation("window_action",
                                                    {"action": "close", "target": "x"}))
         self.assertTrue(schemas.needs_confirmation("set_screen_lock", {"after_minutes": 0}))
+        for profile in ("live-phone", "live-desk"):
+            self.assertTrue(schemas.needs_confirmation("desktop_size", {"value": profile}))
         opener = OPEN.read_text(encoding="utf-8")
         for verb in self.STRUCTURED_ONLY_VERBS:
             self.assertNotRegex(opener, rf"\n\s*control/{re.escape(verb)}\b",

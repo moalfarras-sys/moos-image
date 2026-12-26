@@ -224,7 +224,15 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
   // render and must never route a frame to the decoder we have just left.
   const codecRef = useRef<"jpeg" | "h264">("jpeg");
   const h264Ref = useRef<H264Stream | null>(null);
+  const [decoded, setDecoded] = useState<{ w: number; h: number } | null>(null);
+  const dimensions = useRef<typeof decoded>(null);
+  const [suggestion, setSuggestion] = useState("");
   const resetVideo = useCallback(() => {
+    dimensions.current = null;
+    setDecoded(null);
+    setSuggestion("");
+    fpsCount.current = 0;
+    setFps(0);
     jpegRef.current?.reset();
     h264Ref.current?.reset();
   }, []);
@@ -773,6 +781,11 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
       const old = frameRef.current;
       frameRef.current = d;
       decodedAtRef.current = performance.now();
+      const size = drawableSize(d);
+      if (dimensions.current?.w !== size.w || dimensions.current.h !== size.h) {
+        dimensions.current = size;
+        setDecoded(size);
+      }
       fpsCount.current++;
       drawEpochRef.current++;   // a new picture is the whole point of repainting
       closeDrawable(old);
@@ -913,6 +926,7 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
           if (inputRef.current) inputRef.current.value = "";
           lastVal.current = ""; compositionStartRef.current = "";
         }
+        if (locked !== false) setSuggestion("");
         hostLockedRef.current = locked; setHostLocked(locked);
       },
     }, () => {
@@ -2350,6 +2364,15 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
   const waitingOverlay = status === "connecting" || status === "reconnecting";
   // Nothing to say when it works. The orb names ONE problem when there is one — a list of ticks
   // is noise, "No video" is news.
+  const canSuggest = status === "live" && hostKind === "moos" && !preLogin &&
+    hostLocked === false && inputOk && screenOk && !padOnly && !secureTyping && !!decoded;
+  useEffect(() => {
+    if (!canSuggest || sheet) setSuggestion("");
+    if (!suggestion) return;
+    const timeout = window.setTimeout(() => setSuggestion(""), 30000);
+    return () => window.clearTimeout(timeout);
+  }, [canSuggest, suggestion, sheet]);
+
   const issue = status !== "live" ? "" : (!padOnly && !screenOk) ? tr("noVideo") : !inputOk ? tr("noInput") : "";
   const health: RemoteModel["health"] = status === "live" ? (issue ? "bad" : weak ? "warn" : "ok")
     : terminalOverlay ? "bad" : "warn";
@@ -2357,7 +2380,12 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
   const m: RemoteModel = {
     tr, lang, onLangSwitch,
     status, statusText: statusInfo.text, health, issue, fps, latency, codec, weak, clipboardOk,
-    stream, hostEncode, deviceHints,
+    stream, hostEncode, deviceHints, decoded,
+    startMira: canSuggest ? (action, draft) => {
+      if (!connRef.current?.open || hostLockedRef.current !== false) return;
+      runAction(action);
+      setSuggestion(draft);
+    } : null,
     rail, mode, controlMode, chooseMode, padOnly, setPadOnly, touchDrag, setOneFingerDrag,
     kbOpen, openKeyboard, closeKeyboard,
     openSettings, openActions: () => setSheet("actions"),
@@ -2525,6 +2553,18 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
       )}
       </main>
 
+      {canSuggest && suggestion && !sheet && (
+        <aside className="mira-draft" aria-label={tr("miraTasks")}>
+          <b dir="auto">{suggestion}</b>
+          <div className="mira-options">
+            <button type="button" className="chip primary" onClick={() => {
+              if (hostLockedRef.current === false) connRef.current?.insertSuggestion(suggestion);
+              setSuggestion("");
+            }}>{tr("miraInsert")}</button>
+            <button type="button" className="chip" onClick={() => setSuggestion("")}>{tr("cancel")}</button>
+          </div>
+        </aside>
+      )}
       <Dock m={m} />
       <KeyboardPanel m={m} />
 

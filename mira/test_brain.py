@@ -69,6 +69,49 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
     def emit(self, kind, text):
         self.events.append((kind, text))
 
+    async def test_mawj_drafts_use_local_tools_and_keep_the_owner_card(self):
+        client = FakeClient([])
+        assistant = brain.TextBrain(client=client)
+        cards = []
+        assistant.request_confirmation = lambda item: cards.append(item) or {'id': 'test'}
+        # Test the candidate schema even on a workstation booted into an older image.
+        import importlib.util
+        import moai_tools
+        path = Path(__file__).resolve().parents[1] / 'system_files/usr/lib/moai/moai_tool_schemas.py'
+        spec = importlib.util.spec_from_file_location('candidate_schema', path)
+        schema = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(schema)
+        self.enterContext(patch.dict(moai_tools._cache, module=schema, schemas=schema.get_schemas_with_meta()))
+        # tools validates the cached declaration built at import time, before execute.
+        declaration = next(d for d in moai_tools.declarations() if d['name'] == 'desktop_size')
+        self.enterContext(patch.dict(brain.tools._BY_NAME, desktop_size=declaration))
+        with patch('moai_tools.execute', return_value={'status': 'confirm'}) as execute:
+            for prompt in ('اضبط الشاشة الافتراضية الآن على 1280×720', 'Set virtual screen to 1920×1080 now'):
+                result = await assistant.ask(prompt, self.emit)
+                self.assertEqual(result['route'], 'router')
+                self.assertEqual(result['status'], 'pending')
+                self.assertEqual(result['tools'][0]['status'], 'pending')
+            self.assertEqual(execute.call_count, 2)
+        self.assertEqual([c['args']['value'] for c in cards], ['live-phone', 'live-desk'])
+        self.assertEqual(client.models.calls, [])
+
+    async def test_mawj_health_is_local_in_both_languages(self):
+        client = FakeClient([])
+        assistant = brain.TextBrain(client=client)
+        with patch('moai_tools.health', return_value={'status': 'ok', 'summary': 'سليم', 'summary_en': 'Healthy'}):
+            for prompt, expected in (('افحص حالة النظام', 'سليم'), ('Check system health', 'Healthy')):
+                self.assertEqual((await assistant.ask(prompt, self.emit))['reply'], expected)
+        self.assertEqual(client.models.calls, [])
+
+    async def test_mawj_window_list_is_local_and_respects_tool_scope(self):
+        assistant = brain.TextBrain(client=FakeClient([]))
+        with patch('desktop_tools.list_windows', return_value={'status': 'ok', 'summary': 'Test',
+                                                                'windows': [{'title': 'Test'}]}) as run:
+            self.assertIn('Test', (await assistant.ask('List open windows', self.emit))['reply'])
+            assistant.allowed_tools = set()
+            self.assertEqual((await assistant.ask('اعرض النوافذ المفتوحة', self.emit))['status'], 'error')
+            run.assert_called_once_with()
+
     async def test_tool_call_then_final_text(self):
         client = FakeClient([call_response('current_time'), text_response('الساعة الآن الثامنة.')])
         result = await brain.TextBrain(client=client).ask('كم الساعة؟', self.emit, city='Berlin')

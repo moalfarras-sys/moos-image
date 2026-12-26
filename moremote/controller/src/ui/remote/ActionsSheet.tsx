@@ -29,11 +29,24 @@ const ICONS: Record<ActionIcon, ReactNode> = {
  */
 export function ActionsSheet({ m }: { m: RemoteModel }) {
   const { tr, hostPowerAllowed, doPower } = m;
+  const mira = actionGroups(m.hostKind).flatMap(group => group.actions).find(a => a.id === "mira");
   const title = m.hostKind === "windows" ? tr("windowsActionsTitle") : tr("moosActionsTitle");
   return (
     <SheetPanel label={title} closeLabel={`${tr("closePrefix")} ${title}`} onClose={m.closeSheet}
                 title={title} icon={m.hostKind === "windows" ? <IconLauncher /> : <IconMoos />} className="actions-sheet">
       <p className="sheet-lead">{tr("actionsHint")}</p>
+      {mira && m.startMira && (
+        <section className="mira-tasks">
+          <strong>{tr("miraTasks")}</strong>
+          <p className="sheet-lead">{tr("miraGuide")}</p>
+          <div className="mira-options">
+            {(["miraWindows", "miraSystem", "miraPhone", "miraDesk"] as const).map(key => (
+              <button type="button" className="chip" key={key}
+                      onClick={() => m.startMira?.(mira, tr(key))}>{tr(key)}</button>
+            ))}
+          </div>
+        </section>
+      )}
       {actionGroups(m.hostKind).map((group) => (
         <section key={group.id} className="section">
           <div className="section-head"><h4>{tr(group.title as StringId)}</h4></div>

@@ -817,12 +817,21 @@ try {
     assert.equal(await gp.getByRole('dialog').count(), 0, 'a desktop command closes the sheet so its result shows');
     await gp.getByRole('button',{name:'MoOS commands',exact:true}).click();
     gc.packets.length = 0;
+    await gp.getByRole('button',{name:'List open windows',exact:true}).click();
+    assert.deepEqual(gc.packets.filter(p => p.type === 'combo').at(-1)?.keys, ['Meta','Space']);
+    assert.ok(!gc.packets.some(p => p.type === 'text'));
+    await gp.getByRole('button',{name:'Insert in focused field'}).click();
+    assert.deepEqual(gc.packets.filter(p => p.type === 'text').map(p => p.value), ['List open windows']);
+    assert.ok(!gc.packets.some(p => p.type === 'key' && p.code === 'Enter'));
+    await gp.getByRole('button',{name:'MoOS commands',exact:true}).click();
+    gc.packets.length = 0;
     await gp.getByRole('button',{name:'Overview',exact:true}).click();
     assert.deepEqual(gc.packets.filter(p => p.type === 'combo').map(p => p.keys), [['Meta','w']]);
 
     // Frame rate is its own choice on top of the resolution, and the readout follows it.
     await gp.getByRole('button',{name:'Settings',exact:true}).click();
     await gp.getByRole('tab',{name:'Picture'}).click();
+    assert.match(await gp.locator('.live-main').innerText(), /640×360/);
     await gp.getByRole('button',{name:/^Sharp/}).click();
     gc.packets.length = 0;
     await gp.getByRole('button',{name:'60 fps',exact:true}).click();
@@ -865,6 +874,27 @@ try {
     assert.deepEqual(win.packets.filter(p => p.type === 'combo').at(-1)?.keys, ['Control','Shift','Escape']);
     console.log('PASS: Glass Console modes, pad zone, desktop commands, frame rate, sticky keys and Windows host');
   }
+
+  // A local draft must not survive lock, unknown lock state, or an input revocation.
+  const arabic = await viewer({viewport:{width:393,height:852},isMobile:true,hasTouch:true,
+    reducedMotion:'reduce'}, 'touch', 'ar');
+  const ar = arabic.page;
+  for (const state of [{type:'hostState',locked:true}, {type:'hostState'}, {type:'inputState',ready:false}]) {
+    await ar.getByRole('button',{name:'أوامر MoOS',exact:true}).click();
+    arabic.packets.length = 0;
+    await ar.getByRole('button',{name:'اضبط الشاشة الافتراضية الآن على 1920×1080',exact:true}).click();
+    const draft = ar.locator('.mira-draft');
+    await draft.waitFor();
+    const socket = arabic.sockets.at(-1);
+    socket.send(JSON.stringify(state));
+    await draft.waitFor({state:'detached',timeout:3000});
+    socket.send(JSON.stringify({type:'hostState',locked:false}));
+    socket.send(JSON.stringify({type:'inputState',ready:true,secureText:true}));
+    await ar.waitForTimeout(100);
+    assert.equal(await draft.count(),0);
+    assert.ok(!arabic.packets.some(p => p.type === 'text' || (p.type === 'key' && p.code === 'Enter')));
+  }
+  console.log('PASS: Arabic Mira display drafts expire on lock, unknown lock and loss of input');
 
   for (const language of ['ar', 'en']) {
     const greeter = await viewer({viewport:{width:393,height:852},isMobile:true,hasTouch:true,

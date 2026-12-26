@@ -587,6 +587,30 @@ class TextBrain:
 
     async def _answer(self, text, say, ctx, lang, city, trace, turn) -> dict:
         en = lang == 'en'
+        # Exact reviewed Mawj suggestions have a local route even without a model key.
+        # Always go through the same tool policy and owner cards as a model call.
+        tasks = {
+            'List open windows': ('windows', {'action': 'list'}),
+            'اعرض النوافذ المفتوحة': ('windows', {'action': 'list'}),
+            'Check system health': ('health_report', {}),
+            'افحص حالة النظام': ('health_report', {}),
+        }
+        for pixels, profile in (('1280×720', 'live-phone'), ('1920×1080', 'live-desk')):
+            task = ('desktop_size', {'value': profile})
+            tasks[f'Set virtual screen to {pixels} now'] = task
+            tasks[f'اضبط الشاشة الافتراضية الآن على {pixels}'] = task
+        if text in tasks:
+            name, args = tasks[text]
+            turn.update(route='router', inflight=name)
+            result = await tools.run_tool(name, args, ctx)
+            turn['inflight'] = ''
+            reply = (result.get('summary_en') if ctx.lang == 'en' else None) or result['summary']
+            if name == 'windows' and result['status'] == 'ok':
+                labels = [str(w.get('title') or w.get('app') or '—') for w in result['windows']]
+                title = 'Open windows' if ctx.lang == 'en' else 'النوافذ المفتوحة'
+                reply = f'{title} ({len(labels)})' + ''.join('\n• ' + label for label in labels)
+            status = result['status'] if result['status'] in ('ok', 'pending') else 'error'
+            return {'status': status, 'route': 'router', 'reply': reply}
         try:
             async with asyncio.timeout(ASK_TIMEOUT_S):
                 models = self._models()
