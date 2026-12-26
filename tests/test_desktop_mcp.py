@@ -93,9 +93,9 @@ class InputReview(unittest.TestCase):
         self.actions = []
         self.focus = self.target
 
-        def submit(key, point, size, verify):
+        def submit(key, point, size, verify, pointer):
             verify()
-            self.actions.append((key, point, size))
+            self.actions.append((key, point, size, pointer))
 
         mocked = patch.dict(scope, INPUT_ENABLED=True, frame=None, unlocked=lambda: True,
                             foreground=lambda: self.focus, approve=lambda label: None,
@@ -122,7 +122,23 @@ class InputReview(unittest.TestCase):
             call("desktop_input", dict(frame="token", **args))
             with self.assertRaises(ValueError):
                 call("desktop_input", dict(frame="token", **args))
-        self.assertEqual(self.actions, [(None, (100, 50), (600, 400)), ("Tab", None, (600, 400))])
+        self.assertEqual(self.actions, [(None, (100, 50), (600, 400), "left"), ("Tab", None, (600, 400), None)])
+
+    def test_review_names_one_pointer_action_and_rejects_mixed_arguments(self):
+        for pointer in ("left", "right", "scroll_up", "scroll_down"):
+            self.arm()
+            labels = []
+            with patch.dict(scope, approve=labels.append):
+                call("desktop_input", {"frame": "token", "x": 150, "y": 75, "pointer": pointer})
+            self.assertEqual(len(labels), 1)
+            self.assertIn(api["POINTER"][pointer], labels[0])
+            self.assertEqual(self.actions[-1], (None, (100, 50), (600, 400), pointer))
+        for args in ({"pointer": "right", "key": "Tab"}, {"x": 90, "y": 90, "pointer": "drag"},
+                     {"x": 90, "y": 90, "pointer": None}, {"pointer": "scroll_up"}):
+            self.arm()
+            with self.assertRaises(ValueError):
+                call("desktop_input", dict(frame="token", **args))
+        self.assertEqual(len(self.actions), 4)
 
     def test_invalid_requests_consume_frame(self):
         for args in ({"key": "Ctrl+V"}, {"key": "Enter", "text": "cmd"}, {"x": True, "y": 30},

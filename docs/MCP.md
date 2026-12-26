@@ -321,14 +321,16 @@ client, potentially including notifications and other windows. Hide private
 content before approving. The server keeps a fingerprint of the foreground
 window and a single-use token for up to 120 seconds. Use the returned frame
 immediately with `desktop_input`, for example with `key` set to `Tab` or with
-integer `x` and `y` in original image pixels. Another tool call invalidates it.
+integer `x` and `y` in original image pixels. With coordinates, `pointer`
+accepts `left` (default), `right`, `scroll_up` and `scroll_down`. The wheel
+moves one step per approval. Another tool call invalidates it.
 
 Review the app and event locally and respond to the desktop portal. A changed
 window, moving content, multiple windows for one app, unsupported monitor
 geometry or missing portal metadata can cause refusal. Input requires one
 upright output and the MoOS keyboard policy service. Desktop events are global.
 Keep the target still until the call completes. Inspect the result again before
-continuing. The portal connection closes after one navigation key or left click.
+continuing. The portal connection closes after one key, click or wheel step.
 There is no arbitrary command, clipboard, typing or password API here.
 
 For browser forms and Arabic text use the separate isolated Chrome DevTools
