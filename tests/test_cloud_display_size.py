@@ -130,6 +130,19 @@ else:
             self.assertFalse((self.home / "mode").exists())
             self.assertFalse((self.home / "added").exists())
 
+    def test_auto_compares_both_dimensions_and_never_guesses_live_pixels(self):
+        state = self.home / ".local/state"
+        state.mkdir(parents=True)
+        budget = state / "moos-visual-tier.json"
+        budget.write_text('{"budget":{"remote_encode":"1920x360@30"}}')
+        self.assertNotIn("1:1", self.run_tool().stdout)
+        self.screen()
+        self.assertIn("scaled down", self.run_tool().stdout)
+        budget.write_text('{"budget":{"remote_encode":"720x404@30"}}')
+        self.assertIn("1:1", self.run_tool().stdout)
+        budget.write_text('{"budget":{"remote_encode":"720xbad"}}')
+        self.assertNotIn("Auto budget", self.run_tool().stdout)
+
     def test_asking_changes_nothing_and_says_what_auto_will_do(self):
         state = self.home / ".local/state"
         state.mkdir(parents=True)

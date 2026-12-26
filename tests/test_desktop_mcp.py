@@ -85,5 +85,73 @@ class DesktopTools(unittest.TestCase):
                 call('desktop_action', {'action': 'phone'})
 
 
+
+class InputReview(unittest.TestCase):
+    def setUp(self):
+        self.target = ("browser", "uuid", (1, "Virtual-0"), "1", 1.5, 900, 600, 20, 10, 500, 300)
+        self.image = SimpleNamespace(crop=lambda bounds: SimpleNamespace(tobytes=lambda: b"original"))
+        self.actions = []
+        self.focus = self.target
+
+        def submit(key, point, size, verify):
+            verify()
+            self.actions.append((key, point, size))
+
+        mocked = patch.dict(scope, INPUT_ENABLED=True, frame=None, unlocked=lambda: True,
+                            foreground=lambda: self.focus, approve=lambda label: None,
+                            capture=lambda target: self.image, portal_input=submit)
+        mocked.start()
+        self.addCleanup(mocked.stop)
+        self.enterContext(patch("os.getuid", return_value=1000))
+
+    def arm(self):
+        scope["frame"] = ("token", scope["time"].monotonic(), self.target,
+                          api["fingerprint"](self.image, self.target))
+
+    def test_explicit_opt_in(self):
+        self.assertFalse(api["INPUT_ENABLED"])
+        result = subprocess.run([sys.executable, "-I", str(SERVER), "--input"],
+                                input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n',
+                                capture_output=True, text=True, timeout=5, check=True)
+        self.assertEqual([t["name"] for t in json.loads(result.stdout)["result"]["tools"]][-2:],
+                         ["desktop_view", "desktop_input"])
+
+    def test_one_click_or_key_and_replay_refusal(self):
+        for args in ({"x": 150, "y": 75}, {"key": "Tab"}):
+            self.arm()
+            call("desktop_input", dict(frame="token", **args))
+            with self.assertRaises(ValueError):
+                call("desktop_input", dict(frame="token", **args))
+        self.assertEqual(self.actions, [(None, (100, 50), (600, 400)), ("Tab", None, (600, 400))])
+
+    def test_invalid_requests_consume_frame(self):
+        for args in ({"key": "Ctrl+V"}, {"key": "Enter", "text": "cmd"}, {"x": True, "y": 30},
+                     {"x": 20, "y": 50}, {"x": 780, "y": 50}, {"x": 99, "y": 99, "key": "Tab"}):
+            self.arm()
+            with self.assertRaises(ValueError):
+                call("desktop_input", dict(frame="token", **args))
+            self.assertIsNone(scope["frame"])
+        self.assertEqual(self.actions, [])
+
+    def test_stale_review_and_changed_pixels(self):
+        for reason in ("expiry", "focus", "lock", "pixels"):
+            self.focus = self.target
+            self.arm()
+
+            def change(label):
+                if reason == "focus":
+                    self.focus = ("other",)
+                elif reason == "lock":
+                    scope["unlocked"] = lambda: False
+                elif reason == "pixels":
+                    self.image.crop = lambda bounds: SimpleNamespace(tobytes=lambda: b"changed")
+
+            if reason == "expiry":
+                scope["frame"] = ("token", -500, self.target, b"")
+            with patch.dict(scope, approve=change), self.assertRaises(ValueError):
+                call("desktop_input", {"frame": "token", "key": "Tab"})
+        self.assertEqual(self.actions, [])
+
+
 if __name__ == '__main__':
     unittest.main()

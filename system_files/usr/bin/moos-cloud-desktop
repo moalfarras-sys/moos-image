@@ -1132,21 +1132,25 @@ cmd_display() {
         local sent
         current="${running:-$current}"
         sent="$(python3 - "${XDG_STATE_HOME:-${HOME}/.local/state}/moos-visual-tier.json" <<'PYBUDGET' 2>/dev/null || true
-import json, sys
+import json, re, sys
 try:
-    print(str(json.load(open(sys.argv[1]))["budget"]["remote_encode"]).split("x")[0])
+    budget = json.load(open(sys.argv[1]))["budget"]["remote_encode"]
+    match = re.fullmatch(r"([1-9][0-9]{1,4}x[1-9][0-9]{1,4})@[1-9][0-9]{0,2}", budget)
+    if match:
+        print(match[1])
 except Exception:
     pass
 PYBUDGET
 )"
-        case "$sent" in
-            ''|*[!0-9]*) ;;
-            *)  if [ "${current%x*}" -le "$sent" ]; then
-                    note "Mawj Auto budget: ${sent} px wide. This size can fit 1:1."
-                else
-                    note "Mawj Auto budget: ${sent} px wide. This size may be scaled down."
-                fi ;;
-        esac
+        if [ -n "$sent" ]; then
+            local source="Live size"
+            [ -n "$running" ] || source="Configured size for next sign-in"
+            if [ "${current%x*}" -le "${sent%x*}" ] && [ "${current#*x}" -le "${sent#*x}" ]; then
+                note "Mawj Auto budget: ${sent}. ${source} can fit 1:1."
+            else
+                note "Mawj Auto budget: ${sent}. ${source} may be scaled down."
+            fi
+        fi
         note "phone  1280x720   smaller desktop for a phone, more frames for less work"
         note "desk   1920x1080  more room: for a laptop or desktop browser with the quality set to Sharp"
         return 0

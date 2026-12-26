@@ -74,6 +74,17 @@ class BrainTest(unittest.IsolatedAsyncioTestCase):
         assistant = brain.TextBrain(client=client)
         cards = []
         assistant.request_confirmation = lambda item: cards.append(item) or {'id': 'test'}
+        # Test the candidate schema even on a workstation booted into an older image.
+        import importlib.util
+        import moai_tools
+        path = Path(__file__).resolve().parents[1] / 'system_files/usr/lib/moai/moai_tool_schemas.py'
+        spec = importlib.util.spec_from_file_location('candidate_schema', path)
+        schema = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(schema)
+        self.enterContext(patch.dict(moai_tools._cache, module=schema, schemas=schema.get_schemas_with_meta()))
+        # tools validates the cached declaration built at import time, before execute.
+        declaration = next(d for d in moai_tools.declarations() if d['name'] == 'desktop_size')
+        self.enterContext(patch.dict(brain.tools._BY_NAME, desktop_size=declaration))
         with patch('moai_tools.execute', return_value={'status': 'confirm'}) as execute:
             for prompt in ('اضبط الشاشة الافتراضية الآن على 1280×720', 'Set virtual screen to 1920×1080 now'):
                 result = await assistant.ask(prompt, self.emit)
