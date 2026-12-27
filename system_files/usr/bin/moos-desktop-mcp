@@ -524,7 +524,13 @@ def connect_desktop():
         return 1
     finally:
         close_portals()
-    run(["/usr/bin/kdialog", "--passivepopup", "تم حفظ إذن الكيبورد والماوس لسطح المكتب", "5"], 10)
+    # The portal grant is already saved even if the notification service is unavailable.
+    try:
+        run(["notify-send", "--app-name=MoOS", "--icon=preferences-system",
+             "--hint=string:desktop-entry:systemsettings", "MoOS",
+             "تم حفظ إذن الكيبورد والماوس لسطح المكتب • Desktop input permission saved"], 10)
+    except (OSError, subprocess.SubprocessError):
+        pass
     return 0
 
 

@@ -40,6 +40,7 @@ OWNERS = {"systemsettings", "org.moos.moai", "org.moos.store"}
 WEBAPP_OWNER = "org.moos.webapp.<id>"
 # Who each sender speaks for. A new sender joins this table or the gate fails.
 EXPECTED = {
+    "usr/bin/moos-desktop-mcp": {"systemsettings"},
     "usr/bin/moos-open": {"systemsettings", "org.moos.store"},
     "usr/bin/moos-run-foreign": {"org.moos.store"},
     "usr/bin/moos-app-drop": {"org.moos.store"},

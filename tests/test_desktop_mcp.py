@@ -199,6 +199,23 @@ class LocalPermissions(unittest.TestCase):
             api["store_restore"](token)
         self.assertFalse(path.exists())
 
+    def test_connection_receipt_belongs_to_settings_only_after_grant(self):
+        screen = dict(enabled=True, connected=True, rotation=1, scale=1,
+                      pos={"x": 0, "y": 0}, size={"width": 1280, "height": 720})
+        for token, status in ((None, 1), ("remembered", 0)):
+            runner = Mock(return_value=answer(""))
+            with patch.dict(scope, run=runner, outputs=lambda: [screen], permissions=lambda: api["FULL"],
+                            portal_input=Mock(), read_restore=lambda: token):
+                self.assertEqual(api["connect_desktop"](), status)
+                scope["portal_input"].assert_called_once_with(None, None, (1280, 720), None)
+            runner.assert_called_once()
+            argv = runner.call_args.args[0]
+            if token:
+                self.assertEqual(argv[0], "notify-send")
+                self.assertIn("--hint=string:desktop-entry:systemsettings", argv)
+            else:
+                self.assertIn("--error", argv)
+
     def test_setup_and_grant_rotation_without_sending_events(self):
         with patch.dict(scope, run=Mock(return_value=answer("all"))):
             self.assertEqual(api["configure"](), 0)
