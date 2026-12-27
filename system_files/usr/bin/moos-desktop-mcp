@@ -590,12 +590,17 @@ def interaction(name, args, grant):
             raise ValueError("Window or display changed. Request a new view.")
 
     def verify():
-        check_target()
-        image = capture(target)
-        if fingerprint(image, target) != original:
-            raise StalePixels("Window pixels changed. Wait for a still window and request a new view.")
-        check_target()
-        return target
+        # A blinking caret can be out of phase with a single capture.
+        # Require the entire original fingerprint on every accepted event.
+        for delay in (0, 0.18, 0.37, 0.09):
+            if delay:
+                time.sleep(delay)
+            check_target()
+            image = capture(target)
+            check_target()
+            if fingerprint(image, target) == original:
+                return target
+        raise StalePixels("Window pixels changed. Wait for a still window and request a new view.")
 
     check_target()
     if "input" not in grant:

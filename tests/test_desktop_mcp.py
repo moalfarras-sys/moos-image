@@ -453,6 +453,28 @@ class InputReview(unittest.TestCase):
             self.assertIsNone(scope["frame"])
         self.assertEqual(self.actions, [])
 
+    @patch("time.sleep")
+    def test_blink_requires_exact_return_and_unchanged_target(self, _sleep):
+        changed = SimpleNamespace(crop=lambda bounds: SimpleNamespace(tobytes=lambda: b"caret"))
+        for case in ("match", "changed", "focus"):
+            self.focus = self.target
+            self.actions.clear()
+            self.arm()
+            def capture(target):
+                if case == "focus":
+                    self.focus = ("other",)
+                return self.image if case != "changed" else changed
+            images = iter([changed])
+            with patch.dict(scope, capture=lambda t: next(images, None) or capture(t)):
+                if case == "match":
+                    call("desktop_input", {"frame": "token", "key": "a"})
+                    self.assertEqual(len(self.actions), 1)
+                else:
+                    with self.assertRaises(ValueError):
+                        call("desktop_input", {"frame": "token", "key": "a"})
+                    self.assertFalse(self.actions)
+                self.assertIsNone(scope["frame"])
+
     def test_stale_review_and_changed_pixels(self):
         for reason in ("expiry", "focus", "lock", "pixels"):
             self.focus = self.target
