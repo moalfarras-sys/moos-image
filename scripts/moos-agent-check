@@ -1,0 +1,127 @@
+#!/usr/bin/python3 -I
+"""Local signed-in account check. No desktop capture, permission change or portal events."""
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import time
+import urllib.parse
+
+HOME = Path.home()
+ENV = dict(HOME=str(HOME), PATH='/usr/bin:/bin', LANG='C.UTF-8')
+PAGE = """<!doctype html><html dir=rtl lang=ar><meta charset=utf-8>
+<title>فحص موج</title><style>
+body{background:#102e40;color:#effffd;display:grid;place-items:center;min-height:96vh;font:22px sans-serif}
+main{width:min(90%,490px)}input,button{box-sizing:border-box;font:inherit;width:100%;padding:14px;border:0;border-radius:12px}
+button{background:#8ff0dc;color:#143a40;margin:20px auto}output{color:#8ff0dc}
+</style><main><h1>فحص موج</h1><p>تجربة الكتابة والحذف والنقر في المتصفح</p>
+<input aria-label="تجربة"><button>تحقق من النتيجة</button><output>بانتظار الإدخال</output></main>
+<script>
+let edited=false;
+document.querySelector('input').onkeydown=e=>{if(e.isTrusted && e.key==='Backspace') edited=true};
+document.querySelector('button').onclick=e=>{
+if(e.isTrusted && e.detail===1 && edited && document.querySelector('input').value==='موج 2026'){
+document.title='MoOS-verified';
+document.querySelector('output').textContent='نجحت الكتابة والحذف والنقر ✓'}};
+</script></html>"""
+
+
+def desktop():
+    req = dict(jsonrpc='2.0', id=1, method='tools/call', params=dict(name='desktop_state', arguments={}))
+    result = subprocess.run(['/usr/bin/moos-desktop-mcp', '--input'], input=json.dumps(req)+'\n',
+                            capture_output=True, text=True, timeout=15, check=True, env=ENV)
+    reply = json.loads(result.stdout)['result']
+    if reply.get('isError'):
+        raise ValueError
+    state = json.loads(reply['content'][0]['text'])
+    if state['unlocked'] is not True or not state['outputs']:
+        raise ValueError
+    for screen in state['outputs']:
+        size = screen['size']
+        print('اتصال سطح المكتب متاح', size['width'], '×', size['height'], flush=True)
+
+
+def exercise(proc):
+    seq = 0
+
+    def rpc(method, params):
+        nonlocal seq
+        seq += 1
+        data = dict(jsonrpc='2.0', method=method, params=params)
+        if not method.startswith('notifications/'):
+            data['id'] = seq
+        proc.stdin.write(json.dumps(data)+'\n')
+        proc.stdin.flush()
+        if 'id' not in data:
+            return
+        while True:
+            reply = json.loads(proc.stdout.readline())
+            if reply.get('id') == seq:
+                result = reply['result']
+                if result.get('isError'):
+                    raise ValueError
+                return result
+
+    def call(tool, **args):
+        return rpc('tools/call', dict(name=tool, arguments=args))['content'][0]['text']
+
+    rpc('initialize', dict(protocolVersion='2025-06-18', capabilities={},
+                           clientInfo=dict(name='MoOS check', version='1')))
+    rpc('notifications/initialized', {})
+    result = call('new_page', url='data:text/html;charset=utf-8,'+urllib.parse.quote(PAGE))
+    page = int(re.search(r'(?m)^(\d+): .*data:text/html', result)[1])
+    snap = call('take_snapshot', pageId=page)
+    box = re.search(r'uid=([\d_]+) textbox', snap)[1]
+    button = re.search(r'uid=([\d_]+) button', snap)[1]
+    call('fill', pageId=page, uid=box, value='موج 20261')
+    time.sleep(1)
+    call('press_key', pageId=page, key='End')
+    call('press_key', pageId=page, key='Backspace')
+    time.sleep(1)
+    call('click', pageId=page, uid=button)
+    snap = call('take_snapshot', pageId=page)
+    if 'RootWebArea "MoOS-verified"' not in snap or 'نجحت الكتابة والحذف والنقر' not in snap:
+        raise ValueError
+    print('نجح اختبار المتصفح. صلاحيات إدخال سطح المكتب منفصلة.', flush=True)
+    time.sleep(4)
+    call('close_page', pageId=page)
+
+
+def expired(*args):
+    raise TimeoutError
+
+
+def browser():
+    exe = HOME/'.local/bin/moos-browser-mcp'
+    if exe.is_symlink() or not exe.is_file() or exe.stat().st_uid != os.getuid() or exe.stat().st_mode & 0o022:
+        raise PermissionError
+    proc = subprocess.Popen([str(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, text=True, env=ENV, start_new_session=True)
+    try:
+        signal.signal(signal.SIGALRM, expired)
+        signal.alarm(90)
+        exercise(proc)
+    finally:
+        signal.alarm(0)
+        proc.stdin.close()
+        try:
+            proc.wait(5)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGTERM)
+            proc.wait(8)
+
+
+if __name__ == '__main__':
+    if os.getuid() == 0 or len(sys.argv) != 1:
+        sys.exit('شغّل moos-agent-check بحسابك العادي من دون أي خيارات')
+    failed = False
+    for name, run in [('سطح المكتب', desktop), ('المتصفح', browser)]:
+        try:
+            run()
+        except (OSError, ValueError, LookupError, TypeError, subprocess.SubprocessError) as err:
+            print('تعذّر فحص', name, type(err).__name__, file=sys.stderr)
+            failed = True
+    sys.exit(int(failed))

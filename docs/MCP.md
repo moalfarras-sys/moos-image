@@ -418,3 +418,16 @@ The optional `moos-browser` server launches Chrome DevTools MCP 1.17.0
 in a fresh profile. It does not attach to personal tabs. Its browser tools
 are controlled by the requesting client's MCP settings, independently of
 desktop grants. Remove the corresponding server entries there to disconnect.
+
+#### Live account check
+
+After installing the browser launcher above, run `scripts/moos-agent-check`
+from a signed-in account. For a personal shortcut, run
+`install -Dm700 scripts/moos-agent-check "$HOME/.local/bin/moos-agent-check"`.
+The desktop probe reads the unlocked state and display dimensions. The
+browser probe opens a visible temporary page, fills Arabic text, presses
+Backspace and clicks a button. It verifies both the resulting text and the
+browser events. Either probe failing produces a nonzero exit status.
+
+This check never requests a desktop frame or sends global input. Verify the
+separate desktop portal grants interactively on a disposable window.
