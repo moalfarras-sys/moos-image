@@ -174,6 +174,93 @@ class LocalPermissions(unittest.TestCase):
             scope["approve"].assert_not_called()
             self.assertEqual(scope["run"].call_count, 1)
 
+    def test_combined_grant_requires_full_and_is_deleted_on_disable(self):
+        with patch.dict(scope, run=Mock(return_value=answer("all"))):
+            self.assertEqual(api["configure"](), 0)
+        token = "12345678-9abc-4def-8123-456789abcdef"
+        api["store_restore"](token)
+        path = api["token_path"]()
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(api["read_restore"](), token)
+        path.chmod(0o644)
+        with self.assertRaises(ValueError):
+            api["read_restore"]()
+        path.chmod(0o600)
+        self.assertTrue(api["may_reuse"](3, api["FULL"]))
+        for scope_name in api["FULL"]:
+            self.assertFalse(api["may_reuse"](3, api["FULL"] - {scope_name}))
+        with patch.dict(scope, run=Mock(return_value=answer("off"))):
+            self.assertEqual(api["configure"](), 0)
+        self.assertFalse(path.exists())
+        with self.assertRaises(ValueError):
+            api["store_restore"](token)
+        self.assertFalse(path.exists())
+
+    def test_setup_and_grant_rotation_without_sending_events(self):
+        with patch.dict(scope, run=Mock(return_value=answer("all"))):
+            self.assertEqual(api["configure"](), 0)
+        bus, gio, glib = Mock(), Mock(), Mock()
+        gio.DBusConnectionFlags.AUTHENTICATION_CLIENT = 1
+        gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION = 2
+        gio.DBusConnection.new_for_address_sync.return_value = bus
+        glib.Variant.side_effect = lambda sig, value: value
+        bus.get_unique_name.return_value = ":1.19"
+        bus.is_closed.return_value = False
+        methods, selected = [], []
+        token = "12345678-9abc-4def-8123-456789abcdef"
+        grant = dict(devices=3, restore_token=token, streams=[(7, dict(
+            source_type=1, size=(800, 600), position=(0, 0)))])
+        outcome = 0
+
+        def invoke(dest, path, iface, method, args, *unused):
+            methods.append(method)
+            if method in ("Register", "Close") or method.startswith("Notify"):
+                return Mock()
+            if method == "SelectDevices":
+                selected.append(args[-1])
+            sub = bus.signal_subscribe.call_args.args
+            response = Mock()
+            result = {"CreateSession": {"session_handle": "/session"}, "Start": grant}.get(method, {})
+            if method != "Start" or outcome is not None:
+                response.unpack.return_value = (outcome if method == "Start" else 0, result)
+                sub[-1](None, None, None, None, None, response)
+            return Mock(unpack=lambda: (sub[3],))
+
+        bus.call_sync.side_effect = invoke
+
+        def start(key=None, point=None, verify=None):
+            with patch.dict(scope, desktop_environment=lambda: {"DBUS_SESSION_BUS_ADDRESS": "private"}):
+                api["submit_portal"](gio, glib, key, point, (800, 600), verify, "left")
+
+        with patch("time.sleep"):
+            start()
+            self.assertEqual(methods, ["Register", "CreateSession", "SelectDevices", "SelectSources", "Start"])
+            self.assertEqual(selected[0]["types"], 3)
+            self.assertEqual(selected[0]["persist_mode"], 2)
+            self.assertNotIn("restore_token", selected[0])
+            self.assertEqual(api["read_restore"](), token)
+            self.assertFalse(scope["PORTALS"])
+            grant["restore_token"] = token[::-1]
+            start("Tab", verify=lambda: "test")
+            self.assertEqual(selected[1]["restore_token"], token)
+            self.assertEqual(api["read_restore"](), token[::-1])
+            with patch.dict(scope, foreground=lambda: "test"):
+                start(point=(20, 40), verify=lambda: "test")
+            self.assertEqual(methods.count("Start"), 2)
+            self.assertEqual(methods[-5:], ["NotifyKeyboardKeycode"] * 2 +
+                             ["NotifyPointerMotionAbsolute"] + ["NotifyPointerButton"] * 2)
+            api["close_portals"]()
+            methods.clear()
+            for outcome, reason in [(1, "cancelled"), (2, "failed"), (None, "timed out")]:
+                with self.assertRaisesRegex(ValueError, reason):
+                    start("Tab", verify=lambda: "test")
+            self.assertEqual(methods.count("Close"), 1)
+            outcome = 0
+            grant["devices"] = 1
+            with self.assertRaisesRegex(ValueError, "device grant"):
+                start("Tab", verify=lambda: "test")
+            self.assertFalse(any(name.startswith("Notify") for name in methods))
+
     def test_keyboard_permission_does_not_keep_monitor_channel(self):
         keyboard, pointer = Mock(), Mock()
         keyboard.is_closed.return_value = pointer.is_closed.return_value = False
@@ -306,7 +393,8 @@ class InputReview(unittest.TestCase):
                 pointer(action)
             self.assertEqual(events, [motion])
 
-    def test_shortcut_review_and_release_order(self):
+    @patch("time.sleep")
+    def test_shortcut_review_and_release_order(self, _sleep):
         labels, events = [], []
         def send(method, signature, args):
             self.assertEqual(method, "NotifyKeyboardKeycode")
@@ -333,6 +421,18 @@ class InputReview(unittest.TestCase):
                     api["send_key"](send, "session", "Ctrl+F", self.target)
             expected = [(33, 1), (33, 0)] if reason in ("key", "release") else []
             self.assertEqual(events, [(29, 1), *expected, (29, 0)])
+
+    def test_physical_keys_and_owner_only_portal(self):
+        for key, code in (("q", 16), ("a", 30), ("z", 44), ("0", 11), ("/", 53)):
+            self.assertEqual(api["KEYS"][key], code)
+            self.arm()
+            call("desktop_input", {"frame": "token", "key": key})
+        self.actions.clear()
+        self.target = self.focus = ("org.freedesktop.impl.portal.desktop.kde", *self.target[1:])
+        self.arm()
+        with self.assertRaisesRegex(ValueError, "owner"):
+            call("desktop_input", {"frame": "token", "key": "Enter"})
+        self.assertFalse(self.actions)
 
     def test_invalid_requests_consume_frame(self):
         for args in ({"key": "Ctrl+V"}, {"key": "Enter", "text": "cmd"}, {"x": True, "y": 30},
