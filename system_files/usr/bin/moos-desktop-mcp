@@ -214,15 +214,15 @@ def read_restore():
     with os.fdopen(fd, "rb") as source:
         st = os.fstat(fd)
         if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077
-                or st.st_nlink != 1 or st.st_size > 128):
+                or st.st_nlink != 1 or st.st_size > 4096):
             raise ValueError("Unsafe desktop grant file")
-        token = source.read()
-    if not re.fullmatch(rb"[0-9a-fA-F-]{36}", token):
+        token = source.read(4097)
+    if not token or len(token) > 4096 or b"\0" in token:
         raise ValueError("Invalid desktop grant")
     # An older settings editor can replace the policy without deleting our token.
     if st.st_mtime_ns < POLICY.stat().st_mtime_ns:
         return None
-    return token.decode("ascii")
+    return token.decode("utf-8")
 
 
 def store_restore(token):
@@ -230,10 +230,11 @@ def store_restore(token):
     if not token:
         path.unlink(missing_ok=True)
         return
-    if not isinstance(token, str) or not re.fullmatch(r"[0-9a-fA-F-]{36}", token):
+    # The portal returns an opaque D-Bus string, not necessarily a UUID.
+    if not isinstance(token, str) or "\0" in token or len(token.encode("utf-8")) > 4096:
         raise ValueError("Unexpected desktop grant format")
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-        tmp.write(token.encode("ascii"))
+        tmp.write(token.encode("utf-8"))
     try:
         require_access(FULL)
         os.replace(tmp.name, path)
@@ -383,6 +384,10 @@ def submit_portal(Gio, GLib, key, point, size, verify, pointer):
     return negotiate(Gio, GLib, key, point, size, verify, pointer, grant_flags, device)
 
 
+class StalePixels(ValueError):
+    """No event was sent. The client must inspect a new frame."""
+
+
 def negotiate(Gio, GLib, key, point, size, verify, pointer, grant_flags, device):
     reusable = may_reuse(device, grant_flags)
     cached = PORTALS.pop(device, None)
@@ -478,7 +483,14 @@ def negotiate(Gio, GLib, key, point, size, verify, pointer, grant_flags, device)
             time.sleep(0.35)
         if verify is None:
             return  # Local settings only. Never send input from the setup flow.
-        target = verify()
+        try:
+            target = verify()
+        except StalePixels:
+            # KDE can paint a connection notice over the target on restore.
+            # Keep only the approved transport, never the frame or pending input.
+            if device == 3 and permissions() == FULL and unlocked():
+                PORTALS[device] = (bus, session, stream, size)
+            raise
         if reusable:
             require_access(grant_flags)
         if point:
@@ -581,7 +593,7 @@ def interaction(name, args, grant):
         check_target()
         image = capture(target)
         if fingerprint(image, target) != original:
-            raise ValueError("Window pixels changed. Wait for a still window and request a new view.")
+            raise StalePixels("Window pixels changed. Wait for a still window and request a new view.")
         check_target()
         return target
 

@@ -178,6 +178,9 @@ class LocalPermissions(unittest.TestCase):
         with patch.dict(scope, run=Mock(return_value=answer("all"))):
             self.assertEqual(api["configure"](), 0)
         token = "12345678-9abc-4def-8123-456789abcdef"
+        for invalid in ("x" * 4097, "a\0b", 123):
+            with self.assertRaises(ValueError):
+                api["store_restore"](invalid)
         api["store_restore"](token)
         path = api["token_path"]()
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
@@ -240,10 +243,17 @@ class LocalPermissions(unittest.TestCase):
             self.assertNotIn("restore_token", selected[0])
             self.assertEqual(api["read_restore"](), token)
             self.assertFalse(scope["PORTALS"])
-            grant["restore_token"] = token[::-1]
+            # KDE returned a 22-character opaque token on the ARM workstation.
+            replacement = "owner-grant_1234567890"
+            grant["restore_token"] = replacement
+            stale = Mock(side_effect=api["StalePixels"]("changed"))
+            with self.assertRaises(api["StalePixels"]):
+                start("Tab", verify=stale)
+            self.assertFalse(any(name.startswith("Notify") for name in methods))
+            self.assertIn(3, scope["PORTALS"])
             start("Tab", verify=lambda: "test")
             self.assertEqual(selected[1]["restore_token"], token)
-            self.assertEqual(api["read_restore"](), token[::-1])
+            self.assertEqual(api["read_restore"](), replacement)
             with patch.dict(scope, foreground=lambda: "test"):
                 start(point=(20, 40), verify=lambda: "test")
             self.assertEqual(methods.count("Start"), 2)
