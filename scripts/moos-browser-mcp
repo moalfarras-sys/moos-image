@@ -1,0 +1,17 @@
+#!/bin/bash
+# Visible, ephemeral Chromium. No attachment to the user's existing browser.
+set -euo pipefail
+export PATH="$HOME/.local/share/moos-dev-platform/node/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+chrome="${MOOS_CHROME:-$HOME/.cache/moos-mcp/chrome}"
+if [[ ! -x "$chrome" || ! -f "$chrome" ]]; then
+    echo 'MoOS browser: configure a working MOOS_CHROME or run just mcp-setup.' >&2
+    exit 1
+fi
+if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
+    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+    display=$(systemctl --user show-environment | sed -nE 's/^WAYLAND_DISPLAY=(wayland-[0-9]+)$/\1/p')
+    [[ "$display" =~ ^wayland-[0-9]+$ ]] || exit 1
+    export WAYLAND_DISPLAY="$display"
+fi
+exec npx --prefer-offline -y chrome-devtools-mcp@1.17.0 --isolated --executablePath "$chrome" \
+    --chromeArg=--ozone-platform=wayland --no-usage-statistics --no-performance-crux

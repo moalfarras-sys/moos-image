@@ -721,6 +721,7 @@ check:
     python3 tests/test_mcp_config.py
     python3 tests/test_mcp_moos_station.py
     python3 tests/test_desktop_mcp.py
+    python3 tests/test_agent_registration.py
     python3 tests/test_workflow_security.py
     # Same gate build.sh runs against the finished image, pointed at the tree that
     # is about to become it. Keeping it here means a drifted catalogue recipe or a

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Desktop Agent Permissions
+Name[ar]=صلاحيات وكيل سطح المكتب
+Comment=Choose when local agents can share your screen or control the desktop
+Comment[ar]=اختر متى يستطيع الوكيل المحلي مشاركة الشاشة أو التحكم بسطح المكتب
+Exec=/usr/bin/moos-desktop-mcp --permissions
+Icon=preferences-system
+Terminal=false
+Categories=Settings;Security;
+Keywords=MoOS;MCP;AI;agent;permissions;
+Keywords[ar]=وكيل;شاشة;تحكم;موج;صلاحيات;

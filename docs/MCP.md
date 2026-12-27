@@ -297,7 +297,7 @@ Keep the default `moos-station` diagnostics read-only. To opt in on an image
 that ships the desktop tool, run `codex mcp add moos-desktop -- /usr/bin/moos-desktop-mcp`.
 Start a fresh client session. Remove it with `codex mcp remove moos-desktop`.
 
-Clients with a minimal environment resolve the current user’s session bus and display through the user manager. The state tool reads screen geometry. For each action, including listing window
+Clients with a minimal environment resolve the current user’s session bus and display through the user manager. The state tool reads screen geometry. By default, for each action, including listing window
 titles, the owner selects Allow once in the desktop dialog. Deny is selected
 initially. A locked or unavailable session refuses access. The server delegates
 fixed operations to installed moos-control with user privileges. It accepts no
@@ -305,6 +305,31 @@ shell command or input text. The live display profiles also need the updated
 moos-control and moos-cloud-desktop in the installed image. For local review
 register a versioned copy under ~/.local/lib/moos-review and remove that copy
 when switching to the shipped executable. No system service is installed.
+
+#### Owner permissions
+
+Open **Desktop Agent Permissions** (صلاحيات وكيل سطح المكتب) from the app
+launcher, or run `moos-desktop-mcp --permissions` locally. Choose **Allow all desktop
+tools** or **Don’t allow** and save. Allow persists for all three permissions.
+Don’t allow stops every desktop MCP tool, including state. Cancel preserves
+the previous choice. Legacy partial grants stay partial until an explicit
+selection. The setting applies to **all local clients of this server under
+your account**, including future sessions.
+Only give ongoing access on a trusted account. A client may send screenshots
+to a remote model. The three permissions cover distinct operations.
+
+* Desktop actions include launching installed apps, listing window titles,
+  changing the virtual display profile and managing windows.
+* Sharing sends the entire screen, including other windows and notifications.
+* Input allows supported keyboard and pointer events after a fresh view.
+  The system portal still controls device and monitor grants.
+
+The local editor saves a private per-user file at
+`~/.config/moos/desktop-agent.json`. A missing file restores the original
+ask-each-time behavior. Invalid permissions or malformed data block access.
+There is no permission-writing MCP method. Restart old clients after upgrading
+the executable. Separate browser tools and other desktop services have their
+own access settings.
 
 #### Optional visual input for MCP clients
 
@@ -322,18 +347,64 @@ content before approving. The server keeps a fingerprint of the foreground
 window and a single-use token for up to 120 seconds. Use the returned frame
 immediately with `desktop_input`, for example with `key` set to `Tab` or with
 integer `x` and `y` in original image pixels. With coordinates, `pointer`
-accepts `left` (default), `right`, `scroll_up` and `scroll_down`. The wheel
-moves one step per approval. Another tool call invalidates it.
+accepts `left` (default), `right`, `move`, `scroll_up`, `scroll_down`,
+`scroll_left` and `scroll_right`. Use `move` to hover without clicking.
+The wheel moves one step per request. Another tool call invalidates the frame.
+Use the returned `width` and `height` to map a resized preview back to
+original image pixels. The server handles display scaling.
+
+The `key` field also accepts one fixed shortcut per request. Use
+`Shift+Tab` for reverse focus, `Ctrl+Tab` for cycling tabs, `Ctrl+F` for
+find, `Ctrl+L` for the address bar and `Alt+Left` or `Alt+Right` for history.
+These are physical keys. The active application and keyboard layout determine
+their effect. Check the target before approving. The server checks focus
+again after pressing the modifier and attempts release even on failure.
 
 Review the app and event locally and respond to the desktop portal. A changed
 window, moving content, multiple windows for one app, unsupported monitor
 geometry or missing portal metadata can cause refusal. Input requires one
 upright output and the MoOS keyboard policy service. Desktop events are global.
 Keep the target still until the call completes. Inspect the result again before
-continuing. The portal connection closes after one key, click or wheel step.
+continuing. The portal connection closes after each action by default.
+Ongoing input permission allows reuse of a live keyboard connection.
+The pointer also requires ongoing screen permission to reuse its monitor
+grant. Keyboard and pointer connections remain separate. No restore token is stored. Locking, revoking permissions
+or disconnecting closes idle grants. Each event still needs fresh pixels,
+matching foreground geometry and an unused frame.
 There is no arbitrary command, clipboard, typing or password API here.
 
 For browser forms and Arabic text use the separate isolated Chrome DevTools
 server documented above. A client expecting an existing debugging port needs
 that browser running. The repository's isolated launch avoids a persistent
 listener and does not inherit personal cookies.
+
+#### Local editor profiles
+
+Run the following from the source checkout on a signed-in MoOS workstation
+with the installed desktop tool. Choose only the clients you use. The first
+command previews changes. Review the profile names before adding `--apply`.
+
+```sh
+python3 scripts/register-desktop-agent.py copilot vscode cursor roo gemini antigravity
+```
+
+Copilot uses its native user configuration and VS Code uses its editor-managed
+profile. The script keeps unrelated keys, refuses conflicting definitions,
+links, duplicate keys and JSON with comments, and leaves client trust decisions
+to the owner. Reload the client to discover new tools. The desktop launcher
+lets you change access at any time.
+
+For a separate **visible** browser install the reviewed launcher at a stable
+user path and add `--browser "$HOME/.local/bin/moos-browser-mcp"` to the preview
+and apply commands. This requires Node/npm, native Wayland and a working
+Chromium from `just mcp-setup` or `MOOS_CHROME`.
+
+```sh
+install -Dm700 scripts/moos-browser-mcp "$HOME/.local/bin/moos-browser-mcp"
+python3 scripts/register-desktop-agent.py copilot vscode --browser "$HOME/.local/bin/moos-browser-mcp" --apply
+```
+
+The optional `moos-browser` server launches Chrome DevTools MCP 1.17.0
+in a fresh profile. It does not attach to personal tabs. Its browser tools
+are controlled by the requesting client's MCP settings, independently of
+desktop grants. Remove the corresponding server entries there to disconnect.
