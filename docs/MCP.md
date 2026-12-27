@@ -353,6 +353,10 @@ The wheel moves one step per request. Another tool call invalidates the frame.
 Use the returned `width` and `height` to map a resized preview back to
 original image pixels. The server handles display scaling.
 
+The `key` field accepts individual physical keys named by their lowercase US
+positions, including letters, digits and punctuation. Use `Shift+a` for the
+shifted position. The desktop keyboard layout still determines the character.
+Editing shortcuts include `Ctrl+A`, `Ctrl+S`, `Ctrl+Z` and Shift with Left or Right.
 The `key` field also accepts one fixed shortcut per request. Use
 `Shift+Tab` for reverse focus, `Ctrl+Tab` for cycling tabs, `Ctrl+F` for
 find, `Ctrl+L` for the address bar and `Alt+Left` or `Alt+Right` for history.
@@ -366,11 +370,17 @@ geometry or missing portal metadata can cause refusal. Input requires one
 upright output and the MoOS keyboard policy service. Desktop events are global.
 Keep the target still until the call completes. Inspect the result again before
 continuing. The portal connection closes after each action by default.
-Ongoing input permission allows reuse of a live keyboard connection.
-The pointer also requires ongoing screen permission to reuse its monitor
-grant. Keyboard and pointer connections remain separate. No restore token is stored. Locking, revoking permissions
-or disconnecting closes idle grants. Each event still needs fresh pixels,
-matching foreground geometry and an unused frame.
+With all permissions selected, saving opens one system request for keyboard,
+pointer and monitor access. Choose whether KDE should remember the decision.
+The local settings flow sends no input. To reconnect later, run
+`moos-desktop-mcp --connect` in the unlocked session. It requires the existing
+full permission. If the system issues a restore token, only the private file
+`~/.config/moos/desktop-agent.restore` holds it. The next agent presents it
+to the portal, which may require renewed consent. Disable access to discard
+the token and close idle grants. Disconnecting or locking closes live sessions.
+Partial permissions keep the separate device requests without persistence.
+Each event still requires fresh pixels, matching foreground geometry and an
+unused frame. Only the owner may answer a system consent dialog.
 There is no arbitrary command, clipboard, typing or password API here.
 
 For browser forms and Arabic text use the separate isolated Chrome DevTools
@@ -408,3 +418,16 @@ The optional `moos-browser` server launches Chrome DevTools MCP 1.17.0
 in a fresh profile. It does not attach to personal tabs. Its browser tools
 are controlled by the requesting client's MCP settings, independently of
 desktop grants. Remove the corresponding server entries there to disconnect.
+
+#### Live account check
+
+After installing the browser launcher above, run `scripts/moos-agent-check`
+from a signed-in account. For a personal shortcut, run
+`install -Dm700 scripts/moos-agent-check "$HOME/.local/bin/moos-agent-check"`.
+The desktop probe reads the unlocked state and display dimensions. The
+browser probe opens a visible temporary page, fills Arabic text, presses
+Backspace and clicks a button. It verifies both the resulting text and the
+browser events. Either probe failing produces a nonzero exit status.
+
+This check never requests a desktop frame or sends global input. Verify the
+separate desktop portal grants interactively on a disposable window.
