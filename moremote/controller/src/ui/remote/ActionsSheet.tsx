@@ -62,14 +62,14 @@ export function ActionsSheet({ m }: { m: RemoteModel }) {
         </section>
       ))}
 
-      {/* Power is grouped last and the three that end the session ask first: "Shut down" one tap
+      {/* Power is grouped last and actions that can cut off access ask first: "Shut down" one tap
           below "Volume up" is how a phone in a pocket ends a session. */}
       <section className="section">
         <div className="section-head"><h4>{tr("power")}</h4></div>
         {hostPowerAllowed ? <div className="grid">
           <button type="button" className="tile" onClick={() => doPower("lock", tr("lock"))}>
             <span className="tile-icon" aria-hidden="true"><IconLock /></span><span className="tile-label">{tr("lock")}</span></button>
-          <button type="button" className="tile" onClick={() => doPower("sleep", tr("sleep"))}>
+          <button type="button" className="tile" onClick={() => doPower("sleep", tr("sleep"), true)}>
             <span className="tile-icon" aria-hidden="true"><IconPower /></span><span className="tile-label">{tr("sleep")}</span></button>
           <button type="button" className="tile" onClick={() => doPower("signout", tr("signOutPower"), true)}>
             <span className="tile-icon" aria-hidden="true"><IconLock /></span><span className="tile-label">{tr("signOutPower")}</span></button>

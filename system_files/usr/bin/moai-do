@@ -172,6 +172,18 @@ print(str(document.get("state") or "") + "|" + str(document.get("message_key") o
 # the exact digest that backend returned, and the privileged backend revalidates
 # repository, edition, digest and live deployment state before staging.
 # -----------------------------------------------------------------------------
+restart_access_notice() {
+    local notice
+    if systemctl --user is-active --quiet mo-remote-personal.service 2>/dev/null ||
+       systemctl --user is-enabled --quiet mo-remote-personal.service 2>/dev/null; then
+        if notice=$(/usr/libexec/mo-remote-greeter preflight --language both 2>/dev/null) && [ -n "$notice" ]; then
+            echo "${Y}$notice${N}"
+        else
+            echo "${Y}تحقّق من طريقة أخرى للدخول | Verify another way to sign in before restarting remotely.${N}"
+        fi
+    fi
+}
+
 do_update() {
     hdr "تحديث النظام (صورة MoOS موقّعة وثابتة)" "System update (exact signed MoOS image)"
     echo "${D}يُنزّل ويُجهّز نسخة جديدة — تُطبَّق عند إعادة التشغيل. لا يمسّ ملفاتك.${N}"
@@ -206,7 +218,8 @@ do_update() {
             return 0
             ;;
         staged)
-            echo "${G}✓ التحديث جاهز — أعد التشغيل لتطبيقه | update already staged; reboot to apply${N}"
+            echo "${G}✓ التحديث جاهز ويُطبّق عند إعادة التشغيل | Update already staged. It applies on restart.${N}"
+            restart_access_notice
             return 0
             ;;
         blocked-downgrade)
@@ -230,8 +243,9 @@ do_update() {
     confirm || return 0
     echo "${C}قد يظهر طلب إذن المسؤول | an admin prompt may appear…${N}"
     if run_priv "$privileged_backend" stage --expected-digest "$latest"; then
-        echo "${G}✓ تم التجهيز — أعد التشغيل لإكمال التحديث.${N}"
-        echo "${G}  Staged — reboot to finish. The previous deployment remains available.${N}"
+        echo "${G}✓ تم التجهيز. يُطبّق التحديث عند إعادة التشغيل.${N}"
+        echo "${G}  Staged. The previous deployment remains available.${N}"
+        restart_access_notice
     else
         echo "${Y}لم يكتمل التحديث | update did not complete${N}"
         return 1
@@ -323,6 +337,8 @@ elif state == "replace-staged":
 elif state == "staged":
     print("✓ تحديث جاهز — أعد التشغيل لتطبيقه | An update is ready — restart to apply it"
           + (f": MoOS {staged}" if staged else ""))
+    print("  إذا كنت بعيداً، تأكّد من وجود طريقة أخرى للدخول إن انقطع موج.")
+    print("  If remote, verify another way to sign in if Mawj disconnects.")
 elif state == "blocked-downgrade":
     print(f"■ النسخة المنشورة {latest or '?'} ليست أحدث من نسختك؛ لا شيء لتثبيته.")
     print(f"■ The published version {latest or '?'} is not newer than this computer's; nothing to install.")

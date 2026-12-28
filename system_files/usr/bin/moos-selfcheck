@@ -402,6 +402,11 @@ else
 fi
 if systemctl --user is-active mo-remote-personal.service >/dev/null 2>&1 \
    || systemctl --user is-enabled mo-remote-personal.service >/dev/null 2>&1; then
+    if access_notice=$(/usr/libexec/mo-remote-greeter preflight --language both 2>/dev/null) && [ -n "$access_notice" ]; then
+        note "$access_notice"
+    else
+        note "تعذّر فحص الوصول بعد الإقلاع | Could not check Mawj login-screen access"
+    fi
     ts_report="$(python3 -c '
 import os, sys
 here = os.path.dirname(os.path.realpath(sys.argv[1]))

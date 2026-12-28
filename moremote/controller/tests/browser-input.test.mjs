@@ -806,6 +806,25 @@ try {
     await gp.getByRole('button',{name:'MoOS commands',exact:true}).click();
     await gp.getByRole('dialog',{name:'MoOS commands'}).waitFor();
     await capture(gp,'glass-moos-en');
+    // All requests in this context terminate at the fixture above, never at the host.
+    const powerRequests = [];
+    gp.on('request', req => {
+      if (new URL(req.url()).pathname === '/api/power') powerRequests.push(req.postDataJSON());
+    });
+    for (const action of ['Restart', 'Restart', 'Sleep']) {
+      await gp.getByRole('button',{name:action,exact:true}).click();
+      const confirmation = gp.getByRole('alertdialog');
+      const confirm = confirmation.locator('button.danger');
+      const recovery = confirmation.getByRole('checkbox');
+      assert.equal(await confirm.isDisabled(), true);
+      assert.equal(await recovery.isChecked(), false);
+      await recovery.check();
+      assert.equal(await confirm.isEnabled(), true);
+      await confirmation.locator('#power-confirm-cancel').click();
+      await gp.getByRole('dialog',{name:'MoOS commands'}).waitFor();
+    }
+    assert.deepEqual(powerRequests, [], 'cancellation and reopening never submit power');
+
     gc.packets.length = 0;
     await gp.getByRole('button',{name:'Volume up',exact:true}).click();
     assert.ok(gc.packets.some(p => p.type === 'key' && p.code === 'AudioVolumeUp' && p.down === undefined),

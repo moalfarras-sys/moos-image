@@ -26,6 +26,42 @@ loader.exec_module(G)
 
 
 class ManagementTests(unittest.TestCase):
+    def test_preflight_has_no_enrollment_or_power_side_effect(self):
+        for marker, expected in (({"enabled": False}, "disabled"),
+                                 ({"enabled": False, "error": "unsafe_state"}, "unknown"),
+                                 ({"enabled": True, "owner_uid": os.getuid() + 1}, "unknown")):
+            with patch.object(G, "status", return_value=marker), patch.object(G, "command") as command:
+                self.assertEqual(G.preflight(), expected)
+                command.assert_not_called()
+        for lang, word in (("ar", "غير مفعّل"), ("en", "is off")):
+            self.assertIn(word, G.preflight_notice("disabled", lang))
+
+    def test_preflight_never_certifies_future_boot_and_rereads_marker(self):
+        marker = {"enabled": True, "owner_uid": os.getuid(), "port": 8865}
+        node = {"BackendState": "Running", "Self": {"DNSName": "test.tail.ts.net.", "Online": True}}
+        serve = {"TCP": {"443": {"HTTPS": True}}, "Web": {"test.tail.ts.net:443": {
+            "Handlers": {"/": {"Proxy": "http://127.0.0.1:8865"}}}}}
+
+        def check(info=node, route=serve, after=marker):
+            def read(argv, **kwargs):
+                self.assertIn(argv, [[G.TAILSCALE, "serve", "status", "--json"],
+                                     [G.TAILSCALE, "status", "--json"]])
+                self.assertLessEqual(kwargs["timeout"], 5)
+                return SimpleNamespace(returncode=0, stdout=json.dumps(route if "serve" in argv else info))
+            with patch.object(G, "status", side_effect=[marker, after]), patch.object(G, "command", read):
+                return G.preflight()
+
+        self.assertEqual(check(), "configured")
+        self.assertIn("untested", G.preflight_notice("configured", "en"))
+        self.assertEqual(check(after={"enabled": False}), "unknown")
+        for change in ({"Online": False}, {"Online": 1}, {"Expired": True}, {"Expired": "false"}):
+            self.assertEqual(check({**node, "Self": {**node["Self"], **change}}), "route_unverified")
+        self.assertEqual(check(route={**serve, "AllowFunnel": {"test.tail.ts.net:443": True}}),
+                         "route_unverified")
+        with patch.object(G, "status", return_value=marker), patch.object(
+                G, "command", side_effect=subprocess.TimeoutExpired("tailscale", 5)):
+            self.assertEqual(G.preflight(), "route_unverified")
+
     def test_request_is_closed_and_pin_never_accepts_account_password_or_shell(self):
         self.assertEqual(G.validate_request({"port": 8865, "pin": "123456"}), (8865, "123456"))
         for value in (None, [], {}, {"port": True, "pin": "123456"},

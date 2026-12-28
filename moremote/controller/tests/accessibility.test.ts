@@ -132,6 +132,10 @@ for (const contract of [
   // The three warning bodies are now i18n-resolved at runtime: assert the bindings exist
   'tr("shutdownConfirmBody")',
   'tr("restartConfirmBody")',
+  'tr("sleepConfirmBody")',
+  'tr("recoveryConfirm")',
+  'if (action !== "lock" && !recoveryConfirmed) return;',
+  'disabled={powerBusy || !powerConfirm.recoveryConfirmed}',
   'tr("sessionEndConfirmBody")',
   'onClick={() => void runPower(powerConfirm)}',
   'if (powerInFlightRef.current) return;',

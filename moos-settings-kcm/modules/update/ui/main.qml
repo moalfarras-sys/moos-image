@@ -63,10 +63,16 @@ KCM.SimpleKCM {
             return { tone: "warning", glyph: "shield", title: t("تم منع إصدار أقدم", "An older release was blocked"),
                      detail: t("لا يرجع MoOS إلى إصدار أقدم من الذي يعمل. ", "MoOS never moves back to an older release by itself. ")
                              + installed }
-        if (deployment.staged)
-            return { tone: "positive", glyph: "safe-update", title: t("تحديث موقّع جاهز", "A signed update is ready"),
+        if (deployment.staged) {
+            // Desktop service state cannot certify access to the next login screen.
+            var remote = kcm.status.remote || {}
+            var checkAccess = remote.active === true || remote.enabled === true
+            return { tone: checkAccess ? "warning" : "positive", glyph: "safe-update", title: t("تحديث موقّع جاهز", "A signed update is ready"),
                      detail: t("يبدأ الإصدار ", "Version ") + isolated(deployment.stagedVersion)
-                             + t(" عند إعادة التشغيل القادمة. احفظ عملك أولاً.", " starts at the next restart. Save your work first.") }
+                             + t(" عند إعادة التشغيل القادمة. احفظ عملك أولاً.", " starts at the next restart. Save your work first.")
+                             + (checkAccess ? t(" تأكّد من إمكانية دخول الجهاز إذا انقطع موج.",
+                                                " Verify another way to sign in if Mawj disconnects.") : "") }
+        }
         if (!updateRecord.known)
             return { tone: "neutral", glyph: "safe-update", title: t("لم يتم الفحص مؤخراً", "No recent check"),
                      detail: installed }

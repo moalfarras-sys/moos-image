@@ -164,15 +164,51 @@ def private_tls_proxy(serve, node, port):
         f"http://127.0.0.1:{port}", f"http://localhost:{port}")
 
 
-def require_tls(port):
+def require_tls(port, *, check_online=False):
     try:
         serve = command([TAILSCALE, "serve", "status", "--json"], timeout=5)
         node = command([TAILSCALE, "status", "--json"], timeout=5)
+        info = json.loads(node.stdout)
         if (serve.returncode or node.returncode
-                or not private_tls_proxy(json.loads(serve.stdout), json.loads(node.stdout), port)):
+                or not private_tls_proxy(json.loads(serve.stdout), info, port)):
+            raise Refused("private_tls_required")
+        if check_online and (info["Self"].get("Online") is not True
+                             or info["Self"].get("Expired", False) is not False):
             raise Refused("private_tls_required")
     except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError):
         raise Refused("private_tls_required") from None
+
+
+def preflight():
+    """Read only. Even a matching private route cannot prove a future login."""
+    current = status()
+    if "error" in current:
+        return "unknown"
+    if current.get("enabled") is False:
+        return "disabled"
+    if current.get("enabled") is not True or current.get("owner_uid") != os.getuid():
+        return "unknown"
+    try:
+        require_tls(current["port"], check_online=True)
+    except Refused:
+        return "route_unverified"
+    return "configured" if status() == current else "unknown"
+
+
+def preflight_notice(state, language):
+    ar, en = {
+        "disabled": ("وصول موج إلى شاشة الدخول غير مفعّل.",
+                     "Mawj login-screen access is off."),
+        "unknown": ("تعذّر التحقق من إعداد موج لشاشة الدخول لهذا الحساب.",
+                    "Could not verify Mawj login-screen settings for this account."),
+        "route_unverified": ("تعذّر التحقق من مسار موج الخاص عبر Tailscale.",
+                             "Could not verify the private Mawj route through Tailscale."),
+        "configured": ("موج مضبوط لشاشة الدخول، لكن العودة بعد الإقلاع غير مختبرة.",
+                       "Mawj login access is configured. Reconnection after boot is untested."),
+    }[state]
+    ar += " إذا كنت بعيداً، تأكّد من وجود طريقة أخرى للدخول قبل إعادة التشغيل."
+    en += " If remote, verify another way to sign in before restarting."
+    return ar if language == "ar" else en if language == "en" else ar + " | " + en
 
 
 def user_command(account, args, *, input=None, timeout=10):
@@ -376,9 +412,14 @@ def session():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "enable", "disable", "session"))
+    parser.add_argument("action", choices=("status", "enable", "disable", "session", "preflight"))
+    parser.add_argument("--language", choices=("ar", "en", "both"))
     args = parser.parse_args()
     try:
+        if args.action == "preflight":
+            state = preflight()
+            print(preflight_notice(state, args.language) if args.language else json.dumps({"state": state}))
+            return 0
         if args.action == "status":
             answer = status()
         elif args.action == "session":

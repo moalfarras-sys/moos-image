@@ -18,7 +18,7 @@
 # It deliberately carries NO action button. An "Restart now" affordance on a
 # desktop notification is one stray click away from taking down a session that
 # was in the middle of something, on a machine whose owner may not have been
-# looking. The message names the app that has the restart button instead.
+# looking. Remote users also need to know about the login-screen boundary.
 set -uo pipefail
 
 # Nothing to do off a MoOS/ostree machine, or where no one can be told.
@@ -59,13 +59,26 @@ language="${language%%_*}"
 case "$language" in
     ar|fa|he|ur)
         title="تحديث MoOS جاهز"
-        body="النسخة ${version} مُجهَّزة وتُطبَّق عند إعادة التشغيل. افتح «محدّث MoOS» لإعادة التشغيل الآن."
+        body="النسخة ${version} مُجهَّزة وتُطبَّق عند إعادة التشغيل."
+        lang=ar
         ;;
     *)
         title="MoOS update ready"
-        body="Version ${version} is staged and applies on restart. Open MoOS Updater to restart now."
+        body="Version ${version} is staged and applies on restart."
+        lang=en
         ;;
 esac
+
+if systemctl --user is-active --quiet mo-remote-personal.service 2>/dev/null ||
+   systemctl --user is-enabled --quiet mo-remote-personal.service 2>/dev/null; then
+    if notice=$(/usr/libexec/mo-remote-greeter preflight --language "$lang" 2>/dev/null) && [ -n "$notice" ]; then
+        body="$body $notice"
+    elif [ "$lang" = ar ]; then
+        body="$body تعذّر فحص موج. تأكّد من وجود طريقة أخرى للدخول عن بُعد."
+    else
+        body="$body Mawj check unavailable. Verify another way to sign in remotely."
+    fi
+fi
 
 # Filed under MoOS Settings (the one Settings entry, whose Update page owns updates), so
 # System Settings › Notifications lists it by that name and the person can mute it there.

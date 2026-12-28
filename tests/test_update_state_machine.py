@@ -19,7 +19,9 @@ This gate loads the real backend and drives it:
   * the Updater reads that file and validates schema and age instead of inventing a state.
 """
 
+import ast
 import importlib.util
+from unittest.mock import Mock
 import json
 from pathlib import Path
 import sys
@@ -137,6 +139,41 @@ class UpdateStateMachine(unittest.TestCase):
         self.assertIn("UPDATE_STATE_MAX_AGE_SECONDS", ui, "the window must refuse a stale record")
         self.assertIn("record = published_state()", ui)
         self.assertIn("UPDATE_BACKEND", ui, "the window must keep using the backend, not rpm-ostree, for updates")
+
+    def test_restart_defaults_to_cancel_and_requires_a_visible_owner(self):
+        # Execute the real callbacks with no GTK dependency or live power executor.
+        cls = next(n for n in ast.parse(UI.read_text()).body
+                   if isinstance(n, ast.ClassDef) and n.name == "Updater")
+        methods = [n for n in cls.body if isinstance(n, ast.FunctionDef)
+                   and n.name in ("on_reboot", "_restart_confirmed")]
+        dialog = Mock()
+        env = dict(Gtk=types.SimpleNamespace(AlertDialog=lambda: dialog),
+                   GLib=types.SimpleNamespace(Error=RuntimeError), local_text=lambda ar, en: en)
+        exec(compile(ast.Module(body=methods, type_ignores=[]), str(UI), "exec"), env)
+        for choice, visible, rc in ((0, True, 0), (1, False, 0), (-1, True, 1),
+                                    (RuntimeError(), True, 0), (1, True, 0)):
+            owner = Mock()
+            owner._restart_confirmed = lambda d, r: env["_restart_confirmed"](owner, d, r)
+            owner.win.get_visible.return_value = True
+            env["on_reboot"](owner, None)
+            call = owner.run_async.call_args
+            self.assertEqual(call.args[0], ["/usr/libexec/mo-remote-greeter", "preflight", "--language", "en"])
+            call.kwargs["collect"].append("failure output" if rc else "login warning")
+            call.args[1](rc)
+            dialog.set_cancel_button.assert_called_with(0)
+            dialog.set_default_button.assert_called_with(0)
+            self.assertIn("unavailable" if rc else "login warning", dialog.set_detail.call_args.args[0])
+            self.assertEqual(owner.run_async.call_count, 1)
+            owner.win.get_visible.return_value = visible
+            dialog.choose_finish.side_effect = choice if isinstance(choice, Exception) else None
+            dialog.choose_finish.return_value = choice
+            dialog.choose.call_args.args[2](dialog, None)
+            if choice == 1 and visible:
+                self.assertEqual(owner.run_async.call_args.args[0], ["/usr/bin/systemctl", "reboot"])
+                owner.run_async.call_args.args[1](1)
+                owner.fail.assert_called_once()
+            else:
+                self.assertEqual(owner.run_async.call_count, 1)
 
 
 if __name__ == "__main__":

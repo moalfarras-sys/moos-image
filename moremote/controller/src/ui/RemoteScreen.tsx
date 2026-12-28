@@ -28,7 +28,7 @@ import { TransferSheet } from "./remote/TransferSheet";
 import type { Conn, ControlMode, Orient, RemoteModel, SettingsTab, TransferTab } from "./remote/model";
 
 type Sheet = null | "settings" | "actions" | "transfer";
-type PendingPower = { action: PowerAction; label: string };
+type PendingPower = { action: PowerAction; label: string; recoveryConfirmed?: boolean };
 /** The phone-on-its-side rail. Declared after POINTER_BAR_QUERY in styles.css, where it must win. */
 const SHORT_LANDSCAPE_QUERY = "(orientation: landscape) and (max-height: 520px)";
 /** The least room below a top-anchored picture worth calling a trackpad, in CSS px. */
@@ -906,6 +906,7 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
         // only after the next authenticated hello, in normal input order.
         composingRef.current = false;
         setMods(new Set());
+        setPowerConfirm(null); // A reconnect invalidates recovery consent.
         setStatus((s) => (s === "stopped" || s === "idle" ? s : "reconnecting"));
         if (willReconnect && connectionEstablishedRef.current && !disposed &&
             backgroundAlertsRef.current && !connectionAlertedRef.current) {
@@ -2275,7 +2276,8 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
     showToast(`${tr("screenNumberPrefix")} ${i + 1}`);
   };
 
-  const runPower = async ({ action, label }: PendingPower) => {
+  const runPower = async ({ action, label, recoveryConfirmed }: PendingPower) => {
+    if (action !== "lock" && !recoveryConfirmed) return;
     if (powerInFlightRef.current) return;
     powerInFlightRef.current = true;
     setPowerBusy(true);
@@ -2592,13 +2594,24 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
                 ? tr("shutdownConfirmBody")
                 : powerConfirm.action === "restart"
                   ? tr("restartConfirmBody")
-                  : tr("sessionEndConfirmBody")}
+                  : powerConfirm.action === "sleep"
+                    ? tr("sleepConfirmBody")
+                    : tr("sessionEndConfirmBody")}
             </p>
+            <label className="confirm-recovery">
+              <input type="checkbox" disabled={powerBusy}
+                     checked={powerConfirm.recoveryConfirmed === true}
+                     onChange={event => {
+                       const recoveryConfirmed = event.currentTarget.checked;
+                       setPowerConfirm(current => current === powerConfirm ? { ...current, recoveryConfirmed } : current);
+                     }} />
+              {tr("recoveryConfirm")}
+            </label>
             <div className="confirm-actions">
               <button id="power-confirm-cancel" type="button" className="btn ghost"
                       disabled={powerBusy} onClick={cancelPowerConfirm}>{tr("cancel")}</button>
               <button type="button" className="btn danger"
-                      disabled={powerBusy} onClick={() => void runPower(powerConfirm)}>
+                      disabled={powerBusy || !powerConfirm.recoveryConfirmed} onClick={() => void runPower(powerConfirm)}>
                 {powerBusy ? tr("workingEllipsis") : powerConfirm.label}
               </button>
             </div>

@@ -1341,6 +1341,8 @@ svg { flex: none; }
 .confirm-panel p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; max-width: 380px; }
 .confirm-actions { display: flex; gap: 10px; width: 100%; margin-top: 8px; }
 .confirm-actions .btn { flex: 1; }
+.confirm-recovery { display: flex; align-items: center; gap: 10px; text-align: start; min-height: 44px; font-size: 15px; }
+.confirm-recovery input { flex: none; width: 22px; height: 22px; margin: 0; }
 
 /* =====================================================================================
    Keyboard panel

@@ -439,7 +439,8 @@ check(
 
 
 def run_notifier(*, staged_version: str, already_told: str = "",
-                 resolved_state: str = "staged") -> tuple[str, str]:
+                 resolved_state: str = "staged", remote: bool = False,
+                 lang: str = "en_US.UTF-8") -> tuple[str, str]:
     """Run the staged-update notifier against command doubles."""
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp)
@@ -458,7 +459,9 @@ def run_notifier(*, staged_version: str, already_told: str = "",
             encoding="utf-8")
         (bindir / "notify-send").write_text(
             f'#!/bin/sh\nprintf "%s\\n" "$@" > "{sent}"\n', encoding="utf-8")
-        for tool in ("moos-image-update", "notify-send"):
+        (bindir / "systemctl").write_text(
+            "#!/bin/sh\nexit " + ("0" if remote else "1") + "\n", encoding="utf-8")
+        for tool in ("moos-image-update", "notify-send", "systemctl"):
             (bindir / tool).chmod(0o755)
         subprocess.run(
             [BASH, str(NOTIFIER)],
@@ -466,7 +469,7 @@ def run_notifier(*, staged_version: str, already_told: str = "",
                 "PATH": f"{bindir}:/usr/bin:/bin",
                 "HOME": str(home),
                 "XDG_STATE_HOME": str(home / "state"),
-                "LANG": "en_US.UTF-8",
+                "LANG": lang,
                 "MOOS_IMAGE_UPDATE_BACKEND": str(backend),
             },
             capture_output=True,
@@ -490,6 +493,11 @@ if Path("/ostree/deploy").is_dir():
     told, recorded = run_notifier(staged_version="44.20260804.9")
     check("44.20260804.9" in told and recorded == "44.20260804.9",
           "a staged update must be announced and recorded")
+    check("Mawj" not in told, "a local-only desktop should not receive a remote warning")
+    for language, name in (("en_US.UTF-8", "Mawj"), ("ar_SA.UTF-8", "موج")):
+        told, recorded = run_notifier(staged_version="44.20260804.9", remote=True, lang=language)
+        check(name in told and recorded == "44.20260804.9",
+              "an active remote desktop needs a localized warning even if the helper is unavailable")
     told, _ = run_notifier(
         staged_version="44.20260804.9", already_told="44.20260804.9")
     check(told == "", "the same staged version must not be announced twice")
