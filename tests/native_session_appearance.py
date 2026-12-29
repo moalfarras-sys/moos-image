@@ -18,6 +18,22 @@ import time
 from urllib.parse import quote
 
 
+def pulse_snapshot(path):
+    # QSaveFile can replace the name between a path stat and a second open.
+    try:
+        stream=path.open('rb')
+    except FileNotFoundError:
+        return None
+    with stream:
+        info=os.fstat(stream.fileno())
+        return info.st_ino,info.st_mtime_ns,stream.read()
+
+
+def expected_pulse(image,plugin='org.moos.ui2.wallpaper'):
+    payload=json.dumps([['7',plugin,image]],separators=(',',':')).encode()
+    return b'[Wallpaper]\nFingerprint='+hashlib.sha256(payload).hexdigest().encode()+b'\n'
+
+
 def main():
     assert Path('/run/.containerenv').exists() or Path('/.dockerenv').exists(), 'container fixture required'
     assert os.getuid()==0 and len(sys.argv)==3
@@ -190,25 +206,26 @@ c.call_sync('org.freedesktop.Accounts',sys.argv[1],'org.freedesktop.DBus.Propert
                 children.append(process)
                 return process,file
             def pulse_state():
-                if not pulse.exists():return None
-                stat=pulse.stat();return stat.st_ino,stat.st_mtime_ns,pulse.read_bytes()
-            def wait_pulse(previous=None):
+                return pulse_snapshot(pulse)
+            def wait_pulse(expected,previous=None):
                 deadline=time.monotonic()+2
                 while time.monotonic()<deadline:
                     value=pulse_state()
-                    if value and value!=previous:return value
+                    if value and value!=previous:
+                        assert value[2]==expected,'unexpected native wallpaper fingerprint'
+                        return value
                     time.sleep(.025)
                 raise AssertionError('native image intent did not arrive')
             replace_desktop(desktop_bytes())
             observer=start_observer('desktop-observer')
-            initial=wait_pulse()
+            initial=wait_pulse(expected_pulse('/tmp/first.png'))
             # Atomic applet-layout rewrites must not notify the service.
             replace_desktop(desktop_bytes(extra='2'));time.sleep(.35)
             assert pulse_state()==initial,'unrelated widget move emitted wallpaper intent'
             replace_desktop(desktop_bytes(image='file:///tmp/first.png',extra='3'));time.sleep(.35)
             assert pulse_state()==initial,'equivalent local URI emitted wallpaper intent'
-            replace_desktop(desktop_bytes(image='/tmp/second.png'));second=wait_pulse(initial)
-            replace_desktop(desktop_bytes(image='/tmp/third.png',plugin='org.kde.image'));third=wait_pulse(second)
+            replace_desktop(desktop_bytes(image='/tmp/second.png'));second=wait_pulse(expected_pulse('/tmp/second.png'),initial)
+            replace_desktop(desktop_bytes(image='/tmp/third.png',plugin='org.kde.image'));third=wait_pulse(expected_pulse('/tmp/third.png','org.kde.image'),second)
             for index in range(8):replace_desktop(desktop_bytes(image='/tmp/third.png',plugin='org.kde.image',extra=str(index)))
             time.sleep(.35);assert pulse_state()==third,'layout burst emitted wallpaper intent'
             assert observer[0].wait(timeout=7)==0,observer[1].read_text(errors='replace')[-2000:]

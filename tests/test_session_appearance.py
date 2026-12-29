@@ -16,6 +16,33 @@ api=runpy.run_path(str(HELPER))
 
 
 class AppearancePublication(unittest.TestCase):
+    def test_atomic_pulse_replacement_cannot_mix_file_generations(self):
+        from unittest.mock import patch
+        fixture=runpy.run_path(str(ROOT/'tests/native_session_appearance.py'))
+        snapshot=fixture['pulse_snapshot']
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td)/'pulse'
+            replacement=Path(td)/'new'
+            self.assertIsNone(snapshot(path))
+            path.write_bytes(b'old')
+            original=snapshot(path)
+            replacement.write_bytes(b'next')
+            following=snapshot(replacement)
+            real_fstat=os.fstat
+            def swap(fd):
+                info=real_fstat(fd)
+                replacement.replace(path)
+                return info
+            with patch.object(os,'fstat',side_effect=swap):
+                self.assertEqual(snapshot(path),original)
+            self.assertEqual(snapshot(path),following)
+            # Old two-open control reads the new bytes with stale metadata.
+            path.write_bytes(b'old')
+            info=path.stat()
+            replacement.write_bytes(b'next')
+            replacement.replace(path)
+            self.assertNotEqual((info.st_ino,info.st_mtime_ns,path.read_bytes()),snapshot(path))
+
     def test_paths_are_inert_absolute_data(self):
         path="/tmp/صورة #1%? 'quote' $(literal).png"
         from urllib.parse import quote
