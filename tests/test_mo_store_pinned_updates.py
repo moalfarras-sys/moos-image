@@ -284,6 +284,41 @@ class AdoptedAppDrop(Backend):
         self.assertEqual(appdrop.read_record("noteforge"), before)
         self.assertTrue(self.program().endswith(b"2.1"))
 
+    def test_scheduled_update_checks_both_generations_before_downloading(self):
+        self.controller([self.recipe("2.1")]).install(["noteforge"])
+        controller = self.controller([self.recipe("2.2")])
+        controller.set_auto_updates(True)
+        before = appdrop.read_record("noteforge")
+        asked = len(self.opener.requests)
+        for directory in ("noteforge", ".noteforge.previous"):
+            tree = self.home / "Applications" / directory
+            tree.mkdir(exist_ok=True)
+            with self.subTest(directory=directory), dropfix.NativeActiveApps.sentinel(
+                    self, tree, "maps") as (_process, reply):
+                code, result = controller.update(scheduled_catalogue=True)
+                self.assertEqual((code, result["items"][0]["message_key"]),
+                                 (1, "vendor_app_in_use"), result)
+                self.assertEqual(reply("read"), "old runtime resource")
+                self.assertEqual(len(self.opener.requests), asked)
+                self.assertEqual(appdrop.read_record("noteforge"), before)
+        code, result = controller.update(scheduled_catalogue=True)
+        self.assertEqual((code, result["state"]), (0, "success"), result)
+        self.assertTrue(self.program().endswith(b"2.2"))
+
+    def test_app_start_during_download_still_refuses_replacement(self):
+        self.controller([self.recipe("2.1")]).install(["noteforge"])
+        controller = self.controller([self.recipe("2.2")])
+        before = appdrop.read_record("noteforge")
+        asked = len(self.opener.requests)
+        with mock.patch.object(appdrop, "_assert_app_trees_idle",
+                               side_effect=[None, appdrop.DropError("app_in_use")]):
+            code, result = controller.update("noteforge")
+        self.assertGreater(len(self.opener.requests), asked)
+        self.assertEqual((code, result["items"][0]["message_key"]),
+                         (1, "vendor_app_in_use"), result)
+        self.assertEqual(appdrop.read_record("noteforge"), before)
+        self.assertTrue(self.program().endswith(b"2.1"))
+
     def test_older_catalogue_cannot_offer_or_apply_a_downgrade(self):
         self.controller([self.recipe("2.10")]).install(["noteforge"])
         older = self.controller([self.recipe("2.9")])
