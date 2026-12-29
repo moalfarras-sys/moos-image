@@ -3,6 +3,7 @@
 #
 #   moos-selfcheck          human report, exit 1 if anything is broken
 #   moos-selfcheck --quiet  only the failures
+#   moos-selfcheck --mawj   read-only local and private session checks
 #
 # WHY THIS EXISTS
 #
@@ -22,6 +23,11 @@
 # It is deliberately quiet about things it cannot know. A check that guesses is
 # worse than no check: it teaches you to ignore the output.
 set -uo pipefail
+
+if [ "${1:-}" = "--mawj" ]; then
+    here="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
+    exec /usr/bin/python3 -I "$here/../lib/moos/moos_tailscale.py" --session
+fi
 
 QUIET=0
 [ "${1:-}" = "--quiet" ] && QUIET=1

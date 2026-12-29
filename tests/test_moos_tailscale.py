@@ -82,6 +82,120 @@ def healthy_serve(port=8765):
     }
 
 
+class SessionReadback(unittest.TestCase):
+    def setUp(self):
+        self.scope = "account-" + "c" * 24
+        self.snapshot = dict(credentialScope=self.scope, firstRun=False, preLogin=False, locked=False,
+                             lockoutSeconds=0, input={"ready": True})
+        self.node = healthy_node()
+        self.node["Self"].pop("KeyExpiry")
+        self.node["Peer"] = {}
+        self.diag = TS.inspect(self.node, healthy_serve(8877), port=8877, now=NOW)
+        self.endpoint = (42, 8877, 37, 10)
+        self.units = ("a" * 32, "b" * 32)
+
+    def test_endpoint_needs_the_current_service_and_a_private_regular_file(self):
+        uid = os.getuid()
+        group = f"0::/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/mo-remote-personal.service"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "endpoint.json"
+            path.write_text(json.dumps({"schema": 1, "pid": 42, "port": 8877}))
+            path.chmod(0o600)
+            real_open = os.open
+            def redirect(name, flags):
+                self.assertEqual(name, f"/run/user/{uid}/mo-remote/endpoint.json")
+                self.assertTrue(flags & os.O_NOFOLLOW)
+                return real_open(path, flags)
+            with patch.object(TS.os, "open", side_effect=redirect), \
+                    patch.object(TS.Path, "read_text", return_value=group) as cgroup:
+                self.assertEqual(TS._session_endpoint()[:2], (42, 8877))
+                cgroup.return_value = group + "-old"
+                self.assertIsNone(TS._session_endpoint())
+                cgroup.return_value = group
+                path.chmod(0o644)
+                self.assertIsNone(TS._session_endpoint())
+                path.chmod(0o600)
+                path.write_text(json.dumps({"schema": True, "pid": 42, "port": 8877}))
+                self.assertIsNone(TS._session_endpoint())
+
+    def test_unit_check_only_reads_enabled_active_units(self):
+        def read(argv, **kwargs):
+            self.assertEqual(argv[:3], ["/usr/bin/systemctl", "--user", "show"])
+            timer = argv[3] == "mo-remote-watchdog.timer"
+            identity = self.units[int(timer)]
+            state = timer_state if timer else "active"
+            return types.SimpleNamespace(stdout=f"ActiveState={state}\nUnitFileState=enabled\nInvocationID={identity}")
+        with patch.object(TS.subprocess, "run", side_effect=read):
+            timer_state = "active"
+            self.assertEqual(TS._session_units(), self.units)
+            timer_state = "inactive"
+            self.assertIsNone(TS._session_units())
+
+    def test_two_independent_requests_same_account_no_secrets(self):
+        def command(argv, **kwargs):
+            self.assertEqual(argv[0], "/usr/bin/curl")
+            self.assertEqual(argv[1], "-qfsS")
+            self.assertEqual(argv[2:4], ["--noproxy", "*"])
+            self.assertLessEqual(kwargs["timeout"], 5)
+            self.assertNotIn("-k", argv)
+            self.assertNotIn("-L", argv)
+            return types.SimpleNamespace(stdout=json.dumps(self.snapshot) + "\n200")
+
+        with patch.object(TS, "_session_units", return_value=self.units), \
+                patch.object(TS, "_session_endpoint", return_value=self.endpoint), \
+                patch.object(TS, "collect", return_value=self.diag) as collect, \
+                patch.object(TS.subprocess, "run", side_effect=command) as run:
+            report = TS.session_report()
+        self.assertTrue(report["stable"])
+        self.assertFalse(report["viewerVerified"])
+        self.assertEqual(report["privateRequests"], 2)
+        self.assertEqual([x.args[0][-1] for x in run.call_args_list],
+                         ["http://127.0.0.1:8877/api/status"] + [self.diag["url"] + "api/status"] * 2)
+        self.assertEqual(collect.call_count, 2)
+        self.assertNotIn(self.scope, json.dumps(report))
+        self.assertNotIn(self.diag["dnsName"], json.dumps(report))
+
+    def test_invalid_or_locked_response_cannot_count_as_ready(self):
+        for change in (dict(locked=True), dict(locked=0), dict(lockoutSeconds=True),
+                       dict(lockoutSeconds=2), dict(preLogin=True), dict(firstRun=True),
+                       dict(input={"ready": 1}), dict(credentialScope="greeter")):
+            reply = json.dumps({**self.snapshot, **change}) + "\n200"
+            with patch.object(TS.subprocess, "run", return_value=types.SimpleNamespace(stdout=reply)):
+                self.assertIsNone(TS._ready_scope("https://test.ts.net/"))
+        with patch.object(TS.subprocess, "run", return_value=types.SimpleNamespace(
+                stdout=json.dumps(self.snapshot) + "\n302")):
+            self.assertIsNone(TS._ready_scope("https://test.ts.net/"))
+
+    def test_stale_route_changed_account_restart_and_timeout_refuse(self):
+        for case in ("disabled", "offline", "other_account", "timeout", "new_unit", "new_pid", "reroute"):
+            units = [self.units, self.units]
+            endpoints = [self.endpoint, self.endpoint]
+            routes = [self.diag, self.diag]
+            replies = [self.scope] * 3
+            if case == "disabled":
+                units[0] = None
+            if case == "offline":
+                routes[0] = dict(self.diag, url="", state="self_offline")
+            if case == "other_account":
+                replies[-1] = "account-" + "d" * 24
+            if case == "timeout":
+                replies[-1] = subprocess.TimeoutExpired("curl", 5)
+            if case == "new_unit":
+                units[-1] = ("f" * 32, self.units[1])
+            if case == "new_pid":
+                endpoints[-1] = (43, 8877, 38, 11)
+            if case == "reroute":
+                routes[-1] = dict(self.diag, url="https://else.ts.net/")
+            with patch.object(TS, "_session_units", side_effect=units), \
+                    patch.object(TS, "_session_endpoint", side_effect=endpoints), \
+                    patch.object(TS, "collect", side_effect=routes), \
+                    patch.object(TS, "_ready_scope", side_effect=replies) as probe:
+                report = TS.session_report()
+                self.assertFalse(report["stable"], case)
+                if case in ("disabled", "offline"):
+                    self.assertEqual(probe.call_count, int(case == "offline"))
+
+
 class TailscaleDiagnosticsTests(unittest.TestCase):
     def test_healthy_node_and_serve(self):
         diag = TS.inspect(healthy_node(), healthy_serve(), port=8765, now=NOW)
@@ -93,6 +207,37 @@ class TailscaleDiagnosticsTests(unittest.TestCase):
         self.assertEqual(diag["expiringPeers"], [])
         self.assertEqual(diag["duplicateHost"], "")
         self.assertIsNone(TS.warning_messages(diag))
+
+    def test_status_route_shadow_and_tcp_forward_are_not_a_private_link(self):
+        for alias in ("/api", "/api/", "/api/status", None):
+            serve = healthy_serve()
+            if alias:
+                handlers = next(iter(serve["Web"].values()))["Handlers"]
+                handlers[alias] = {"Proxy": "http://localhost:9000"}
+            else:
+                serve["TCP"]["443"]["TCPForward"] = "127.0.0.1:9000"
+            diag = TS.inspect(healthy_node(), serve, now=NOW)
+            self.assertEqual(diag["state"], "serve_mismatch")
+            self.assertFalse(diag["url"])
+
+    def test_running_daemon_cannot_publish_offline_or_unknown_link(self):
+        for flag in (False, None, 1, 0, "true", {}):
+            node = healthy_node()
+            if flag is None:
+                del node["Self"]["Online"]
+            else:
+                node["Self"]["Online"] = flag
+            diag = TS.inspect(node, healthy_serve(), now=NOW)
+            self.assertTrue(diag["serveOk"])  # configuration is still present
+            self.assertEqual(diag["url"], "")
+            self.assertEqual(diag["state"], "self_offline" if flag is False else "online_unknown")
+            self.assertNotEqual(TS.status_label(diag), TS.status_label({"state": "ok"}))
+            ar, en = TS.warning_messages(diag)
+            self.assertIn("Tailscale", ar)
+            self.assertIn("Tailscale", en)
+        node["Self"]["Online"] = False
+        exposed = dict(healthy_serve(), AllowFunnel={"moos-1.tailtest.ts.net:443": True})
+        self.assertEqual(TS.inspect(node, exposed, now=NOW)["state"], "serve_funnel")
 
     def test_expired_online_iphone_peer_is_detected_and_named(self):
         # Exact shape observed on the live V3 on 2026-12-21: plain `tailscale status`
