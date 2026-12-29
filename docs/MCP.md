@@ -315,6 +315,14 @@ Don’t allow stops every desktop MCP tool, including state. Cancel preserves
 the previous choice. Legacy partial grants stay partial until an explicit
 selection. The setting applies to **all local clients of this server under
 your account**, including future sessions.
+For a single managed virtual display, the `portrait` desktop action selects
+960×1600 for an upright phone. The existing `phone` action selects 1280×720
+landscape and `desk` selects 1920×1080. Each live action resets scale to 100%
+and may move windows. It checks the resulting mode and leaves the launch
+configuration untouched. Request another screen view after resizing. A
+physical display or multiple outputs must be refused. The stream may use
+fewer pixels than the desktop. Read the decoded dimensions in Mawj.
+
 Saving permissions again invalidates pending frames and cached portal sessions,
 even when the selected permissions match the previous ones. Request a fresh view.
 The server records completed and failed calls for desktop actions, screen sharing

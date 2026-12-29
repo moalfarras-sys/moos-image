@@ -1246,7 +1246,7 @@ class MoosOpenControlRouteTests(unittest.TestCase):
         self.assertTrue(schemas.needs_confirmation("window_action",
                                                    {"action": "close", "target": "x"}))
         self.assertTrue(schemas.needs_confirmation("set_screen_lock", {"after_minutes": 0}))
-        for profile in ("live-phone", "live-desk"):
+        for profile in ("live-phone", "live-portrait", "live-desk"):
             self.assertTrue(schemas.needs_confirmation("desktop_size", {"value": profile}))
         opener = OPEN.read_text(encoding="utf-8")
         for verb in self.STRUCTURED_ONLY_VERBS:

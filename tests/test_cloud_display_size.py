@@ -88,7 +88,7 @@ class DisplaySize(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         return lines[0]
 
-    def screen(self, name="Virtual-0", fail=False, extra=False):
+    def screen(self, name="Virtual-0", fail=False, extra=False, width=1280, height=720):
         self.stub("kscreen-doctor", f"""#!/usr/bin/python3
 import json, sys
 from pathlib import Path
@@ -96,13 +96,13 @@ p = Path("{self.home}/mode")
 mode = p.read_text() if p.exists() else "1"
 modes = [dict(id="1", size=dict(width=720, height=404))]
 if (p.parent / "added").exists():
-    modes.append(dict(id="2", size=dict(width=1280, height=720)))
+    modes.append(dict(id="2", size=dict(width={width}, height={height})))
 if sys.argv[1] == "-j":
     scale = 1 if mode == "2" and not {fail} else 0.75
     screen = dict(name="{name}", connected=True, enabled=True, modes=modes, id=1,
                   currentModeId=mode, size=modes[int(mode)-1]["size"], scale=scale)
     print(json.dumps(dict(outputs=[screen] * {2 if extra else 1})))
-elif sys.argv[1] == "output.Virtual-0.addCustomMode.1280.720.60000.reduced":
+elif sys.argv[1] == "output.Virtual-0.addCustomMode.{width}.{height}.60000.reduced":
     (p.parent / "added").touch()
 else:
     p.write_text(sys.argv[1].split(".")[-1])
@@ -116,6 +116,22 @@ else:
         self.assertIn("1280x720 now", self.run_tool().stdout)
         self.assertEqual(self.dropin.read_text(), ARM_DROPIN)
         self.assertEqual(self.calls(), [])
+
+    def test_portrait_requires_live_readback_and_separate_persistence(self):
+        self.screen(width=960, height=1600)
+        self.assertEqual(self.run_tool("live-portrait").returncode, 0)
+        self.assertIn("960x1600 now", self.run_tool().stdout)
+        self.assertEqual(self.dropin.read_text(), ARM_DROPIN)
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.run_tool("portrait").returncode, 0)
+        self.assertIn("--width 960 --height 1600 --xwayland", self.start_line())
+
+    def test_portrait_refuses_physical_and_multiple_outputs(self):
+        for args in (dict(name="eDP-1"), dict(extra=True)):
+            self.screen(**args)
+            self.assertNotEqual(self.run_tool("live-portrait").returncode, 0)
+            self.assertFalse((self.home / "mode").exists())
+            self.assertEqual(self.calls(), [])
 
     def test_failed_live_scale_restores_the_original_mode(self):
         self.screen(fail=True)

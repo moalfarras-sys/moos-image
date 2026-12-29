@@ -886,14 +886,14 @@ _CONTROL_TOOLS: list[dict[str, Any]] = [
     _schema(
         "desktop_size",
         "Choose the size of this computer's desktop when it has NO monitor and is watched "
-        "through Mawj: phone (sharper and smoother on a phone) or desk (more room for "
-        "a computer). For immediate changes use live-phone (1280x720) or live-desk (1920x1080) at 100%. Plain profiles apply at the next sign-in — يختار حجم سطح المكتب لحاسوب بلا شاشة "
-        "يُشاهَد عبر موج: هاتف أو مكتب، ويُطبَّق عند الدخول التالي، أو فوراً مع live-phone أو live-desk",
+        "through Mawj: portrait (upright phone), phone (landscape) or desk (more room for "
+        "a computer). For immediate changes use live-portrait (960x1600), live-phone (1280x720) or live-desk (1920x1080) at 100%. Plain profiles apply at the next sign-in — يختار حجم سطح المكتب لحاسوب بلا شاشة "
+        "يُشاهَد عبر موج: هاتف أو مكتب، ويُطبَّق عند الدخول التالي، أو فوراً مع live-portrait للهاتف بالطول أو live-phone بالعرض أو live-desk",
         category=CONTROL, executor="moos-control", command="desktop-size",
-        parameters={"value": {"type": "string", "enum": ["phone", "desk", "live-phone", "live-desk"],
-                              "description": "phone for a phone-sized desktop, desk for a larger one"}},
+        parameters={"value": {"type": "string", "enum": ["phone", "portrait", "desk", "live-phone", "live-portrait", "live-desk"],
+                              "description": "portrait for an upright phone, phone for landscape, desk for a computer"}},
         required=["value"],
-        confirm_values={"value": ["live-phone", "live-desk"]},
+        confirm_values={"value": ["live-phone", "live-portrait", "live-desk"]},
         consequence=("تتغيّر دقة الشاشة الافتراضية الآن بمقياس ١٠٠٪ وقد تتحرّك النوافذ.",
                      "Changes the virtual screen now at 100% scale. Windows may move."),
     ),

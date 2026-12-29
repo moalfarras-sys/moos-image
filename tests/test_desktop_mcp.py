@@ -106,6 +106,14 @@ class DesktopTools(unittest.TestCase):
                 self.assertEqual(argv[-6::3], ['deny', 'allow'])
                 self.assertEqual(argv[-4::3], ['on', 'off'])
 
+    @patch('os.getuid', return_value=1000)
+    def test_portrait_is_one_fixed_live_action(self, _):
+        with patch.dict(scope, unlocked=lambda: True, approve=Mock(), run=Mock(return_value=answer("ok"))):
+            self.assertEqual(call("desktop_action", {"action": "portrait"}), "ok")
+            scope["approve"].assert_called_once()
+            self.assertEqual(scope["run"].call_args.args[0],
+                             ["/usr/bin/moos-control", "desktop-size", "live-portrait"])
+
     def test_expired_dialog_does_not_execute(self):
         with patch.dict(scope, run=Mock(side_effect=subprocess.TimeoutExpired("kdialog", 45))):
             with self.assertRaisesRegex(ValueError, "Approval expired"):
