@@ -139,8 +139,8 @@ FAST_REMOTE_VALUES = ("on", "off")
 # desktop reaches a phone pixel for pixel; the larger one gives a computer's browser more room.
 # It applies at the next sign-in and restarts nothing, so it can never cut off an owner whose
 # only screen is Mo PC Remote — which is why it needs no card.
-DESKTOP_SIZES = {"phone": "1280x720", "desk": "1920x1080",
-                 "live-phone": "1280x720", "live-desk": "1920x1080"}
+DESKTOP_SIZES = {"phone": "1280x720", "portrait": "960x1600", "desk": "1920x1080",
+                 "live-phone": "1280x720", "live-portrait": "960x1600", "live-desk": "1920x1080"}
 # How long a Fast Remote switch is waited for. `remote restart` and `fast-remote off` need no
 # card, so moai-control runs them in the request itself and gives up after 60 s — reporting a
 # failure for an action that is still going. Every such verb therefore answers within 50 s:
@@ -232,7 +232,7 @@ USAGE = """moos-control — تحكّم فوري بالجهاز | instant control
   moos-control click <single|double>
   moos-control remote <on|off|restart>
   moos-control fast-remote <on|off>
-  moos-control desktop-size <phone|desk|live-phone|live-desk>
+  moos-control desktop-size <phone|portrait|desk|live-phone|live-portrait|live-desk>
 """
 
 

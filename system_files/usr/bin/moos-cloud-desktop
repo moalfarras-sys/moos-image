@@ -5,7 +5,8 @@
 #   sudo moos-cloud-desktop off
 #        moos-cloud-desktop status
 #        moos-cloud-desktop doctor [user]
-#        moos-cloud-desktop display [phone|desk|WIDTHxHEIGHT] or display live-phone|live-desk
+#        moos-cloud-desktop display [phone|desk|WIDTHxHEIGHT]
+#        moos-cloud-desktop display portrait|live-phone|live-portrait|live-desk
 #   sudo moos-cloud-desktop grant-input <user> [donor]
 #
 # WHY THIS IS A COMMAND AND NOT A DEFAULT
@@ -1103,7 +1104,7 @@ def apply(target):
 
 
 try:
-    apply({"live-phone": (1280, 720), "live-desk": (1920, 1080)}[sys.argv[1]]
+    apply({"live-phone": (1280, 720), "live-portrait": (960, 1600), "live-desk": (1920, 1080)}[sys.argv[1]]
           if len(sys.argv) > 1 else None)
 except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
     sys.exit(1)
@@ -1151,22 +1152,24 @@ PYBUDGET
                 note "Mawj Auto budget: ${sent}. ${source} may be scaled down."
             fi
         fi
-        note "phone  1280x720   smaller desktop for a phone, more frames for less work"
+        note "phone  1280x720   landscape phone, more frames for less work"
+        note "portrait 960x1600 upright phone. Use live-portrait now or live-phone to return to landscape"
         note "desk   1920x1080  more room: for a laptop or desktop browser with the quality set to Sharp"
         return 0
     fi
 
     case "$want" in
-        live-phone|live-desk)
+        live-phone|live-portrait|live-desk)
             size="$(display_session "$want")" || die "cannot verify the live mode on a single virtual screen"
             ok "live desktop: ${size} at 100%"
             return 0 ;;
         phone) size=1280x720 ;;
+        portrait) size=960x1600 ;;
         desk)  size=1920x1080 ;;
         *)     size="$want" ;;
     esac
     [[ "$size" =~ ^([0-9]{3,4})x([0-9]{3,4})$ ]] \
-        || die "a size is phone, desk, or WIDTHxHEIGHT such as 1600x900 — not: ${want}"
+        || die "a size is phone, portrait, desk, or WIDTHxHEIGHT such as 1600x900 — not: ${want}"
     w="${BASH_REMATCH[1]}"; h="${BASH_REMATCH[2]}"
     [ "$w" -ge 960 ] && [ "$w" -le 2560 ] && [ "$h" -ge 540 ] && [ "$h" -le 1600 ] \
         || die "${size} is outside 960x540 … 2560x1600"

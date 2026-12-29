@@ -11,6 +11,7 @@ import os
 import shutil
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -25,7 +26,119 @@ G = importlib.util.module_from_spec(spec)
 loader.exec_module(G)
 
 
+sys.path.insert(0, str(ROOT / "system_files/usr/lib/moos"))
+import moos_cloud_session as cloud
+sys.path.pop(0)
+
+
+class CloudSessionTests(unittest.TestCase):
+    def test_primary_cloud_only_and_no_greeter_dependency(self):
+        with patch.object(cloud, "EDITION") as edition, patch.object(cloud, "CLOUD_SEAT") as seat, \
+                patch.object(G.os, "getuid", return_value=1000) as uid, \
+                patch.object(G.pwd, "getpwuid", return_value=SimpleNamespace(pw_name="owner")), \
+                patch.object(cloud, "managed_seat", return_value=True) as managed, \
+                patch.object(G, "require_tls") as tls, patch.object(G, "session_ready") as ready, \
+                patch.object(G, "status", side_effect=AssertionError):
+            edition.read_text.return_value = "moos-arm"
+            seat.exists.return_value = False
+            self.assertIsNone(G.cloud_preflight())
+            seat.exists.return_value = True
+            ready.return_value = True
+            self.assertEqual(G.preflight(), "cloud_session")
+            tls.assert_called_once_with(8765, check_online=True)
+            edition.read_text.return_value = "moos-cloud"
+            ready.return_value = False
+            self.assertEqual(G.preflight(), "cloud_unverified")
+            ready.return_value = True
+            tls.side_effect = G.Refused()
+            self.assertEqual(G.preflight(), "cloud_unverified")
+            tls.side_effect = None
+            managed.return_value = False
+            self.assertEqual(G.preflight(), "cloud_unverified")
+            managed.return_value = True
+            uid.return_value = 1001
+            self.assertEqual(G.preflight(), "cloud_unverified")
+            self.assertNotIn("شاشة الدخول", G.preflight_notice("cloud_session", "ar"))
+
+    def test_seat_configuration(self):
+        with patch.object(cloud, "CLOUD_SEAT") as path:
+            path.lstat.return_value = SimpleNamespace(st_mode=0o100644, st_uid=0)
+            path.read_text.return_value = "[Autologin]\nUser=owner\nSession=plasma.desktop\nRelogin=true"
+            self.assertTrue(cloud.managed_seat(path, "owner"))
+            self.assertFalse(cloud.managed_seat(path, "other"))
+            path.lstat.return_value.st_mode = 0o100666
+            self.assertFalse(cloud.managed_seat(path, "owner"))
+
+    def test_endpoint_service_and_input_are_all_required(self):
+        endpoint = dict(schema=1, pid=42, port=8765)
+        snapshot = dict(firstRun=False, preLogin=False, locked=False, lockoutSeconds=0)
+        group = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/mo-remote-personal.service"
+        def check(after=endpoint, active="active", ready=True, cgroup=group, before=endpoint, **state):
+            def run(args, timeout):
+                if args[0] == "/usr/bin/curl":
+                    self.assertEqual(args[-1], "http://127.0.0.1:8765/api/status")
+                    output = json.dumps({**snapshot, **state, "input": {"ready": ready}})
+                else:
+                    self.assertIn("show", args)
+                    output = f"ActiveState={active}\nUnitFileState=enabled"
+                return SimpleNamespace(stdout=output, returncode=0)
+            with patch.object(G, "command", run), patch.object(G.Path, "read_text", return_value=cgroup), \
+                    patch.object(G, "read_json", side_effect=[before, after]):
+                return G.session_ready(1000)
+        self.assertTrue(check())
+        self.assertFalse(check(active="failed"))
+        self.assertFalse(check(ready=1))
+        self.assertFalse(check(locked=True))
+        self.assertFalse(check(locked=0))
+        self.assertFalse(check(lockoutSeconds=15))
+        self.assertFalse(check(lockoutSeconds=False))
+        self.assertFalse(check(cgroup="0::/other"))
+        self.assertFalse(check(after={**endpoint, "pid": 43}))
+        self.assertFalse(check(before={**endpoint, "schema": True}))
+
+
 class ManagementTests(unittest.TestCase):
+    def setUp(self):
+        cloud = patch.object(G, "cloud_preflight", return_value=None)
+        cloud.start()
+        self.addCleanup(cloud.stop)
+
+    def test_preflight_has_no_enrollment_or_power_side_effect(self):
+        for marker, expected in (({"enabled": False}, "disabled"),
+                                 ({"enabled": False, "error": "unsafe_state"}, "unknown"),
+                                 ({"enabled": True, "owner_uid": os.getuid() + 1}, "unknown")):
+            with patch.object(G, "status", return_value=marker), patch.object(G, "command") as command:
+                self.assertEqual(G.preflight(), expected)
+                command.assert_not_called()
+        for lang, word in (("ar", "غير مفعّل"), ("en", "is off")):
+            self.assertIn(word, G.preflight_notice("disabled", lang))
+
+    def test_preflight_never_certifies_future_boot_and_rereads_marker(self):
+        marker = {"enabled": True, "owner_uid": os.getuid(), "port": 8865}
+        node = {"BackendState": "Running", "Self": {"DNSName": "test.tail.ts.net.", "Online": True}}
+        serve = {"TCP": {"443": {"HTTPS": True}}, "Web": {"test.tail.ts.net:443": {
+            "Handlers": {"/": {"Proxy": "http://127.0.0.1:8865"}}}}}
+
+        def check(info=node, route=serve, after=marker):
+            def read(argv, **kwargs):
+                self.assertIn(argv, [[G.TAILSCALE, "serve", "status", "--json"],
+                                     [G.TAILSCALE, "status", "--json"]])
+                self.assertLessEqual(kwargs["timeout"], 5)
+                return SimpleNamespace(returncode=0, stdout=json.dumps(route if "serve" in argv else info))
+            with patch.object(G, "status", side_effect=[marker, after]), patch.object(G, "command", read):
+                return G.preflight()
+
+        self.assertEqual(check(), "configured")
+        self.assertIn("untested", G.preflight_notice("configured", "en"))
+        self.assertEqual(check(after={"enabled": False}), "unknown")
+        for change in ({"Online": False}, {"Online": 1}, {"Expired": True}, {"Expired": "false"}):
+            self.assertEqual(check({**node, "Self": {**node["Self"], **change}}), "route_unverified")
+        self.assertEqual(check(route={**serve, "AllowFunnel": {"test.tail.ts.net:443": True}}),
+                         "route_unverified")
+        with patch.object(G, "status", return_value=marker), patch.object(
+                G, "command", side_effect=subprocess.TimeoutExpired("tailscale", 5)):
+            self.assertEqual(G.preflight(), "route_unverified")
+
     def test_request_is_closed_and_pin_never_accepts_account_password_or_shell(self):
         self.assertEqual(G.validate_request({"port": 8865, "pin": "123456"}), (8865, "123456"))
         for value in (None, [], {}, {"port": True, "pin": "123456"},

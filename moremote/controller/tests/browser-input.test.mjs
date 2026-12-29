@@ -73,6 +73,7 @@ async function viewer(options, mode, language = 'en', cursorEmbedded = false, or
   });
   const packets = [];
   const sockets = [];
+  let holdPongs = false;
   let autoHello = true;
   const keyframe = Buffer.from([0,0,0,1,0x67,0x64,0,0x28,0x51,0,0,0,1,0x65,0x88,0x84]);
   const sendFrame = ws => ws.send(h264Fixture ? keyframe : frame);
@@ -91,6 +92,7 @@ async function viewer(options, mode, language = 'en', cursorEmbedded = false, or
       if (msg.type === 'auth') {
         if (autoHello) hello(ws);
       } else if (msg.type === 'ping') {
+        if (holdPongs) return;
         if (liveRtt !== null) setTimeout(() => {
           ws.send(JSON.stringify({type:'pong',t:msg.t})); sendFrame(ws);
         }, liveRtt);
@@ -103,7 +105,7 @@ async function viewer(options, mode, language = 'en', cursorEmbedded = false, or
   await page.locator('.toolbar-primary').waitFor();
   await page.locator('.status-orb.ok').waitFor();
   await page.waitForTimeout(100);
-  return {page, packets, sockets, hello, sendFrame, holdHello: () => { autoHello = false; }};
+  return {page, packets, sockets, hello, sendFrame, pausePongs: paused => { holdPongs = paused; }, holdHello: () => { autoHello = false; }};
 }
 // Everything that MOVES OR TYPES ON THE REMOTE PC. `scroll` and `dblclick` were missing, so
 // every "this must never reach the remote" assertion below was blind to a stray wheel event, and
@@ -158,6 +160,11 @@ try {
   await rp.waitForTimeout(100);
   assert.equal(await rp.evaluate(() => window.testDecoders.length), afterRestart,
     'repeated metadata for the same video sequence must not churn the decoder');
+  recovery.pausePongs(true);
+  const oldPing = await rp.evaluate(() => performance.now() - 150);
+  recovery.sockets.at(-1).send(JSON.stringify({type:'pong',t:oldPing}));
+  const hasLatency = () => /[0-9]+ ms/.test(document.querySelector('.status-orb')?.getAttribute('aria-label') || '');
+  await rp.waitForFunction(hasLatency);
   await rp.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
   assert.equal(await rp.evaluate(() => window.testDecoders.at(-1).closed), true,
     'Safari pagehide must retire the decoder even without visibilitychange');
@@ -169,6 +176,12 @@ try {
     'frames arriving after pagehide must not reopen a background decoder');
   await rp.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow')));
   await rp.waitForFunction(count => window.testDecoders.length > count, hiddenCount);
+  recovery.sockets.at(-1).send(JSON.stringify({type:'pong',t:oldPing}));
+  await rp.waitForTimeout(100);
+  assert.equal(await rp.evaluate(hasLatency), false, 'a previous connection RTT must not survive resume');
+  recovery.pausePongs(false);
+  await rp.evaluate(() => window.dispatchEvent(new Event('online')));
+  await rp.waitForFunction(hasLatency);
   const resumedCount = await rp.evaluate(() => window.testDecoders.length);
   recovery.sockets.at(-1).close();
   await rp.waitForFunction(count => window.testDecoders.length > count, resumedCount);
@@ -806,6 +819,25 @@ try {
     await gp.getByRole('button',{name:'MoOS commands',exact:true}).click();
     await gp.getByRole('dialog',{name:'MoOS commands'}).waitFor();
     await capture(gp,'glass-moos-en');
+    // All requests in this context terminate at the fixture above, never at the host.
+    const powerRequests = [];
+    gp.on('request', req => {
+      if (new URL(req.url()).pathname === '/api/power') powerRequests.push(req.postDataJSON());
+    });
+    for (const action of ['Restart', 'Restart', 'Sleep']) {
+      await gp.getByRole('button',{name:action,exact:true}).click();
+      const confirmation = gp.getByRole('alertdialog');
+      const confirm = confirmation.locator('button.danger');
+      const recovery = confirmation.getByRole('checkbox');
+      assert.equal(await confirm.isDisabled(), true);
+      assert.equal(await recovery.isChecked(), false);
+      await recovery.check();
+      assert.equal(await confirm.isEnabled(), true);
+      await confirmation.locator('#power-confirm-cancel').click();
+      await gp.getByRole('dialog',{name:'MoOS commands'}).waitFor();
+    }
+    assert.deepEqual(powerRequests, [], 'cancellation and reopening never submit power');
+
     gc.packets.length = 0;
     await gp.getByRole('button',{name:'Volume up',exact:true}).click();
     assert.ok(gc.packets.some(p => p.type === 'key' && p.code === 'AudioVolumeUp' && p.down === undefined),

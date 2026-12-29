@@ -565,7 +565,48 @@ class Updater(MoOSApp):
         )
 
     def on_reboot(self, _btn):
-        os.execvp("systemctl", ["systemctl", "reboot"])
+        if not self.reboot_btn.get_sensitive():
+            return
+        self.reboot_btn.set_sensitive(False)
+        self.busy(True, local_text("جارٍ فحص الوصول بعد الإقلاع…", "Checking access after restart…"))
+        lines = []
+
+        def checked(rc):
+            self.busy(False)
+            if not self.win.get_visible():
+                self.reboot_btn.set_sensitive(True)
+                return
+            notice = lines[0] if rc == 0 and len(lines) == 1 and lines[0] else local_text(
+                "تعذّر فحص موج. تأكّد من وجود طريقة أخرى للدخول عن بُعد.",
+                "Mawj check unavailable. Verify another way to sign in remotely.",
+            )
+            self.status.set_text(notice)
+            dlg = Gtk.AlertDialog()
+            dlg.set_message(local_text("إعادة تشغيل الجهاز؟", "Restart this computer?"))
+            dlg.set_detail(local_text("احفظ عملك أولاً. ", "Save your work first. ") + notice)
+            dlg.set_buttons([local_text("إلغاء", "Cancel"), local_text("إعادة التشغيل", "Restart")])
+            dlg.set_cancel_button(0)
+            dlg.set_default_button(0)
+            dlg.choose(self.win, None, self._restart_confirmed)
+
+        self.run_async(["/usr/libexec/mo-remote-greeter", "preflight",
+                        "--language", local_text("ar", "en")], checked, collect=lines)
+
+    def _restart_confirmed(self, dlg, result):
+        self.reboot_btn.set_sensitive(True)
+        try:
+            if dlg.choose_finish(result) != 1 or not self.win.get_visible():
+                return
+        except GLib.Error:
+            return
+        self.reboot_btn.set_sensitive(False)
+
+        def finished(rc):
+            self.reboot_btn.set_sensitive(True)
+            if rc:
+                self.fail("رفض النظام إعادة التشغيل.", "The system declined the restart.")
+
+        self.run_async(["/usr/bin/systemctl", "reboot"], finished)
 
 
 # Guarded like mo-pc-remote's: a gate that imports this file to exercise the

@@ -938,6 +938,15 @@ updateRecord = {known: false}; assert.equal(systemSummary().title, 'No recent ch
 deployment = {version: '44.1', staged: true, stagedVersion: '44.2'};
 assert.equal(systemSummary().title, 'A signed update is ready');
 assert.ok(systemSummary().detail.includes('[44.2]'));
+for (const snapshot of [{active: true}, {enabled: true, active: false}]) {
+    kcm.status.remote = snapshot;
+    assert.equal(systemSummary().tone, 'warning');
+    assert.match(systemSummary().detail, /Mawj/);
+    rtl = true; assert.match(systemSummary().detail, /انقطع موج/); rtl = false;
+}
+kcm.status.remote = {active: 'false', enabled: 1};
+assert.equal(systemSummary().tone, 'positive');
+delete kcm.status.remote;
 // Applications row: a missing record is never "up to date".
 apps = {known: false}; assert.equal(appsSummary().title, 'No automatic update recorded yet');
 apps = {known: true, state: 'ok', updated: 5}; assert.equal(appsSummary().title, 'Applications are up to date');

@@ -51,6 +51,19 @@ class DesktopTools(unittest.TestCase):
         mocked.start()
         self.addCleanup(mocked.stop)
 
+    def test_audit_uses_only_fixed_categories(self):
+        def request(name):
+            return api["handle"]({"jsonrpc": "2.0", "id": "secret", "method": "tools/call",
+                                  "params": {"name": name, "arguments": {"key": "private"}}})
+        with patch.object(scope["syslog"], "syslog") as record, patch.dict(
+                scope, call=Mock(side_effect=["title", ValueError("private"), "ignored", "ignored"])):
+            request("desktop_input")
+            request("desktop_view")
+            request("private")
+            request("desktop_state")
+            self.assertEqual([item.args[1] for item in record.call_args_list],
+                             ["desktop_input completed", "desktop_view failed"])
+
     def test_stdio(self):
         requests = [{'jsonrpc': '2.0', 'id': n, 'method': method} for n, method in
                     enumerate(('initialize', 'tools/list', 'ping'))]
@@ -92,6 +105,14 @@ class DesktopTools(unittest.TestCase):
                 self.assertEqual(argv[0], '/usr/bin/kdialog')
                 self.assertEqual(argv[-6::3], ['deny', 'allow'])
                 self.assertEqual(argv[-4::3], ['on', 'off'])
+
+    @patch('os.getuid', return_value=1000)
+    def test_portrait_is_one_fixed_live_action(self, _):
+        with patch.dict(scope, unlocked=lambda: True, approve=Mock(), run=Mock(return_value=answer("ok"))):
+            self.assertEqual(call("desktop_action", {"action": "portrait"}), "ok")
+            scope["approve"].assert_called_once()
+            self.assertEqual(scope["run"].call_args.args[0],
+                             ["/usr/bin/moos-control", "desktop-size", "live-portrait"])
 
     def test_expired_dialog_does_not_execute(self):
         with patch.dict(scope, run=Mock(side_effect=subprocess.TimeoutExpired("kdialog", 45))):
@@ -292,17 +313,30 @@ class LocalPermissions(unittest.TestCase):
         keyboard, pointer = Mock(), Mock()
         keyboard.is_closed.return_value = pointer.is_closed.return_value = False
         for device, bus in ((1, keyboard), (2, pointer)):
-            scope["PORTALS"][device] = (bus, "session", None, (600, 400))
+            scope["PORTALS"][device] = (bus, "session", None, (600, 400), api["policy_revision"]())
         api["close_portals"]({"enabled", "input"})
         pointer.close_sync.assert_called_once_with(None)
         keyboard.close_sync.assert_not_called()
         api["close_portals"]({"enabled", "screen"})
         keyboard.close_sync.assert_called_once_with(None)
 
+    def test_replacing_same_policy_closes_old_channels(self):
+        bus = Mock()
+        bus.is_closed.return_value = False
+        self.path.write_text("[]")
+        revision = api["policy_revision"]()
+        scope["PORTALS"][3] = (bus, "session", None, (600, 400), revision)
+        replacement = self.path.with_suffix(".new")
+        replacement.write_text("[]")
+        replacement.replace(self.path)
+        api["close_portals"](api["FULL"])
+        bus.close_sync.assert_called_once_with(None)
+        self.assertFalse(scope["PORTALS"])
+
     def test_idle_revocation_closes_device_channels(self):
         bus = Mock()
         bus.is_closed.return_value = False
-        scope["PORTALS"][1] = (bus, "session", None, (600, 400))
+        scope["PORTALS"][1] = (bus, "session", None, (600, 400), api["policy_revision"]())
         with patch.dict(scope, permissions=lambda: api["ASK"]), patch("os.read", return_value=b""), patch("sys.stdin") as stdin:
             stdin.fileno.return_value = 0
             self.assertEqual(list(api["requests"]()), [])
@@ -321,7 +355,9 @@ class InputReview(unittest.TestCase):
             verify()
             self.actions.append((key, point, size, pointer))
 
-        mocked = patch.dict(scope, permissions=lambda: api["ASK"], INPUT_ENABLED=True, frame=None, unlocked=lambda: True,
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        mocked = patch.dict(scope, POLICY=Path(directory) / "policy",
+                            permissions=lambda: api["ASK"], INPUT_ENABLED=True, frame=None, unlocked=lambda: True,
                             foreground=lambda: self.focus, approve=lambda label: None,
                             capture=lambda target: self.image, portal_input=submit)
         mocked.start()
@@ -330,7 +366,7 @@ class InputReview(unittest.TestCase):
 
     def arm(self):
         scope["frame"] = ("token", scope["time"].monotonic(), self.target,
-                          api["fingerprint"](self.image, self.target), scope["permissions"]())
+                          api["fingerprint"](self.image, self.target), scope["permissions"](), scope["policy_revision"]())
 
     @patch("time.sleep")
     def test_separate_persistent_grants_revoke_and_preserve_frame_guard(self, _):
@@ -349,6 +385,20 @@ class InputReview(unittest.TestCase):
             scope["permissions"] = lambda: {"enabled"}
             with self.assertRaisesRegex(ValueError, "Permissions changed"):
                 call("desktop_input", {"frame": "token", "key": "Tab"})
+
+    def test_same_flags_after_revocation_need_new_pixels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            policy = Path(tmp) / 'desktop-agent.json'
+            policy.write_text('["enabled", "input", "screen"]')
+            with patch.dict(scope, POLICY=policy, permissions=lambda: api["FULL"]):
+                self.arm()
+                policy.write_text("[]")
+                new = policy.with_suffix(".new")
+                new.write_text('["enabled", "input", "screen"]')
+                new.replace(policy)
+                with self.assertRaisesRegex(ValueError, "Permissions changed"):
+                    call("desktop_input", {"frame": "token", "key": "Tab"})
+                self.assertEqual(self.actions, [])
 
     def test_explicit_opt_in(self):
         self.assertFalse(api["INPUT_ENABLED"])
@@ -506,7 +556,7 @@ class InputReview(unittest.TestCase):
                     self.image.crop = lambda bounds: SimpleNamespace(tobytes=lambda: b"changed")
 
             if reason == "expiry":
-                scope["frame"] = ("token", -500, self.target, b"", api["ASK"])
+                scope["frame"] = ("token", -500, self.target, b"", api["ASK"], scope["policy_revision"]())
             with patch.dict(scope, approve=change), self.assertRaises(ValueError):
                 call("desktop_input", {"frame": "token", "key": "Tab"})
         self.assertEqual(self.actions, [])

@@ -389,8 +389,16 @@ const dict = {
     en: "The remote session will end and this computer will power off. Unsaved work may be lost.",
   },
   restartConfirmBody: {
-    ar: "ستنتهي الجلسة عن بُعد أثناء إعادة تشغيل هذا الكمبيوتر. قد يُفقد أي عمل غير محفوظ.",
-    en: "The remote session will end while this computer restarts. Unsaved work may be lost.",
+    ar: "احفظ عملك أولاً. إعادة التشغيل تقطع الاتصال وقد تحتاج إلى طريقة أخرى للوصول إلى الجهاز.",
+    en: "Save your work first. Restarting disconnects you and you may need another way to reach this computer.",
+  },
+  sleepConfirmBody: {
+    ar: "سينقطع الاتصال، وقد تحتاج إلى إيقاظ الجهاز يدوياً.",
+    en: "You will disconnect and may need to wake the computer in person.",
+  },
+  recoveryConfirm: {
+    ar: "لديّ طريقة للعودة إلى الجهاز إذا انقطع الاتصال.",
+    en: "I have another way to reach this computer if disconnected.",
   },
   sessionEndConfirmBody: {
     ar: "ستنتهي جلسة سطح المكتب الحالية. قد يُفقد أي عمل غير محفوظ.",
