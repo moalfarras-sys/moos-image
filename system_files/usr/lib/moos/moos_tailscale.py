@@ -15,7 +15,10 @@ import json
 import math
 import os
 import re
+import stat
 import subprocess
+import sys
+from pathlib import Path
 from urllib.parse import urlsplit
 
 DEFAULT_PORT = 8765
@@ -182,6 +185,12 @@ def _serve_route_status(serve: object, dns_name: str, port: int) -> tuple[bool, 
         return (False, "missing", has_audio)
     proxy = root.get("Proxy")
     expected = (f"http://127.0.0.1:{port}", f"http://localhost:{port}")
+    if tcp.get("TCPForward") is not None:
+        return (False, "mismatch", has_audio)
+    # A more specific handler can direct the diagnostic away from the app.
+    for path in ("/api", "/api/", "/api/status"):
+        if path in handlers and handlers[path] != root:
+            return (False, "mismatch", has_audio)
     if tcp.get("HTTPS") is True and proxy in expected:
         return (True, "", has_audio)
     return (False, "mismatch", has_audio)
@@ -338,7 +347,10 @@ def inspect(
     if backend == "Running":
         serve_ok, serve_problem, has_audio = _serve_route_status(serve, dns_name, port)
 
-    url = f"https://{dns_name}/" if serve_ok and not self_expired else ""
+    # Serve settings can survive disconnection. Never offer the QR/link solely
+    # because the daemon is running and a proxy was configured in the past.
+    self_online = own.get("Online")
+    url = f"https://{dns_name}/" if serve_ok and not self_expired and self_online is True else ""
 
     if backend in ("NeedsLogin", "NoState"):
         state = "needs_login"
@@ -350,6 +362,10 @@ def inspect(
         state = "self_expired"
     elif serve_problem == "funnel":
         state = "serve_funnel"
+    elif self_online is False:
+        state = "self_offline"
+    elif self_online is not True:
+        state = "online_unknown"
     elif serve_problem == "mismatch":
         state = "serve_mismatch"
     elif serve_problem in ("missing", "invalid"):
@@ -429,6 +445,8 @@ def status_label(diag: dict) -> tuple[str, str]:
         "self_expired": ("انتهت صلاحية هذا الجهاز", "this device's key expired"),
         "needs_login": ("تحتاج تسجيل دخول", "sign-in required"),
         "stopped": ("متوقفة", "stopped"),
+        "self_offline": ("الجهاز غير متصل", "this device is offline"),
+        "online_unknown": ("اتصال الجهاز غير مؤكّد", "device connectivity unverified"),
         "serve_missing": ("الرابط الخاص غير مهيّأ", "private URL not configured"),
         "serve_mismatch": ("الرابط الخاص يشير لمنفذ آخر", "private URL points elsewhere"),
         "serve_funnel": ("الرابط مكشوف للإنترنت", "public exposure detected"),
@@ -478,6 +496,12 @@ def warning_messages(diag: dict) -> tuple[str, str] | None:
             "شبكة Tailscale متوقفة على هذا الجهاز. شغّلها أو اضغط «تفعيل الوصول من أي مكان».",
             "Tailscale is stopped on this PC. Turn it on or press Enable access from anywhere.",
         )
+    if state == "self_offline":
+        return ("يظهر هذا الجهاز غير متصل بشبكة Tailscale. تحقّق من الشبكة وأبقِ الجلسة الحالية مفتوحة.",
+                "Tailscale reports this device offline. Check connectivity and keep your current session open.")
+    if state == "online_unknown":
+        return ("تعذّر التأكد من اتصال هذا الجهاز بشبكة Tailscale. أعد الفحص قبل مغادرة الجلسة.",
+                "Could not verify this device’s Tailscale connection. Check again before leaving this session.")
     if state == "self_expired":
         return with_duplicate(
             "انتهت صلاحية مفتاح Tailscale لهذا الحاسوب، لذلك يحجب Tailscale اتصال الهاتف. أعد تسجيل الدخول عبر «تفعيل الوصول من أي مكان».",
@@ -527,3 +551,110 @@ def warning_messages(diag: dict) -> tuple[str, str] | None:
             f"Tailscale warning: {first}",
         )
     return None
+
+
+def _session_units():
+    """Track both unit invocations across the check, including a fast restart."""
+    ids = []
+    for unit in ("mo-remote-personal.service", "mo-remote-watchdog.timer"):
+        result = subprocess.run(
+            ["/usr/bin/systemctl", "--user", "show", unit, "-p", "ActiveState",
+             "-p", "UnitFileState", "-p", "InvocationID"],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=3, check=True,
+        )
+        fields = dict(line.split("=", 1) for line in result.stdout.splitlines())
+        invocation = fields.get("InvocationID", "")
+        if (fields.get("ActiveState") != "active" or fields.get("UnitFileState") != "enabled"
+                or not re.fullmatch("[0-9a-f]{32}", invocation) or invocation == "0" * 32):
+            return None
+        ids.append(invocation)
+    return tuple(ids)
+
+
+def _session_endpoint():
+    # configured_port() can fall back to a preference. A live check cannot.
+    uid = os.getuid()
+    path = f"/run/user/{uid}/mo-remote/endpoint.json"
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != uid or info.st_nlink != 1
+                or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > 4096):
+            return None
+        data = json.loads(os.read(fd, 4097))
+    finally:
+        os.close(fd)
+    if not isinstance(data, dict) or type(data.get("schema")) is not int or data["schema"] != 1:
+        return None
+    pid, port = data.get("pid"), data.get("port")
+    if type(pid) is not int or not 1 < pid <= 2**31 - 1 or type(port) is not int or not 0 < port < 65536:
+        return None
+    group = f"0::/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/mo-remote-personal.service"
+    if group not in Path(f"/proc/{pid}/cgroup").read_text().splitlines():
+        return None
+    return pid, port, info.st_ino, info.st_ctime_ns
+
+
+def _ready_scope(base):
+    # A separate process for each request. No cookies, proxy, redirects or TLS exceptions.
+    result = subprocess.run(
+        ["/usr/bin/curl", "-qfsS", "--noproxy", "*", "--max-time", "4", "--max-filesize", "65536",
+         "--write-out", "\\n%{http_code}", base + "api/status"],
+        capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=5, check=True,
+    )
+    body, _, code = result.stdout.rpartition("\n")
+    data = json.loads(body)
+    if code != "200" or not isinstance(data, dict):
+        return None
+    scope = data.get("credentialScope")
+    if (data.get("firstRun") is False and data.get("preLogin") is False
+            and data.get("locked") is False and type(data.get("lockoutSeconds")) is int
+            and data["lockoutSeconds"] == 0 and isinstance(data.get("input"), dict)
+            and data["input"].get("ready") is True and isinstance(scope, str)
+            and re.fullmatch("account-[a-f0-9]{24}", scope)):
+        return scope
+    return None
+
+
+def session_report():
+    """Opt-in host checks only. The remote viewer must confirm its own picture."""
+    result = {"units": False, "local": False, "privateRequests": 0, "stable": False,
+              "route": "unknown", "viewerVerified": False}
+    try:
+        units = _session_units()
+        if not units:
+            return result
+        result["units"] = True
+        endpoint = _session_endpoint()
+        if not endpoint:
+            return result
+        port = endpoint[1]
+        scope = _ready_scope(f"http://127.0.0.1:{port}/")
+        if not scope:
+            return result
+        result["local"] = True
+        diag = collect(port=port, timeout=3)
+        result["route"] = diag["state"]
+        url = diag["url"]
+        if (not url or diag["serveOk"] is not True or not TS_NET_HOST.fullmatch(diag["dnsName"])
+                or url != f'https://{diag["dnsName"]}/'):
+            return result
+        for _ in range(2):
+            if _ready_scope(url) != scope:
+                return result
+            result["privateRequests"] += 1
+        after = collect(port=port, timeout=3)
+        result["route"] = after["state"]
+        result["stable"] = (after["url"] == url and after["serveOk"] is True
+                            and endpoint == _session_endpoint() and units == _session_units())
+    except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
+        pass
+    return result
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] != ["--session"]:
+        sys.exit(2)
+    report = session_report()
+    print(json.dumps(report))
+    sys.exit(0 if report["stable"] else 1)
