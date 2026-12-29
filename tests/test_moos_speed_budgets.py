@@ -113,6 +113,25 @@ class TheVerdict(unittest.TestCase):
         self.assertEqual(next(row for row in document["rows"] if row["row"] == "idle")["verdict"],
                          "over budget")
 
+    def test_cpu_uses_one_snapshot_without_double_counting_guest_ticks(self):
+        self.assertEqual(speed._cpu_times("cpu 30 10 5 40 5 3 2 5 20 4"), (100, 45))
+        for bad in ("cpu0 1 2 3 4 5", "cpu 1 2 3", "cpu 1 -2 3 4 5"):
+            with self.assertRaises(ValueError):
+                speed._cpu_times(bad)
+
+    def test_cpu_refuses_inconsistent_ticks_and_excludes_recycled_pids(self):
+        first = (100, 45, {("1", "70"): 2, ("2", "50"): 3})
+        second = (200, 125, {("1", "70"): 7, ("2", "120"): 15})
+        with patch.object(speed.time, "sleep"), patch.object(
+                speed, "_cpu_ticks", side_effect=[first, second]):
+            result = speed.idle()
+        self.assertEqual(result["moos_busy_percent"], 5)
+        self.assertEqual(result["machine_busy_percent"], 20)
+        for last in ((0, 0, {}), (200, 44, {}), (200, 146, {})):
+            with patch.object(speed.time, "sleep"), patch.object(
+                    speed, "_cpu_ticks", side_effect=[first, last]):
+                self.assertFalse(speed.idle()["measured"])
+
     def test_idle_measures_what_moos_owns_and_reports_the_machine_beside_it(self):
         """A browser and an IDE are the owner's CPU, not MoOS's.
 
@@ -130,9 +149,22 @@ class TheVerdict(unittest.TestCase):
 
     def test_systemd_durations_are_read_in_every_unit_it_prints(self):
         self.assertEqual(speed._seconds("6.100s"), 6.1)
+        self.assertEqual(speed._seconds("1h 2min 3 s"), 3723)
         self.assertEqual(speed._seconds("903ms"), 0.903)
         self.assertEqual(speed._seconds("1min 4.203s"), 64.203)
         self.assertEqual(speed._seconds("nothing here"), 0.0)
+
+    def test_long_startups_retain_every_unit_and_missing_timing_cannot_pass(self):
+        with patch.object(speed, "run", return_value=(
+                "Startup finished in 9s (kernel) + 1min 2.150s (userspace) = 1min 11.150s\n"
+                "graphical.target reached after 1min 1.250s in userspace.")):
+            result = speed.boot()
+        self.assertEqual(result["userspace_s"], 62.15)
+        self.assertEqual(result["graphical_s"], 61.25)
+        with patch.object(speed, "run", return_value="Startup finished in 3s (kernel)"):
+            self.assertFalse(speed.boot()["measured"])
+        with patch.object(speed, "run", return_value="default.target reached after 1min 7.250s"):
+            self.assertEqual(speed.session()["ready_s"], 67.25)
 
     def test_boot_total_does_not_add_the_graphical_target_twice(self):
         with patch.object(speed, 'run', return_value=(
