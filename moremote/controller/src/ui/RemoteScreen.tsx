@@ -355,6 +355,13 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
   const receivedAtRef = useRef(0);
   const detailProbeRef = useRef({ good: 0, bad: 0, responsive: false });
   const [latency, setLatency] = useState(0);
+  const latencySince = useRef(0);
+  const resetLatency = useCallback(() => {
+    latencySince.current = performance.now();
+    latRef.current = 0;
+    latAtRef.current = 0;
+    setLatency(0);
+  }, []);
   const [toast, setToast] = useState<string | null>(null);
   /**
    * Does the desktop cover so little of the stage that the offer to turn it is worth making?
@@ -842,7 +849,7 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
         // A replacement connection starts a new encoder history even if its
         // codec and dimensions match. Neither decoder may carry old work over.
         resetVideo();
-        latRef.current = 0; latAtRef.current = 0;
+        resetLatency();
         connectionEstablishedRef.current = true;
         connectionAlertedRef.current = false;
         setStatus(h.paused ? "paused" : "live");
@@ -898,7 +905,7 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
           compositionStartRef.current = "";
         }
         resetVideo();
-        latRef.current = 0; latAtRef.current = 0;
+        resetLatency();
         gestureRef.current?.cancelAll();
         desktopRef.current?.releaseAll();
         // Keep the last accepted baseline and the local draft separately. Advancing
@@ -914,7 +921,15 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
           void showRemoteAlert("connection-interrupted");
         }
       },
-      onPong: (rtt) => { const v = Math.round(rtt); setLatency(v); latRef.current = v; latAtRef.current = performance.now(); },
+      onPong: (rtt, sentAt) => {
+        // A delayed reply from before resume must not steer the new link or its readout.
+        if (document.hidden || sentAt < latencySince.current) return;
+        latencySince.current = sentAt;
+        const v = Math.max(1, Math.round(rtt));
+        setLatency(v);
+        latRef.current = v;
+        latAtRef.current = performance.now();
+      },
       onIdle: () => setStatus("idle"),
       onScreen: (avail) => setScreenOk(avail),
       onInputState: (ready,error,secureText) => {
@@ -1076,7 +1091,12 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
     desktopRef.current = desk;
     if (modeRef.current === "desktop") desk.attach();
 
-    const fpsTimer = window.setInterval(() => { setFps(fpsCount.current); fpsCount.current = 0; }, 1000);
+    const fpsTimer = window.setInterval(() => {
+      setFps(fpsCount.current);
+      fpsCount.current = 0;
+      // Preserve the overdue measurement for the quality ladder.
+      if (latAtRef.current && performance.now() - latAtRef.current > LADDER.PONG_STALE_MS) setLatency(0);
+    }, 1000);
     // No "Turn your phone sideways for a full-size desktop" nag on every portrait launch: nagging
     // the user about how to hold their phone is exactly the kind of pushiness the owner asked to be
     // rid of. The picture follows the phone (see shouldRotate); if they want it bigger they turn the
@@ -1150,6 +1170,7 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
    */
   useEffect(() => {
     const onHide = () => {
+      resetLatency();
       detailProbeRef.current = { good: 0, bad: 0, responsive: false };
       decodedAtRef.current = 0; receivedAtRef.current = 0;
       watchingRef.current = false;
@@ -1166,7 +1187,7 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
       if (watchingRef.current) h264Ref.current?.resume();
       const conn = connRef.current;
       if (!conn) return;
-      latRef.current = 0; latAtRef.current = 0;
+      resetLatency();
       conn.setWatching(watchingRef.current);
       if (watchingRef.current) conn.requestKeyframe();
       // iOS suspends the PWA whole while it is away, and the server has usually aborted the

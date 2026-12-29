@@ -42,7 +42,7 @@ interface Handlers {
   onAuthFail?: () => void;
   /** Whether this close is an outage the connection will automatically recover from. */
   onClose?: (willReconnect: boolean) => void;
-  onPong?: (rttMs: number) => void;
+  onPong?: (rttMs: number, sentAt: number) => void;
   onInputState?: (ready: boolean, error?: string, secureText?: boolean) => void;
   onHostState?: (locked: boolean | null) => void;
   /** Which codec the agent is producing right now. It can change mid-session: the helper drops to
@@ -171,7 +171,10 @@ export class RemoteConnection {
           case "pong":
             // Aliveness is already stamped for every message at the top of onmessage; the pong's
             // remaining job is the RTT sample.
-            if (typeof m.t === "number") this.h.onPong?.(Math.max(0, performance.now() - m.t));
+            if (typeof m.t === "number" && Number.isFinite(m.t) && m.t >= 0) {
+              const received = performance.now();
+              if (m.t <= received) this.h.onPong?.(received - m.t, m.t);
+            }
             break;
           case "inputState":
             if (typeof m.secureText === "boolean") this.secureKeyboard = m.secureText;

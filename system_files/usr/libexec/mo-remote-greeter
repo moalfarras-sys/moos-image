@@ -202,6 +202,8 @@ def session_ready(uid):
         return False
     snapshot = json.loads(response.stdout)
     return (snapshot.get("firstRun") is False and snapshot.get("preLogin") is False
+            and snapshot.get("locked") is False
+            and type(snapshot.get("lockoutSeconds")) is int and snapshot["lockoutSeconds"] == 0
             and snapshot.get("input", {}).get("ready") is True
             and read_json(endpoint, uid, 0o600) == data)
 

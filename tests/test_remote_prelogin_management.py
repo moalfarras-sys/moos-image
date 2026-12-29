@@ -71,13 +71,13 @@ class CloudSessionTests(unittest.TestCase):
 
     def test_endpoint_service_and_input_are_all_required(self):
         endpoint = dict(schema=1, pid=42, port=8765)
-        snapshot = dict(firstRun=False, preLogin=False, input={"ready": True})
+        snapshot = dict(firstRun=False, preLogin=False, locked=False, lockoutSeconds=0)
         group = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/mo-remote-personal.service"
-        def check(after=endpoint, active="active", ready=True, cgroup=group, before=endpoint):
+        def check(after=endpoint, active="active", ready=True, cgroup=group, before=endpoint, **state):
             def run(args, timeout):
                 if args[0] == "/usr/bin/curl":
                     self.assertEqual(args[-1], "http://127.0.0.1:8765/api/status")
-                    output = json.dumps({**snapshot, "input": {"ready": ready}})
+                    output = json.dumps({**snapshot, **state, "input": {"ready": ready}})
                 else:
                     self.assertIn("show", args)
                     output = f"ActiveState={active}\nUnitFileState=enabled"
@@ -88,6 +88,10 @@ class CloudSessionTests(unittest.TestCase):
         self.assertTrue(check())
         self.assertFalse(check(active="failed"))
         self.assertFalse(check(ready=1))
+        self.assertFalse(check(locked=True))
+        self.assertFalse(check(locked=0))
+        self.assertFalse(check(lockoutSeconds=15))
+        self.assertFalse(check(lockoutSeconds=False))
         self.assertFalse(check(cgroup="0::/other"))
         self.assertFalse(check(after={**endpoint, "pid": 43}))
         self.assertFalse(check(before={**endpoint, "schema": True}))
