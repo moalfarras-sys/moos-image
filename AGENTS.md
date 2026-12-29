@@ -1,6 +1,9 @@
 # Working on MoOS — read this first
 
-**28 Dec owner sequence.** Resume the [first unfinished phase](docs/DEVELOPMENT_PLAN.md#active-delivery-and-acceptance-batch)
+**29 Dec owner sequence.** Scope current work to Oracle and Cloud only. Keep the
+existing session connected. Defer Oracle login-screen work until last. Do not
+enroll, restart Mawj, log out or reboot for these checks.
+Resume the [first unfinished phase](docs/DEVELOPMENT_PLAN.md#active-delivery-and-acceptance-batch)
 and record the next acceptance step in `docs/RESUME_AR.md`. A reachable
 Tailscale node, desktop agent or greeter marker cannot establish post-reboot
 login. Preserve independent recovery and explicit owner authentication. Never

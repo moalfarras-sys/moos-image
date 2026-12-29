@@ -179,8 +179,57 @@ def require_tls(port, *, check_online=False):
         raise Refused("private_tls_required") from None
 
 
+def session_ready(uid):
+    runtime = f"/run/user/{uid}"
+    endpoint = Path(runtime) / "mo-remote/endpoint.json"
+    data = read_json(endpoint, uid, 0o600)
+    pid = data.get("pid")
+    if (type(pid) is not int or pid <= 1 or type(data.get("schema")) is not int
+            or data["schema"] != 1 or type(data.get("port")) is not int or data["port"] != 8765):
+        return False
+    group = f"/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/mo-remote-personal.service"
+    if f"0::{group}" not in Path(f"/proc/{pid}/cgroup").read_text().splitlines():
+        return False
+    ctl = ["/usr/bin/env", f"XDG_RUNTIME_DIR={runtime}",
+           f"DBUS_SESSION_BUS_ADDRESS=unix:path={runtime}/bus", "/usr/bin/systemctl", "--user"]
+    for unit in ("mo-remote-personal.service", "mo-remote-watchdog.timer"):
+        check = command(ctl + ["show", "-p", "ActiveState", "-p", "UnitFileState", unit], timeout=2)
+        if check.returncode or set(check.stdout.splitlines()) != {"ActiveState=active", "UnitFileState=enabled"}:
+            return False
+    response = command(["/usr/bin/curl", "-qfsS", "--max-filesize", "65536", "--max-time", "2",
+                        "http://127.0.0.1:8765/api/status"], timeout=3)
+    if response.returncode:
+        return False
+    snapshot = json.loads(response.stdout)
+    return (snapshot.get("firstRun") is False and snapshot.get("preLogin") is False
+            and snapshot.get("input", {}).get("ready") is True
+            and read_json(endpoint, uid, 0o600) == data)
+
+
+def cloud_preflight():
+    # Resolve the sibling OS module on both installed and source journeys.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib/moos"))
+    try:
+        from moos_cloud_session import primary_seat
+        seat = primary_seat()
+        if seat is None:
+            return None
+        if seat:
+            require_tls(8765, check_online=True)
+            if session_ready(os.getuid()):
+                return "cloud_session"
+    except (Refused, OSError, ImportError, ValueError, AttributeError, subprocess.SubprocessError):
+        pass
+    finally:
+        sys.path.pop(0)
+    return "cloud_unverified"
+
+
 def preflight():
     """Read only. Even a matching private route cannot prove a future login."""
+    cloud = cloud_preflight()
+    if cloud is not None:
+        return cloud
     current = status()
     if "error" in current:
         return "unknown"
@@ -197,6 +246,10 @@ def preflight():
 
 def preflight_notice(state, language):
     ar, en = {
+        "cloud_session": ("موج يستجيب الآن وبدء الجلسة التلقائي مضبوط. إعادة التشغيل تقطع الاتصال وقد لا يعود.",
+                          "Mawj responds now and session autostart is configured. Restarting disconnects you and reconnection is uncertain."),
+        "cloud_unverified": ("تعذّر التحقق من جلسة موج على الخادم. أبقِ الاتصال الحالي وتحقّق من وحدة تحكم الخادم.",
+                             "Could not verify the cloud Mawj session. Keep this connection and check the server console."),
         "disabled": ("وصول موج إلى شاشة الدخول غير مفعّل.",
                      "Mawj login-screen access is off."),
         "unknown": ("تعذّر التحقق من إعداد موج لشاشة الدخول لهذا الحساب.",

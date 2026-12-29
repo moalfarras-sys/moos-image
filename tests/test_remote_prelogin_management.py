@@ -11,6 +11,7 @@ import os
 import shutil
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -25,7 +26,79 @@ G = importlib.util.module_from_spec(spec)
 loader.exec_module(G)
 
 
+sys.path.insert(0, str(ROOT / "system_files/usr/lib/moos"))
+import moos_cloud_session as cloud
+sys.path.pop(0)
+
+
+class CloudSessionTests(unittest.TestCase):
+    def test_primary_cloud_only_and_no_greeter_dependency(self):
+        with patch.object(cloud, "EDITION") as edition, patch.object(cloud, "CLOUD_SEAT") as seat, \
+                patch.object(G.os, "getuid", return_value=1000) as uid, \
+                patch.object(G.pwd, "getpwuid", return_value=SimpleNamespace(pw_name="owner")), \
+                patch.object(cloud, "managed_seat", return_value=True) as managed, \
+                patch.object(G, "require_tls") as tls, patch.object(G, "session_ready") as ready, \
+                patch.object(G, "status", side_effect=AssertionError):
+            edition.read_text.return_value = "moos-arm"
+            seat.exists.return_value = False
+            self.assertIsNone(G.cloud_preflight())
+            seat.exists.return_value = True
+            ready.return_value = True
+            self.assertEqual(G.preflight(), "cloud_session")
+            tls.assert_called_once_with(8765, check_online=True)
+            edition.read_text.return_value = "moos-cloud"
+            ready.return_value = False
+            self.assertEqual(G.preflight(), "cloud_unverified")
+            ready.return_value = True
+            tls.side_effect = G.Refused()
+            self.assertEqual(G.preflight(), "cloud_unverified")
+            tls.side_effect = None
+            managed.return_value = False
+            self.assertEqual(G.preflight(), "cloud_unverified")
+            managed.return_value = True
+            uid.return_value = 1001
+            self.assertEqual(G.preflight(), "cloud_unverified")
+            self.assertNotIn("شاشة الدخول", G.preflight_notice("cloud_session", "ar"))
+
+    def test_seat_configuration(self):
+        with patch.object(cloud, "CLOUD_SEAT") as path:
+            path.lstat.return_value = SimpleNamespace(st_mode=0o100644, st_uid=0)
+            path.read_text.return_value = "[Autologin]\nUser=owner\nSession=plasma.desktop\nRelogin=true"
+            self.assertTrue(cloud.managed_seat(path, "owner"))
+            self.assertFalse(cloud.managed_seat(path, "other"))
+            path.lstat.return_value.st_mode = 0o100666
+            self.assertFalse(cloud.managed_seat(path, "owner"))
+
+    def test_endpoint_service_and_input_are_all_required(self):
+        endpoint = dict(schema=1, pid=42, port=8765)
+        snapshot = dict(firstRun=False, preLogin=False, input={"ready": True})
+        group = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/mo-remote-personal.service"
+        def check(after=endpoint, active="active", ready=True, cgroup=group, before=endpoint):
+            def run(args, timeout):
+                if args[0] == "/usr/bin/curl":
+                    self.assertEqual(args[-1], "http://127.0.0.1:8765/api/status")
+                    output = json.dumps({**snapshot, "input": {"ready": ready}})
+                else:
+                    self.assertIn("show", args)
+                    output = f"ActiveState={active}\nUnitFileState=enabled"
+                return SimpleNamespace(stdout=output, returncode=0)
+            with patch.object(G, "command", run), patch.object(G.Path, "read_text", return_value=cgroup), \
+                    patch.object(G, "read_json", side_effect=[before, after]):
+                return G.session_ready(1000)
+        self.assertTrue(check())
+        self.assertFalse(check(active="failed"))
+        self.assertFalse(check(ready=1))
+        self.assertFalse(check(cgroup="0::/other"))
+        self.assertFalse(check(after={**endpoint, "pid": 43}))
+        self.assertFalse(check(before={**endpoint, "schema": True}))
+
+
 class ManagementTests(unittest.TestCase):
+    def setUp(self):
+        cloud = patch.object(G, "cloud_preflight", return_value=None)
+        cloud.start()
+        self.addCleanup(cloud.stop)
+
     def test_preflight_has_no_enrollment_or_power_side_effect(self):
         for marker, expected in (({"enabled": False}, "disabled"),
                                  ({"enabled": False, "error": "unsafe_state"}, "unknown"),

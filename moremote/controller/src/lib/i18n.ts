@@ -389,8 +389,8 @@ const dict = {
     en: "The remote session will end and this computer will power off. Unsaved work may be lost.",
   },
   restartConfirmBody: {
-    ar: "احفظ عملك أولاً. سينقطع الاتصال وقد تحتاج إلى تسجيل الدخول من الجهاز نفسه إذا لم تُفعّل موج لشاشة الدخول.",
-    en: "Save your work first. You may need to sign in at the computer if Mawj login-screen access is off.",
+    ar: "احفظ عملك أولاً. إعادة التشغيل تقطع الاتصال وقد تحتاج إلى طريقة أخرى للوصول إلى الجهاز.",
+    en: "Save your work first. Restarting disconnects you and you may need another way to reach this computer.",
   },
   sleepConfirmBody: {
     ar: "سينقطع الاتصال، وقد تحتاج إلى إيقاظ الجهاز يدوياً.",
