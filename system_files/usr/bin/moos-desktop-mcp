@@ -175,6 +175,7 @@ def permissions():
 def configure():
     if os.getuid() == 0 or not unlocked():
         return 1
+    revision = policy_revision()
     current = permissions()
     full = current == FULL
     args = ["/usr/bin/kdialog", "--title", "صلاحيات وكيل سطح المكتب • Desktop Agent Permissions",
@@ -199,12 +200,25 @@ def configure():
     POLICY.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if POLICY.parent.is_symlink() or POLICY.parent.stat().st_uid != os.getuid():
         return 1
-    with tempfile.NamedTemporaryFile(dir=POLICY.parent, delete=False) as tmp:
-        tmp.write(json.dumps(sorted(selected)).encode())
-    os.replace(tmp.name, POLICY)
-    if not selected:
-        token_path().unlink(missing_ok=True)
-    return 0
+    # Serialize only the save, never the interactive dialog or a portal prompt.
+    # An older dialog must not overwrite a newer decision with identical flags.
+    directory = os.open(POLICY.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        if policy_revision() != revision or permissions() != current or not unlocked():
+            return 1
+        with tempfile.NamedTemporaryFile(dir=POLICY.parent, delete=False) as tmp:
+            tmp.write(json.dumps(sorted(selected)).encode())
+        try:
+            os.replace(tmp.name, POLICY)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+        if not selected:
+            token_path().unlink(missing_ok=True)
+        audit("desktop_permissions", "enabled" if selected else "disabled")
+        return 0
+    finally:
+        os.close(directory)
 
 
 def require_access(grant):
@@ -420,11 +434,26 @@ def negotiate(Gio, GLib, key, point, size, verify, pointer, grant_flags, device)
     remote = "org.freedesktop.portal.RemoteDesktop"
     variant = GLib.Variant
 
+    def require_current():
+        require_access(grant_flags)
+        if policy_revision() != revision:
+            raise ValueError("Permissions changed. Request a new view.")
+
+    pressed = set()
+
     def send(method, signature, args, interface=remote):
         # A revocation after hover or modifier-down must still allow releases.
-        releasing = method in ("NotifyKeyboardKeycode", "NotifyPointerButton") and args[-1] == 0
-        if method.startswith("Notify") and not releasing:
-            require_access(grant_flags)
+        button = method in ("NotifyKeyboardKeycode", "NotifyPointerButton")
+        if button and args[-1] == 0:
+            # A finally block also runs when we refused the press locally.
+            if (method, args[-2]) not in pressed:
+                return
+            pressed.remove((method, args[-2]))
+        elif method.startswith("Notify"):
+            require_current()
+            if button:
+                # The event may reach the portal even if the reply times out.
+                pressed.add((method, args[-2]))
         return bus.call_sync(destination, path, interface, method, variant(signature, args),
                              None, Gio.DBusCallFlags.NONE, 5000, None).unpack()
 
@@ -491,6 +520,7 @@ def negotiate(Gio, GLib, key, point, size, verify, pointer, grant_flags, device)
                 if props.get("source_type") != 1 or props.get("size") != size or props.get("position") != (0, 0):
                     raise ValueError("Monitor geometry changed")
             if device == 3:
+                require_current()
                 store_restore(grant.get("restore_token"))
             time.sleep(0.35)
         if verify is None:
@@ -500,7 +530,7 @@ def negotiate(Gio, GLib, key, point, size, verify, pointer, grant_flags, device)
         except StalePixels:
             # KDE can paint a connection notice over the target on restore.
             # Keep only the approved transport, never the frame or pending input.
-            if device == 3 and permissions() == FULL and unlocked():
+            if device == 3 and permissions() == FULL and unlocked() and policy_revision() == revision:
                 PORTALS[device] = (bus, session, stream, size, revision)
             raise
         if reusable:
@@ -509,7 +539,7 @@ def negotiate(Gio, GLib, key, point, size, verify, pointer, grant_flags, device)
             send_pointer(send, session, stream, point, pointer, target)
         else:
             send_key(send, session, key, target)
-        if reusable and permissions() == grant_flags and unlocked():
+        if reusable and permissions() == grant_flags and unlocked() and policy_revision() == revision:
             PORTALS[device] = (bus, session, stream, size, revision)
     finally:
         if device not in PORTALS and not bus.is_closed():
@@ -665,9 +695,13 @@ def call(name, args):
         return interaction(name, args, grant, revision)
     frame = None
     if name == "desktop_state" and not args:
-        return {"unlocked": True, "outputs": [
+        state = {"unlocked": True, "outputs": [
             {key: screen.get(key) for key in ("name", "size", "scale", "pos", "rotation", "currentModeId")}
             for screen in outputs() if screen.get("enabled")]}
+        require_access(grant)
+        if policy_revision() != revision:
+            raise ValueError("Permissions changed")
+        return state
     action = args.get("action")
     if name != "desktop_action" or not isinstance(action, str) or action not in ACTIONS:
         raise ValueError("Unknown desktop operation")
@@ -694,7 +728,8 @@ def call(name, args):
 
 def audit(name, outcome):
     # Fixed categories only. No title, pixels, key, coordinates, target, ID or error text.
-    if name in ("desktop_action", "desktop_view", "desktop_input"):
+    if (name in ("desktop_action", "desktop_view", "desktop_input") and outcome in ("completed", "failed")
+            or name == "desktop_permissions" and outcome in ("enabled", "disabled")):
         try:
             syslog.syslog(syslog.LOG_NOTICE, f"{name} {outcome}")
         except OSError:
@@ -733,14 +768,25 @@ def handle(request):
 
 
 def requests():
-    """Watch only while holding a live portal. Close on revocation, lock or EOF."""
+    """Watch pending views as well as device channels, even before first input."""
+    global frame
     pending = b""
     fd = sys.stdin.fileno()
     try:
         while True:
-            if PORTALS:
-                close_portals(permissions() if unlocked() else frozenset())
-                if PORTALS and not select.select([fd], [], [], 2)[0]:
+            if frame or PORTALS:
+                try:
+                    grant = permissions() if unlocked() else frozenset()
+                    if frame:
+                        _, started, _, _, flags, revision = frame
+                        if (not grant or flags != grant or revision != policy_revision()
+                                or time.monotonic() - started > 120):
+                            frame = None
+                    close_portals(grant)
+                except (OSError, subprocess.SubprocessError):
+                    frame = None
+                    close_portals()
+                if (frame or PORTALS) and not select.select([fd], [], [], 2)[0]:
                     continue
             chunk = os.read(fd, 65536)
             if not chunk:
@@ -750,16 +796,17 @@ def requests():
             *lines, pending = (pending + chunk).split(b"\n")
             yield from lines
     finally:
+        frame = None
         close_portals()
 
 
 if __name__ == "__main__":
+    syslog.openlog("moos-desktop-mcp")
     if sys.argv[1:] == ["--connect"] and os.getuid() != 0 and unlocked():
         sys.exit(connect_desktop())
     if sys.argv[1:] == ["--permissions"]:
         status = configure()
         sys.exit(connect_desktop() if status == 0 and permissions() == FULL else status)
-    syslog.openlog("moos-desktop-mcp")
     for line in requests():
         try:
             response = handle(json.loads(line))

@@ -316,7 +316,8 @@ class NativeJourney(unittest.TestCase):
         (stubs / "kwriteconfig6").write_text(
             '#!/bin/sh\necho "kwriteconfig6 $*" >> "$STUB_LOG"\n'
             '[ -e "$STUB_KWRITE_FAILS" ] && exit 1\n'
-            'case "$*" in *--delete*) rm -f "$STUB_OVERLAY";; *) for last in "$@"; do :; done; echo "$last" > "$STUB_OVERLAY";; esac\n')
+            # Expose the gap between changing KWin's option and committing the policy record.
+            'case "$*" in *--delete*) rm -f "$STUB_OVERLAY"; sleep 0.25;; *) for last in "$@"; do :; done; echo "$last" > "$STUB_OVERLAY";; esac\n')
         for stub in stubs.iterdir():
             stub.chmod(0o755)
         self.env.update(PATH=f"{stubs}:{self.env.get('PATH', '/usr/bin:/bin')}",
@@ -513,18 +514,31 @@ class NativeJourney(unittest.TestCase):
         self.assertFalse((self.tmp / "overlay").exists(), "no keyboard: KWin's overlay option untouched")
         self.call("Add", "event8", True)
         self.wait_mode(2)
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline and not (self.tmp / "overlay").exists():
-            time.sleep(0.1)
-        self.assertEqual((self.tmp / "overlay").read_text().strip(), "true", "the bar floats over windows")
+
+        def wait_overlay(expected):
+            # Mode changes are published first. The overlay and its ownership
+            # record only agree once the KConfig and reconfigure calls return.
+            path = self.tmp / "state/moos/keyboard-policy.json"
+            overlay = self.tmp / "overlay"
+            deadline = time.monotonic() + 5
+            while True:
+                state = json.loads(path.read_text()) if path.exists() else None
+                value = overlay.read_text().strip() if overlay.exists() else None
+                wanted = "true" if expected.get("overlay") else None
+                if (state, value) == (expected, wanted) or time.monotonic() >= deadline:
+                    break
+                time.sleep(0.05)
+            self.assertEqual(value, wanted)
+            self.assertEqual(state, expected)
+
+        attached = {"managed": True, "restore": 1, "set": 2, "overlay": True}
+        wait_overlay(attached)
         self.assertIn("kwriteconfig6 --file kwinrc --group Wayland --key OverlayVirtualKeyboardOnWindows --type bool true",
                       (self.tmp / "kconfig.log").read_text())
         calls = (self.tmp / "kwin-calls.log").read_text()
         self.assertIn("reconfigure", calls, "KWin re-reads its options")
         self.assertIn("unloadScript moos-touchbar-context\nstart\n", calls,
                       "a new policy reloads the context script so the focused program is sent again")
-        state = json.loads((self.tmp / "state/moos/keyboard-policy.json").read_text())
-        self.assertEqual(state, {"managed": True, "restore": 1, "set": 2, "overlay": True})
         # The focused program reaches the bar as an id only.
         def app(*args):
             argv = ["gdbus", "call", "--session", "--dest", "org.moos.KeyboardPolicy", "--object-path",
@@ -546,20 +560,13 @@ class NativeJourney(unittest.TestCase):
         # Turning the desktop bar off keeps the panel away again, as before the Touch Bar.
         (self.tmp / "config/moos-keyboardrc").write_text("[TouchBar]\ndesktopBar=false\n")
         self.wait_mode(0)
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline and (self.tmp / "overlay").exists():
-            time.sleep(0.1)
-        self.assertFalse((self.tmp / "overlay").exists(), "the overlay option this policy wrote is removed")
+        wait_overlay({"managed": True, "restore": 1})
         (self.tmp / "config/moos-keyboardrc").write_text("[TouchBar]\ndesktopBar=true\n")
         self.wait_mode(2)
+        wait_overlay(attached)
         self.call("Remove", "event8")
         self.wait_mode(1)
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline and (self.tmp / "overlay").exists():
-            time.sleep(0.1)
-        self.assertFalse((self.tmp / "overlay").exists(), "unplugging restores KWin's own default")
-        self.assertEqual(json.loads((self.tmp / "state/moos/keyboard-policy.json").read_text()), {"managed": False})
-
+        wait_overlay({"managed": False})
 
     def test_a_failed_overlay_write_never_loses_the_mode_record(self):
         if not shutil.which("gdbus"):
