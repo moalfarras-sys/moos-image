@@ -154,6 +154,29 @@ class TheVerdict(unittest.TestCase):
         self.assertEqual(speed._seconds("1min 4.203s"), 64.203)
         self.assertEqual(speed._seconds("nothing here"), 0.0)
 
+    def test_graphical_session_timing_is_independent_of_default_and_pending_jobs(self):
+        def unit(name, entered, state="active", exited=0):
+            return (f"Id={name}\nActiveState={state}\nActiveEnterTimestampMonotonic={entered}\n"
+                    f"ActiveExitTimestampMonotonic={exited}")
+        default = unit("default.target", 19175725)
+        for graphical, expected in [
+            (unit("graphical-session.target", 31308581), 17.001),
+            (unit("graphical-session.target", 31308581, exited=30000000), None),
+            (unit("graphical-session.target", 31308581, state="inactive"), None),
+            (unit("graphical-session.target", 0), None),
+            (unit("graphical-session.target", "bad"), None),
+            ("", None),
+        ]:
+            with self.subTest(graphical=graphical), patch.object(
+                    speed, "run", side_effect=["14308043", graphical + "\n\n" + default]):
+                result = speed.session()
+                self.assertEqual(result["ready_s"], 4.868)
+                self.assertEqual(result["graphical_target_s"], expected)
+
+    def test_missing_manager_origin_cannot_report_time_since_kernel_boot(self):
+        with patch.object(speed, "run", side_effect=["0", "Bootup is not yet finished"]):
+            self.assertFalse(speed.session()["measured"])
+
     def test_long_startups_retain_every_unit_and_missing_timing_cannot_pass(self):
         with patch.object(speed, "run", return_value=(
                 "Startup finished in 9s (kernel) + 1min 2.150s (userspace) = 1min 11.150s\n"
