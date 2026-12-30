@@ -35,6 +35,7 @@ markers that the private configuration switches on:
      monitor's strip and is tiled there; the same drag with the old strip (fixed to
      the first monitor) never shows one.
 
+--fit WIDTH HEIGHT ar|en tests six saved groups inside a private seat.
 NASAQ_PACKAGE=<dir> runs the same proof against another package (an old-source control).
 
 Software compositor evidence only: no physical display, touch or owner session.
@@ -79,6 +80,23 @@ env.update(HOME=str(r / "home"), XDG_RUNTIME_DIR=str(r / "runtime"), XDG_CONFIG_
            KWIN_COMPOSE="O2", QT_QUICK_BACKEND="software", LANG="C.UTF-8",
            QML_IMPORT_PATH=str(QML_SOURCE), QT_FORCE_STDERR_LOGGING="1", QT_LOGGING_TO_CONSOLE="1")
 procs = []
+fit = sys.argv[1:2] == ["--fit"]
+width, height = 1280, 800
+if fit:
+    from PySide6.QtCore import QSettings
+    width, height = map(int, sys.argv[2:4])
+    assert 360 <= width <= 2560 and 480 <= height <= 1800 and sys.argv[4] in ("ar", "en")
+    env["LC_ALL"] = "ar_SA.UTF-8" if sys.argv[4] == "ar" else "C.UTF-8"
+    env["LANGUAGE"] = sys.argv[4]
+    env["LANG"] = env["LC_ALL"]
+    settings = QSettings(str(r / "data/moos/nasaq/memory.conf"), QSettings.IniFormat)
+    groups = [{"key": f"a{i}|b{i}", "layout": "halves", "uses": 2, "pinned": True,
+               "last": int(time.time()*1000) - i,
+               "apps": [{"app": f"a{i}", "zone": 0}, {"app": f"b{i}", "zone": 1}]}
+              for i in range(6)]
+    settings.setValue("Memory/groups", json.dumps(groups))
+    settings.sync()
+    assert settings.status() == QSettings.NoError
 
 
 def qdbus(*args):
@@ -283,6 +301,48 @@ def main(variant):
     result = {"variant": variant}
     try:
         tag = variant.upper()
+        if fit:
+            saved = (r / "data/moos/nasaq/memory.conf").read_bytes()
+            window("NASAQ_FIT", "org.moos.test.fit")
+            park()
+            activate("NASAQ_FIT")
+            invoke("Nasaq: Choose layout")
+            time.sleep(1)
+            capture("start.png")
+            first, count = markers("PICKER")
+            assert len(first["groups"]) == 6 and len(first["tiles"]) >= 5, first
+            print("initial bottom", max(g["y"] + g["h"] for g in first["groups"]), flush=True)
+            for tile in first["tiles"]:
+                assert 0 <= tile["x"] < tile["x"] + tile["w"] <= width, tile
+            last = first
+            assert first["rtl"] == (sys.argv[4] == "ar")
+            assert first["viewport"]["offset"] == 0
+            if first["viewport"]["extent"] > first["viewport"]["height"]:
+                eis.absolute(0.5, 0.5)
+                time.sleep(.25)
+                for _ in range(12):
+                    eis.send("NotifyPointerAxis", (0.0, 120.0), None)
+                    time.sleep(.07)
+                time.sleep(.6)
+                capture("end.png")
+                last, count = markers("PICKER", count)
+            for group in last["groups"]:
+                assert 0 <= group["x"] < group["x"] + group["w"] <= width, group
+            view = last["viewport"]
+            group = last["groups"][-1]
+            assert view["offset"] + view["height"] >= view["extent"] - 2, view
+            assert 0 <= view["top"] <= group["y"] < group["y"] + group["h"] <= view["top"] + view["height"] <= height, last
+            invoke("Nasaq: Choose layout")
+            time.sleep(.5)
+            invoke("Nasaq: Choose layout")
+            time.sleep(.8)
+            reopened, _ = markers("PICKER", count)
+            assert reopened["viewport"]["offset"] == 0 and len(reopened["groups"]) == 6
+            assert (r / "data/moos/nasaq/memory.conf").read_bytes() == saved
+            for line in (r / "kwin.log").read_text(errors="replace").splitlines():
+                assert "Picker.qml:" not in line, line
+            print("FIT PASS", width, height, sys.argv[4], flush=True)
+            return last
         opened = {name: window(f"NASAQ_{tag}_{name}", "org.moos.test." + name)
                   for name in ("alpha", "beta", "gamma")}
         park()
@@ -522,7 +582,7 @@ def two_screens(variant, package):
 
 
 def start_kwin(outputs):
-    command = ["kwin_wayland", "--virtual", "--width", "1280", "--height", "800",
+    command = ["kwin_wayland", "--virtual", "--width", str(width), "--height", str(height),
                "--socket", env["WAYLAND_DISPLAY"], "--no-lockscreen", "--no-kactivities"]
     if outputs > 1:
         command[4:4] = ["--output-count", str(outputs)]
@@ -562,6 +622,8 @@ try:
     kwin = start_kwin(1)
 
     on = main("on")
+    if fit:
+        raise SystemExit(0)
     errors = [ln for ln in (r / "kwin.log").read_text(errors="replace").splitlines()
               if ("moos-nasaq" in ln and ("warn" in ln.lower() or "error" in ln.lower()))
               or "nasaq_on" in ln and "failed" in ln.lower()

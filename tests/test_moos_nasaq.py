@@ -215,6 +215,11 @@ def check_qml() -> None:
     }
     if len(qml_findings(planted)) != len(planted):
         fail("the QML scanner missed a planted defect")
+    picker = files.get("Picker.qml", "")
+    for rule in ("height: Math.min(picker.area.height", "Flickable {", "contentHeight: body.implicitHeight",
+                 "viewport.cancelFlick()", "viewport.contentY = 0", "width: groupFlow.cardWidth"):
+        if rule not in picker:
+            fail("layout picker must fit the work area and reset on open: " + rule)
     main = files.get("main.qml", "")
     registered = set(re.findall(r'name:\s*"(Nasaq: [^"]+)"', main))
     if not {"Nasaq: Choose layout", "Nasaq: Arrange as before"} <= registered:
