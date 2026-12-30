@@ -92,13 +92,45 @@ def boot() -> dict:
     }
 
 
+def _session_targets() -> dict:
+    """Read first activation times even while unrelated startup jobs are running."""
+    start = run(['systemctl', '--user', 'show', '-p', 'UserspaceTimestampMonotonic',
+                 '--value'], timeout=5).strip()
+    if not start.isdecimal() or int(start) <= 0:
+        return {}
+    units = run(['systemctl', '--user', 'show', 'default.target', 'graphical-session.target',
+                 '-p', 'Id', '-p', 'ActiveState', '-p', 'ActiveEnterTimestampMonotonic',
+                 '-p', 'ActiveExitTimestampMonotonic'], timeout=5)
+    times = {}
+    for block in units.strip().split('\n\n'):
+        fields = dict(line.split('=', 1) for line in block.splitlines() if '=' in line)
+        name = fields.get('Id')
+        entered = fields.get('ActiveEnterTimestampMonotonic', '')
+        if (name in ('default.target', 'graphical-session.target')
+                and fields.get('ActiveState') == 'active'
+                and fields.get('ActiveExitTimestampMonotonic') == '0'
+                and entered.isdecimal() and int(entered) > int(start)):
+            times[name] = round((int(entered) - int(start)) / 1_000_000, 3)
+    return times
+
+
 def session() -> dict:
-    """Time to default.target, including user services that can outlast the shell."""
-    text = run(['systemd-analyze', '--user']).strip()
-    reached = re.search(rf'default\.target reached after ({DURATION})', text)
-    if not reached:
-        return {'measured': False, 'why': 'no user manager timing on this machine'}
-    return {'measured': True, 'ready_s': _seconds(reached.group(1))}
+    """Budget the user default target separately from the graphical session."""
+    times = _session_targets()
+    ready = times.get('default.target')
+    if ready is None:
+        text = run(['systemd-analyze', '--user']).strip()
+        reached = re.search(rf'default\.target reached after ({DURATION})', text)
+        if not reached:
+            return {'measured': False, 'why': 'no user manager timing on this machine'}
+        ready = _seconds(reached.group(1))
+    return {'measured': True, 'ready_s': ready, 'graphical_target_s': times.get('graphical-session.target')}
+
+
+def print_graphical_target(document: dict) -> None:
+    seconds = (document.get('probes', {}).get('session') or {}).get('graphical_target_s')
+    if seconds is not None:
+        print(f"  graphical-session.target  {seconds:.3f} s  هدف الجلسة الرسومية")
 
 
 # The processes MoOS itself is answerable for. A browser, an IDE and a game launcher are
@@ -355,6 +387,7 @@ def show() -> int:
         return 1
     print(f"tier {document.get('tier')}, measured "
           f"{(time.time() - float(document.get('measuredAt') or 0)) / 3600:.1f} h ago")
+    print_graphical_target(document)
     for row in document.get('rows') or []:
         value = '—' if not row['measured'] else f"{row['value']}"
         budget = '—' if row['budget'] is None else f"{row['budget']}"
@@ -398,6 +431,7 @@ def main() -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
         print(f"tier {machine or 'unknown'}")
+        print_graphical_target(report)
         for row in rows:
             value = '—' if not row['measured'] else f"{row['value']}"
             budget = '—' if row['budget'] is None else f"{row['budget']}"
