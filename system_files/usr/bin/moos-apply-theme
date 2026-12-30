@@ -472,7 +472,8 @@ set -uo pipefail
 # 222: open native power management directly from the panel battery.
 # 223: publish the battery description through the clock tooltip binding.
 # 224: label reviewed virtual display changes in the Island.
-THEME_REV=224
+# 225: refresh the responsive Nasaq layout and pinned group picker.
+THEME_REV=225
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}"
 mkdir -p "$state_dir" 2>/dev/null || true
 marker="${state_dir}/moos-ui2-theme-applied.v${THEME_REV}"
