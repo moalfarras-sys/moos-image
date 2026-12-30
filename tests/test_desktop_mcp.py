@@ -135,6 +135,7 @@ class LocalPermissions(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         self.path = Path(directory) / "desktop-agent.json"
+        self.enterContext(patch.object(scope["syslog"], "syslog"))
         self.enterContext(patch.dict(scope, POLICY=self.path, unlocked=lambda: True, PORTALS={}))
         self.enterContext(patch("os.getuid", return_value=self.path.parent.stat().st_uid or 1000))
 
@@ -167,6 +168,22 @@ class LocalPermissions(unittest.TestCase):
         with patch.dict(scope, run=Mock(return_value=answer("all")), unlocked=Mock(side_effect=[True, False])):
             self.assertEqual(api["configure"](), 1)
         self.assertEqual(self.path.read_bytes(), previous)
+
+    def test_older_dialog_cannot_replace_newer_off_decision(self):
+        def save_elsewhere(*args):
+            with patch.dict(scope, run=Mock(return_value=answer("off"))):
+                self.assertEqual(api["configure"](), 0)
+            return answer("all")
+
+        with patch.object(scope["syslog"], "syslog") as record:
+            with patch.dict(scope, run=Mock(return_value=answer("off"))):
+                self.assertEqual(api["configure"](), 0)
+            with patch.dict(scope, run=save_elsewhere):
+                self.assertEqual(api["configure"](), 1)
+            self.assertFalse(api["permissions"]())
+            api["audit"]("desktop_permissions", "failed")
+            self.assertEqual([item.args[1] for item in record.call_args_list],
+                             ["desktop_permissions disabled"] * 2)
 
     def test_local_settings_cancel_disable_and_revoke(self):
         with patch.dict(scope, run=Mock(return_value=answer("all\n"))):
@@ -332,6 +349,79 @@ class LocalPermissions(unittest.TestCase):
         api["close_portals"](api["FULL"])
         bus.close_sync.assert_called_once_with(None)
         self.assertFalse(scope["PORTALS"])
+
+    def test_same_grant_replaced_during_hover_or_chord(self):
+        with patch.dict(scope, run=Mock(return_value=answer("all"))):
+            self.assertEqual(api["configure"](), 0)
+        gio, glib = Mock(), Mock()
+        glib.Variant.side_effect = lambda signature, value: value
+        for key, pointer, expected in (
+                (None, "left", ["NotifyPointerMotionAbsolute"]),
+                (None, "scroll_down", ["NotifyPointerMotionAbsolute"]),
+                ("Ctrl+L", None, ["NotifyKeyboardKeycode", "NotifyKeyboardKeycode"])):
+            with self.subTest(key=key, pointer=pointer):
+                events = []
+                bus = Mock()
+                bus.is_closed.return_value = False
+                scope["PORTALS"][3] = (bus, "/session", 7, (800, 600), api["policy_revision"]())
+
+                def deliver(dest, path, iface, method, args, *unused):
+                    events.append((method, args[-1]))
+                    if len(events) == 1:
+                        replacement = self.path.with_suffix(".new")
+                        replacement.write_bytes(self.path.read_bytes())
+                        replacement.chmod(0o600)
+                        replacement.replace(self.path)
+                    return Mock()
+
+                bus.call_sync.side_effect = deliver
+                with patch.dict(scope, foreground=lambda: "test"), patch("time.sleep"):
+                    with self.assertRaisesRegex(ValueError, "Permissions changed"):
+                        api["submit_portal"](gio, glib, key, None if key else (10, 12),
+                                            (800, 600), lambda: "test", pointer)
+                self.assertEqual([name for name, value in events], expected)
+                if len(events) == 2:
+                    self.assertEqual(events[-1][1], 0)
+                bus.close_sync.assert_called_once_with(None)
+                self.assertFalse(scope["PORTALS"])
+
+    def test_idle_frame_without_portal_is_discarded_before_next_request(self):
+        for reason in ("lock", "timeout", "replacement", "unavailable"):
+            with self.subTest(reason=reason):
+                frame = ("token", scope["time"].monotonic() - (121 if reason == "timeout" else 0),
+                         (), b"", api["ASK"], None)
+                if reason == "replacement":
+                    frame = (*frame[:-1], ("old",))
+                unlocked = Mock(return_value=reason != "lock")
+                if reason == "unavailable":
+                    unlocked.side_effect = subprocess.TimeoutExpired("lock", 3)
+                with patch.dict(scope, frame=frame, unlocked=unlocked), patch("os.read", return_value=b"ping\n"), \
+                        patch("select.select", return_value=([0], [], [])), patch("sys.stdin") as stdin:
+                    stdin.fileno.return_value = 0
+                    lines = api["requests"]()
+                    self.assertEqual(next(lines), b"ping")
+                    self.assertIsNone(scope["frame"])
+                    lines.close()
+
+    def test_revoke_while_reading_state(self):
+        def revoke():
+            self.path.write_text("[]")
+            self.path.chmod(0o600)
+            return [{"enabled": True, "name": "private"}]
+
+        with patch.dict(scope, outputs=revoke), self.assertRaisesRegex(ValueError, "disabled"):
+            call("desktop_state", {})
+
+    def test_valid_idle_frame_survives_until_end_of_stream(self):
+        frame = ("token", scope["time"].monotonic(), (), b"", api["ASK"], None)
+        with patch.dict(scope, frame=frame), patch("os.read", side_effect=[b"ping\n", b""]), \
+                patch("select.select", return_value=([0], [], [])), patch("sys.stdin") as stdin:
+            stdin.fileno.return_value = 0
+            lines = api["requests"]()
+            self.assertEqual(next(lines), b"ping")
+            self.assertEqual(scope["frame"], frame)
+            self.assertEqual(list(lines), [])
+            self.assertIsNone(scope["frame"])
 
     def test_idle_revocation_closes_device_channels(self):
         bus = Mock()

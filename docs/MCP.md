@@ -325,7 +325,13 @@ fewer pixels than the desktop. Read the decoded dimensions in Mawj.
 
 Saving permissions again invalidates pending frames and cached portal sessions,
 even when the selected permissions match the previous ones. Request a fresh view.
-The server records completed and failed calls for desktop actions, screen sharing
+While waiting for input, a pending view or an open device channel triggers
+a lock and permission check every two seconds. An observed lock or an unavailable
+lock service discards the frame. The server checks permission changes again
+before sending each press, motion or scroll. It can still release keys and
+buttons already sent. Saving in another dialog invalidates an older dialog.
+The local settings editor records only desktop_permissions enabled or disabled
+when saving a choice. The server records completed and failed calls for desktop actions, screen sharing
 and input in the system journal under `moos-desktop-mcp`. Read your entries with
 `journalctl --user -t moos-desktop-mcp`. These entries omit keys, coordinates,
 images, targets, titles and error text. Completion means the request returned
