@@ -20,6 +20,33 @@ The separately enabled public Community service is a distinct route; it does
 not publish these owner services. Private handoff
 credentials live in `~/MoOS-Cloud-Access.txt` (0600); never add them to Git.
 
+## Oracle user service ordering, 2026-12-29
+
+On Oracle ARM 1244 the sign-in transaction waited for Photos (16.383 s)
+and SMB (12.008 s). The user default target took 17.422 s. The graphical
+session target had already activated at 15.741 s relative to manager startup.
+These timestamps do not measure first interaction.
+
+Two user-local files under `~/.config/systemd/user/` change only ordering.
+Each contains exactly `[Unit]\nAfter=default.target\n` with LF line endings,
+28 bytes, SHA-256 `c12e6468b608e403e12b6d729493f80d3e99c849061c8912f170ae5327fdd65d`.
+
+* `moos-photos.service.d/70-desktop-first.conf`
+* `moos-smb.service.d/70-desktop-first.conf`
+
+The native user manager test transaction retained both Wants edges and
+reversed both ordering edges. The loaded manager agreed after daemon-reload.
+Backup remains ordered after Photos. Four containers stayed healthy and
+the two service invocations, backup timer, Mawj and watchdog were unchanged.
+This configuration is specific to these personal services. It can delay
+their availability until after the default target. No global preset changed.
+
+At the next independently recoverable start compare the user target, graphical
+session, interactive readiness, container health, SMB access and backup result.
+If startup regresses, a dependency changes, or the service owner adopts this
+ordering, retire only the two matching local files and reload the user manager.
+Keep changed files for review. No restart is required to inspect ordering.
+
 ## Persistent data and lifecycle
 
 `~/.config/moos-photos/compose.yaml` and its private `.env` describe three

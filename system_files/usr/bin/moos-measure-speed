@@ -58,11 +58,14 @@ def run(argv: list[str], timeout: int = 30) -> str:
     return done.stdout
 
 
+DURATION = r'(?:\d+(?:\.\d+)?\s*(?:min|ms|h|s)\s*)+'
+
+
 def _seconds(text: str) -> float:
     """systemd prints "1min 4.203s", "6.100s" and "903ms"; all three are seconds here."""
     total = 0.0
-    for value, unit in re.findall(r'(\d+(?:\.\d+)?)(min|ms|s)\b', text):
-        total += float(value) * {'min': 60.0, 's': 1.0, 'ms': 0.001}[unit]
+    for value, unit in re.findall(r'(\d+(?:\.\d+)?)\s*(min|ms|h|s)\b', text):
+        total += float(value) * {'h': 3600.0, 'min': 60.0, 's': 1.0, 'ms': 0.001}[unit]
     return round(total, 3)
 
 
@@ -71,11 +74,13 @@ def boot() -> dict:
     text = run(['systemd-analyze']).strip()
     if 'Startup finished' not in text:
         return {'measured': False, 'why': 'systemd-analyze reported no startup timing'}
-    parts = dict((name, _seconds(value)) for value, name in
-                 re.findall(r'(\d[\d.]*(?:min\s+[\d.]+)?\s*(?:min|ms|s))\s*\((\w+)\)', text))
+    parts = {name: _seconds(value) for value, name in
+             re.findall(rf'({DURATION})\((\w+)\)', text)}
+    if 'userspace' not in parts:
+        return {'measured': False, 'why': 'missing userspace timing'}
     startup = next(line for line in text.splitlines() if 'Startup finished' in line)
     total = _seconds(startup.split('=')[-1]) if '=' in startup else sum(parts.values())
-    graphical = re.search(r'graphical\.target reached after ([\d.]+\s*(?:min|ms|s)[^i]*)', text)
+    graphical = re.search(rf'graphical\.target reached after ({DURATION})', text)
     return {
         'measured': True,
         'total_s': total,
@@ -88,9 +93,9 @@ def boot() -> dict:
 
 
 def session() -> dict:
-    """The user manager's own startup: how long after login the desktop is ready."""
+    """Time to default.target, including user services that can outlast the shell."""
     text = run(['systemd-analyze', '--user']).strip()
-    reached = re.search(r'default\.target reached after ([\d.]+\s*(?:min|ms|s))', text)
+    reached = re.search(rf'default\.target reached after ({DURATION})', text)
     if not reached:
         return {'measured': False, 'why': 'no user manager timing on this machine'}
     return {'measured': True, 'ready_s': _seconds(reached.group(1))}
@@ -128,14 +133,23 @@ def _owned_process(name: str, cgroup: str) -> bool:
     return False
 
 
-def _cpu_ticks() -> tuple[float, dict]:
-    """Total jiffies, and MoOS's own processes' jiffies, from /proc alone."""
+def _cpu_times(line: str) -> tuple[int, int]:
+    """Take both counters from the same snapshot. Guest ticks are included in user/nice."""
+    parts = line.split()
+    if len(parts) < 6 or parts[0] != 'cpu':
+        raise ValueError('missing aggregate CPU counters')
+    fields = [int(value) for value in parts[1:9]]
+    if min(fields) < 0:
+        raise ValueError('invalid CPU counters')
+    return sum(fields), fields[3] + fields[4]
+
+
+def _cpu_ticks() -> tuple[int, int, dict]:
+    """Total, idle and MoOS process ticks from /proc."""
     try:
-        fields = [float(value) for value in
-                  Path('/proc/stat').read_text().split('\n')[0].split()[1:]]
+        total, idle_ticks = _cpu_times(Path('/proc/stat').read_text().splitlines()[0])
     except (OSError, ValueError, IndexError):
-        return (0.0, {})
-    total = sum(fields)
+        return (0, 0, {})
     ours = {}
     for entry in Path('/proc').iterdir():
         if not entry.name.isdigit():
@@ -149,34 +163,22 @@ def _cpu_ticks() -> tuple[float, dict]:
             cgroup = (entry / 'cgroup').read_text() if name not in MOOS_PROCESSES else ''
             if not _owned_process(name, cgroup):
                 continue
-            ours[entry.name] = float(rest[11]) + float(rest[12])
+            ours[(entry.name, rest[19])] = int(rest[11]) + int(rest[12])
         except (OSError, ValueError, IndexError):
             continue
-    return (total, ours)
+    return (total, idle_ticks, ours)
 
 
 def idle() -> dict:
     """What MoOS costs when nobody is touching it — and what the whole machine costs."""
-    first_total, first_ours = _cpu_ticks()
+    first_total, first_idle, first_ours = _cpu_ticks()
     if first_total <= 0:
         return {'measured': False, 'why': '/proc/stat is unreadable'}
-    try:
-        idle_fields = [float(value) for value in
-                       Path('/proc/stat').read_text().split('\n')[0].split()[1:]]
-        first_idle = idle_fields[3] + (idle_fields[4] if len(idle_fields) > 4 else 0.0)
-    except (OSError, ValueError, IndexError):
-        return {'measured': False, 'why': '/proc/stat is unreadable'}
     time.sleep(IDLE_SECONDS)
-    second_total, second_ours = _cpu_ticks()
-    try:
-        idle_fields = [float(value) for value in
-                       Path('/proc/stat').read_text().split('\n')[0].split()[1:]]
-        second_idle = idle_fields[3] + (idle_fields[4] if len(idle_fields) > 4 else 0.0)
-    except (OSError, ValueError, IndexError):
-        return {'measured': False, 'why': '/proc/stat is unreadable'}
+    second_total, second_idle, second_ours = _cpu_ticks()
     span = second_total - first_total
-    if span <= 0:
-        return {'measured': False, 'why': 'the CPU clock did not advance'}
+    if span <= 0 or not 0 <= second_idle - first_idle <= span:
+        return {'measured': False, 'why': 'inconsistent CPU counters'}
     # Only processes alive for the whole window count; one that started or died in the
     # middle would otherwise read as a spike or a negative.
     ours = sum(max(0.0, second_ours[pid] - first_ours[pid])
@@ -320,7 +322,7 @@ ROWS = (
     ('boot', 'userspace_s', 'boot_userspace_s',
      'MoOS\'s own share of boot', 'من الإقلاع: ما يملكه MoOS'),
     ('session', 'ready_s', 'session_ready_s',
-     'login to a ready desktop', 'من الدخول إلى سطح مكتب جاهز'),
+     'user manager to default target', 'بدء خدمات المستخدم حتى الهدف الافتراضي'),
     ('launch', 'window_s', 'app_launch_s',
      'an app\'s window appearing', 'ظهور نافذة التطبيق'),
     ('idle', 'moos_busy_percent', 'idle_busy_percent',

@@ -2482,6 +2482,12 @@ class Controller:
         version = self._recipe_version(app_id, install)
         pin = pinned_artifact(app_id, install)
         pinned = self._appdrop_pins(app_id, recipe)
+        # A busy installation can spare the download. App Drop still checks
+        # both generations at install time and immediately before the swap.
+        try:
+            appdrop.check_download_target(app_id)
+        except appdrop.DropError as failure:
+            raise self._vendor_failure(failure) from failure
         download = self._download_pinned(job, app_id, pin, kind=artifact,
                                          message="Downloading from the publisher",
                                          message_key="downloading_file")

@@ -1256,6 +1256,14 @@ def _assert_app_trees_idle(*trees: Path, proc_root: Path = Path("/proc")) -> Non
             raise DropError("app_in_use", f"pid={process.name}; tree={match.name}")
 
 
+def check_download_target(slug: str) -> None:
+    """Avoid fetching an update we already know cannot be swapped in."""
+    if not SLUG.fullmatch(slug or ""):
+        raise DropError("bad_id", repr(slug))
+    apps = applications_dir()
+    _assert_app_trees_idle(apps / slug, apps / f".{slug}.previous")
+
+
 def install(plan: Plan, *, progress: Callable[[str, int | None], None] = lambda _stage, _pct: None,
             cancelled: Callable[[], bool] = lambda: False,
             run: Callable[..., Any] = subprocess.run,
