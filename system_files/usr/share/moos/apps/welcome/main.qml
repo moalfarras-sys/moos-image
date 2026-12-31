@@ -497,14 +497,18 @@ ApplicationWindow {
         if (!validProgress(document.progress)) return false
         var items = document.items
         if (items.length !== win.queue.length) return false
-        var remaining = win.queue.slice()
-        for (var i = 0; i < items.length; ++i) {
-            var item = items[i]
+        // A report may reorder rows. Each requested app must have exactly
+        // one result, and a duplicate must never stand in for a missing app.
+        for (var i = 0; i < win.queue.length; ++i) {
+            var item = null
+            for (var j = 0; j < items.length; ++j) {
+                if (items[j] && items[j].id === win.queue[i]) {
+                    if (item !== null) return false
+                    item = items[j]
+                }
+            }
             if (!item || !validProgress(item.progress) || ["queued", "running", "done", "opened", "failed", "skipped"]
                     .indexOf(item.state) < 0) return false
-            var index = remaining.indexOf(item.id)
-            if (index < 0) return false
-            remaining.splice(index, 1)
             if (document.state === "success" && item.state !== "done" && item.state !== "opened"
                     && !alreadyInstalled(item)) return false
         }
