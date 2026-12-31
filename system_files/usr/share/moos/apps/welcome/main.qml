@@ -422,6 +422,7 @@ ApplicationWindow {
     property var queue: []
     property string previousJobId: ""
     property bool waitingForJob: false
+    property bool trackingLost: false
     property int jobWaitTicks: 0
     property double requestEpoch: 0
 
@@ -484,18 +485,42 @@ ApplicationWindow {
     }
 
     function matchesInstallJob(document) {
-        if (document.action !== "install") return false
+        if (document.schema !== 1 || document.action !== "install"
+                || typeof document.job_id !== "string" || !document.job_id
+                || !Array.isArray(document.items)) return false
+        if (!win.waitingForJob && document.job_id !== win.installJob.job_id) return false
+        if (["starting", "running", "success", "failed", "partial", "busy", "cancelled"]
+                .indexOf(document.state) < 0) return false
         var started = Date.parse(document.started_at || "")
-        if (!isFinite(started) || started + 1000 < win.requestEpoch) return false
-        var items = document.items || []
+        if (!isFinite(started) || started + 1000 < win.requestEpoch || started > Date.now() + 1000)
+            return false
+        if (!validProgress(document.progress)) return false
+        var items = document.items
         if (items.length !== win.queue.length) return false
-        for (var i = 0; i < win.queue.length; ++i) {
-            var found = false
-            for (var j = 0; j < items.length; ++j)
-                if (items[j].id === win.queue[i]) { found = true; break }
-            if (!found) return false
+        var remaining = win.queue.slice()
+        for (var i = 0; i < items.length; ++i) {
+            var item = items[i]
+            if (!item || !validProgress(item.progress) || ["queued", "running", "done", "opened", "failed", "skipped"]
+                    .indexOf(item.state) < 0) return false
+            var index = remaining.indexOf(item.id)
+            if (index < 0) return false
+            remaining.splice(index, 1)
+            if (document.state === "success" && item.state !== "done" && item.state !== "opened"
+                    && !alreadyInstalled(item)) return false
         }
         return true
+    }
+
+    function validProgress(value) {
+        return value === undefined || value === null
+            || (typeof value === "number" && value >= 0 && value <= 100)
+    }
+
+    function alreadyInstalled(item) {
+        return item.state === "skipped" && (item.message_key === "already_installed_user"
+            || item.message_key === "already_installed_system"
+            || (!item.message_key && typeof item.message === "string"
+                && item.message.indexOf("Already installed") === 0))
     }
 
     function overallProgress() {
@@ -515,7 +540,10 @@ ApplicationWindow {
     }
 
     function startInstall() {
+        if (win.installing || win.step !== 3) return
         var ids = Object.keys(win.picks)
+        win.installJob = ({})
+        win.trackingLost = false
         win.step = 4
         if (ids.length === 0) { win.installFinished = true; return }
         win.queue = ids
@@ -556,38 +584,31 @@ ApplicationWindow {
             req.send()
             if (!req.responseText) return false
             var doc = JSON.parse(req.responseText)
-            if (!doc.job_id) return false
-            if (win.waitingForJob
-                    && (doc.job_id === win.previousJobId
-                        || !win.matchesInstallJob(doc))) return false
+            // The Store publishes a single replaceable job.json. Keep checking
+            // the action, exact item set and accepted ID after the first poll.
+            if (!doc || !win.matchesInstallJob(doc) || doc.job_id === win.previousJobId)
+                return false
             win.waitingForJob = false
             var active = doc.state === "starting" || doc.state === "running"
             var updated = Date.parse(doc.updated_at || "")
-            if (active && (!isFinite(updated) || Date.now() - updated > 120000)) {
-                doc.state = "failed"
-                doc.progress = null
-                doc.message = win.rtl
-                    ? "توقفت عملية التثبيت قبل أن تكتمل"
-                    : "The install operation stopped before it completed"
-                var staleItems = doc.items || []
-                for (var stale = 0; stale < staleItems.length; ++stale)
-                    if (staleItems[stale].state === "queued"
-                            || staleItems[stale].state === "running") {
-                        staleItems[stale].state = "failed"
-                        staleItems[stale].progress = null
-                        staleItems[stale].message = doc.message
-                    }
+            if (active && (!isFinite(updated) || updated > Date.now() + 1000 || Date.now() - updated > 120000)) {
+                win.loseTracking()
+                return true
             }
             win.installJob = doc
+            var terminal = doc.state === "success" || doc.state === "partial"
+                || doc.state === "failed" || doc.state === "cancelled"
+                || doc.state === "busy"
             var next = Object.assign({}, win.installState)
             var items = doc.items || []
             for (var i = 0; i < items.length; ++i) {
                 var rawState = items[i].state
                 next[items[i].id] = {
                     pct: items[i].progress,
-                    state: rawState === "running" ? "installing"
+                    state: terminal && (rawState === "running" || rawState === "queued") ? "unknown"
+                         : rawState === "running" ? "installing"
                          : rawState === "skipped"
-                             ? ((items[i].message || "").indexOf("Already installed") === 0
+                             ? (alreadyInstalled(items[i])
                                  ? "done" : "fail")
                          : rawState === "failed" ? "fail"
                          : rawState,
@@ -595,9 +616,6 @@ ApplicationWindow {
                 }
             }
             win.installState = next
-            var terminal = doc.state === "success" || doc.state === "partial"
-                || doc.state === "failed" || doc.state === "cancelled"
-                || doc.state === "busy"
             if (terminal) {
                 win.installing = false
                 win.installFinished = true
@@ -610,22 +628,29 @@ ApplicationWindow {
         }
     }
 
+    function loseTracking() {
+        pollTimer.stop()
+        win.waitingForJob = false
+        win.installing = false
+        win.installFinished = true
+        win.installHadFailures = true
+        win.trackingLost = true
+        installFlick.contentY = 0
+        for (var i = 0; i < win.queue.length; ++i) {
+            var id = win.queue[i]
+            var item = win.installState[id]
+            if (!item || item.state === "queued" || item.state === "installing")
+                win.setState(id, null, "unknown")
+        }
+    }
+
     Timer {
         id: pollTimer
         interval: 450; repeat: true
         onTriggered: {
-            ++win.jobWaitTicks
-            win.readJob()
-            if (win.waitingForJob && win.jobWaitTicks > 40) {
-                win.waitingForJob = false
-                win.installing = false
-                win.installFinished = true
-                win.installHadFailures = true
-                pollTimer.stop()
-                for (var i = 0; i < win.queue.length; ++i)
-                    if (win.installState[win.queue[i]].state === "queued")
-                        win.setState(win.queue[i], 0, "fail")
-            }
+            if (!win.installing) return
+            if (win.readJob()) win.jobWaitTicks = 0
+            else if (++win.jobWaitTicks > 40) win.loseTracking()
         }
     }
 
@@ -1835,86 +1860,15 @@ ApplicationWindow {
 
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: Math.max(36, (installPage.width - 760) / 2)
-                    anchors.rightMargin: Math.max(36, (installPage.width - 760) / 2)
+                    anchors.leftMargin: Math.max(installPage.width < 500 ? 16 : 36, (installPage.width - 760) / 2)
+                    anchors.rightMargin: Math.max(installPage.width < 500 ? 16 : 36, (installPage.width - 760) / 2)
                     anchors.topMargin: 6
                     spacing: 0
 
-                    Text {
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.Wrap
-                        Layout.alignment: Qt.AlignHCenter
-                        text: win.installFinished
-                              ? win.installHadFailures
-                                  ? (win.rtl ? "اكتمل مع عناصر تحتاج مراجعة" : "Finished with items to review")
-                                  : (win.rtl ? "اكتمل التجهيز" : "Setup complete")
-                              : (win.rtl ? "نجهّز نظامك…" : "Preparing your system…")
-                        color: win.txt
-                        font.family: win.uiFont; font.pixelSize: win.typePx(30); font.weight: Font.Bold
-                    }
-                    Item { Layout.preferredHeight: win.fs(8) }
-                    Text {
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.Wrap
-                        Layout.alignment: Qt.AlignHCenter
-                        visible: !win.installFinished
-                        text: win.rtl ? "تثبيت آمن بصلاحيات المستخدم — يمكنك متابعة التقدم الحقيقي هنا"
-                                      : "Safe per-user installation — follow the real transaction progress here"
-                        color: win.txt2
-                        font.family: win.uiFont; font.pixelSize: win.typePx(14)
-                    }
-                    Item { Layout.preferredHeight: win.fs(22) }
-
-                    // overall bar
-                    Rectangle {
-                        id: overallInstallTrack
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: win.fs(10)
-                        radius: height / 2
-                        color: Qt.rgba(win.outline.r, win.outline.g, win.outline.b, 0.5)
-                        Rectangle {
-                            width: parent.width * win.overallProgress()
-                            height: parent.height
-                            radius: height / 2
-                            color: win.accent
-                            Behavior on width { NumberAnimation { duration: win.motionEnabled ? design.motionGeometry : 0; easing.type: Easing.OutCubic } }
-                        }
-                        Rectangle {
-                            id: overallInstallIndeterminate
-                            visible: win.installing
-                                     && (win.installJob.progress === undefined
-                                         || win.installJob.progress === null)
-                            width: Math.max(54, overallInstallTrack.width * 0.22)
-                            height: overallInstallTrack.height
-                            radius: win.fs(5)
-                            color: win.accent
-                            x: 0
-                            SequentialAnimation on x {
-                                running: overallInstallIndeterminate.visible && win.motionEnabled
-                                loops: Animation.Infinite
-                                NumberAnimation {
-                                    from: 0
-                                    to: Math.max(0, overallInstallTrack.width
-                                                   - overallInstallIndeterminate.width)
-                                    duration: win.motionEnabled ? 950 : 0
-                                    easing.type: Easing.InOutSine
-                                }
-                                NumberAnimation {
-                                    from: Math.max(0, overallInstallTrack.width
-                                                     - overallInstallIndeterminate.width)
-                                    to: 0
-                                    duration: win.motionEnabled ? 950 : 0
-                                    easing.type: Easing.InOutSine
-                                }
-                            }
-                        }
-                    }
-                    Item { Layout.preferredHeight: win.fs(18) }
-
                     Flickable {
                         id: installFlick
+                        activeFocusOnTab: contentHeight > height
+                        onVisibleChanged: if (visible) contentY = 0
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         contentWidth: width
@@ -1929,6 +1883,82 @@ ApplicationWindow {
                             width: parent.width
                             spacing: 10
 
+                            Text {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.Wrap
+                                Layout.alignment: Qt.AlignHCenter
+                                text: win.trackingLost
+                                      ? (win.rtl ? "تعذّرت متابعة التثبيت" : "Installation status unavailable")
+                                      : win.installFinished
+                                      ? win.installHadFailures
+                                          ? (win.rtl ? "اكتمل مع عناصر تحتاج مراجعة" : "Finished with items to review")
+                                          : (win.rtl ? "اكتمل التجهيز" : "Setup complete")
+                                      : (win.rtl ? "نجهّز نظامك…" : "Preparing your system…")
+                                color: win.txt
+                                font.family: win.uiFont; font.pixelSize: win.typePx(installPage.width < win.fs(460) ? 20 : 30); font.weight: Font.Bold
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.Wrap
+                                Layout.alignment: Qt.AlignHCenter
+                                visible: !win.installFinished || win.trackingLost
+                                text: win.trackingLost
+                                      ? (win.rtl ? "قد يستمر التثبيت. تابع وافتح المتجر للتحقق من التطبيقات."
+                                                 : "Installation may still be running. Continue and open the Store to check your apps.")
+                                      : win.rtl ? "تثبيت آمن بصلاحيات المستخدم — يمكنك متابعة التقدم الحقيقي هنا"
+                                              : "Safe per-user installation — follow the real transaction progress here"
+                                color: win.txt2
+                                font.family: win.uiFont; font.pixelSize: win.typePx(14)
+                            }
+
+                            // overall bar
+                            Rectangle {
+                                id: overallInstallTrack
+                                visible: !win.trackingLost && win.queue.length > 0
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: win.fs(10)
+                                radius: height / 2
+                                color: Qt.rgba(win.outline.r, win.outline.g, win.outline.b, 0.5)
+                                Rectangle {
+                                    width: parent.width * win.overallProgress()
+                                    height: parent.height
+                                    radius: height / 2
+                                    color: win.accent
+                                    Behavior on width { NumberAnimation { duration: win.motionEnabled ? design.motionGeometry : 0; easing.type: Easing.OutCubic } }
+                                }
+                                Rectangle {
+                                    id: overallInstallIndeterminate
+                                    visible: win.installing
+                                             && (win.installJob.progress === undefined
+                                                 || win.installJob.progress === null)
+                                    width: Math.max(54, overallInstallTrack.width * 0.22)
+                                    height: overallInstallTrack.height
+                                    radius: win.fs(5)
+                                    color: win.accent
+                                    x: 0
+                                    SequentialAnimation on x {
+                                        running: overallInstallIndeterminate.visible && win.motionEnabled
+                                        loops: Animation.Infinite
+                                        NumberAnimation {
+                                            from: 0
+                                            to: Math.max(0, overallInstallTrack.width
+                                                           - overallInstallIndeterminate.width)
+                                            duration: win.motionEnabled ? 950 : 0
+                                            easing.type: Easing.InOutSine
+                                        }
+                                        NumberAnimation {
+                                            from: Math.max(0, overallInstallTrack.width
+                                                             - overallInstallIndeterminate.width)
+                                            to: 0
+                                            duration: win.motionEnabled ? 950 : 0
+                                            easing.type: Easing.InOutSine
+                                        }
+                                    }
+                                }
+                            }
+
                             Repeater {
                                 model: win.queue
                                 delegate: Rectangle {
@@ -1938,7 +1968,7 @@ ApplicationWindow {
                                     readonly property var st: win.installState[instRow.modelData]
                                                               || { pct: 0, state: "queued" }
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: win.fs(64)
+                                    Layout.preferredHeight: Math.max(win.fs(64), installLine.implicitHeight + win.fs(24))
                                     radius: design.radiusControl
                                     color: Qt.rgba(win.surface.r, win.surface.g, win.surface.b, 0.7)
                                     border.width: 1
@@ -1947,6 +1977,7 @@ ApplicationWindow {
                                                   : Qt.rgba(win.outline.r, win.outline.g, win.outline.b, 0.8)
 
                                     RowLayout {
+                                    id: installLine
                                         anchors.fill: parent
                                         anchors.leftMargin: 14; anchors.rightMargin: 16
                                         spacing: design.space3
@@ -1967,17 +1998,24 @@ ApplicationWindow {
                                         ColumnLayout {
                                             Layout.fillWidth: true
                                             spacing: 5
-                                            RowLayout {
+                                            GridLayout {
                                                 Layout.fillWidth: true
+                                                columns: width < win.fs(340) ? 1 : 2
+                                                rowSpacing: design.space1
                                                 Text {
+                                                    Layout.fillWidth: true
+                                                    Layout.minimumWidth: 0
+                                                    wrapMode: Text.Wrap
                                                     text: instRow.app ? (win.rtl ? instRow.app.ar : instRow.app.en)
                                                                       : instRow.modelData
                                                     color: win.txt
                                                     font.family: win.uiFont; font.pixelSize: win.typePx(14); font.weight: Font.DemiBold
                                                 }
-                                                Item { Layout.fillWidth: true }
                                                 Text {
-                                                    text: instRow.st.state === "done"   ? (win.rtl ? "تم ✓" : "Done ✓")
+                                                    Layout.fillWidth: parent.columns === 1
+                                                    wrapMode: Text.Wrap
+                                                    text: instRow.st.state === "unknown" ? (win.rtl ? "غير مؤكّد" : "Unconfirmed")
+                                                         : instRow.st.state === "done"   ? (win.rtl ? "تم ✓" : "Done ✓")
                                                         : instRow.st.state === "opened" ? (win.rtl ? "فُتحت صفحته" : "Page opened")
                                                         : instRow.st.state === "fail"   ? (win.rtl ? "تعذّر" : "Failed")
                                                         : instRow.st.state === "queued" ? (win.rtl ? "بالانتظار" : "Queued")
@@ -2026,6 +2064,8 @@ ApplicationWindow {
                         Layout.alignment: Qt.AlignHCenter
                         visible: win.installFinished
                         Layout.preferredHeight: win.fs(48)
+                        id: installContinue
+                        Keys.onPressed: (event) => MoUI.KeyboardViewport.pageScrollKeys(installFlick, event)
                         implicitWidth: contRow.implicitWidth + 56
                         radius: height / 2
                         // The MoOS corner: a command's top-trailing corner is square.
@@ -2038,6 +2078,7 @@ ApplicationWindow {
                         activeFocusOnTab: true
                         Accessible.role: Accessible.Button
                         Accessible.name: win.rtl ? "متابعة" : "Continue"
+                        Accessible.onPressAction: if (visible && win.step === 4) win.goNext()
                         Keys.onReturnPressed: win.goNext()
                         Keys.onSpacePressed: win.goNext()
                         FocusRing { }
