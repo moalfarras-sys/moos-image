@@ -3,7 +3,7 @@ import {readFileSync} from "node:fs";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {
-  pickStartPreset, describeHints, encodeWidth, hostMaxPreset, hostEncodeCeiling, presetEncodeCeiling, autoPresetLimit,
+  pickStartPreset, describeHints, encodeWidth, fitEncodeWidth, hostMaxPreset, hostEncodeCeiling, presetEncodeCeiling, autoPresetLimit,
   PRESET_DATA_SAVER, PRESET_BALANCED, PRESET_SHARP, ladderTick, sampleDetailProbe, LADDER, WEAK_LINK,
 } from "../src/lib/quality.ts";
 import { QUALITY_PRESETS, AUTO_MAX_PRESET } from "../src/types.ts";
@@ -220,6 +220,16 @@ console.log("PASS: Auto quality cannot promote a wide display to Ultra from RTT"
 // the agent log said `Video stream: 1920x1080`, because nothing consumed the value.
 const PRESETS = QUALITY_PRESETS.map((p) => ({ width: p.width, fps: p.fps }));
 const A1 = { maxWidth: 1280, maxHeight: 720, maxFps: 30 };
+assert.equal(fitEncodeWidth(1280, A1, {w:960,h:1600}), 720, "upright 720×1200");
+assert.equal(fitEncodeWidth(1280, A1, {w:1600,h:960}), 1200, "wide 1200×720");
+assert.equal(fitEncodeWidth(1280, A1, {w:1080,h:1920}), 720, "upright 720×1280");
+assert.equal(fitEncodeWidth(1280, A1, {w:1080,h:2400}), 576, "tall capture fits long edge");
+assert.equal(encodeWidth(1200, 576, 720), 576, "text floor cannot override fitted height");
+assert.equal(fitEncodeWidth(1280, A1, {w:1920,h:1080}), 1280);
+assert.equal(fitEncodeWidth(1280, A1, {w:0,h:0}), 1280);
+assert.equal(fitEncodeWidth(1920, null, {w:960,h:1600}), 1920, "manual remains available");
+assert.equal(fitEncodeWidth(854, A1, {w:1920,h:1080}), 854, "weak link stays bounded");
+
 
 // The rung: frame rate only, because fps belongs to the preset and width does not.
 assert.equal(hostMaxPreset(PRESETS, null, AUTO_MAX_PRESET), AUTO_MAX_PRESET,

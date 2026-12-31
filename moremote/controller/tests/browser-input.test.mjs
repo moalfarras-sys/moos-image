@@ -18,7 +18,7 @@ const errors = [];
 // Pass null to leave the preference unset and get the shipped default (Auto).
 async function viewer(options, mode, language = 'en', cursorEmbedded = false, orient = 'off',
                       encode = null, linkClass = 'default', h264Fixture = false, liveRtt = null,
-                      backend = 'KWin EIS', preLogin = false) {
+                      backend = 'KWin EIS', preLogin = false, picture = null) {
   const context = await browser.newContext({...options, serviceWorkers: 'block'});
   contexts.push(context);
   await context.addInitScript(({mode, language, orient, preLogin}) => {
@@ -76,9 +76,9 @@ async function viewer(options, mode, language = 'en', cursorEmbedded = false, or
   let holdPongs = false;
   let autoHello = true;
   const keyframe = Buffer.from([0,0,0,1,0x67,0x64,0,0x28,0x51,0,0,0,1,0x65,0x88,0x84]);
-  const sendFrame = ws => ws.send(h264Fixture ? keyframe : frame);
+  const sendFrame = ws => ws.send(h264Fixture ? keyframe : (picture?.bytes ?? frame));
   const hello = ws => {
-    ws.send(JSON.stringify({type:'hello', screen:{w:1920,h:1080}, paused:false,
+    ws.send(JSON.stringify({type:'hello', screen:picture?.screen ?? {w:1920,h:1080}, paused:false,
       preLogin, hostLocked:preLogin, cursorEmbedded, input:{ready:true,secureText:true,backend},
       clipboard:{ready:!preLogin}, monitors:[], encode}));
     if (h264Fixture) ws.send(JSON.stringify({type:'codec',codec:'h264'}));
@@ -722,6 +722,32 @@ try {
   const manualWidth = await settingsWidth(capped);
   assert.ok(manualWidth > LOW,
     `choosing Sharp by hand must go past the host ceiling, asked for ${manualWidth}`);
+
+  // The host can be upright even when its published budget is landscape.
+  // Keep the decoded frame distinct from the host's logical desktop.
+  const bytes = Buffer.from(await uncapped.page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 720;
+    canvas.height = 1200;
+    return canvas.toDataURL().split(',')[1];
+  }), 'base64');
+  const upright = await viewer({viewport:{width:390,height:844},deviceScaleFactor:3,
+    isMobile:true,hasTouch:true}, 'touch', 'en', false, 'off',
+    {maxWidth:1280,maxHeight:720,maxFps:30}, 'default', false, null, 'KWin EIS', false,
+    {screen:{w:960,h:1600}, bytes});
+  assert.equal(await settingsWidth(upright), 720, 'Auto fits the portrait capture');
+  upright.packets.length = 0;
+  await upright.page.waitForTimeout(2600);
+  assert.equal(upright.packets.filter(p => p.type === 'settings').length, 0,
+    'stable viewport above the cap must not keep resending the same width');
+  await upright.page.getByRole('button', {name:'Settings', exact:true}).click();
+  await upright.page.getByRole('tab', {name:'Picture'}).click();
+  await upright.page.getByRole('button', {name:/^Balanced/}).click();
+  assert.ok(await settingsWidth(upright) > 720, 'manual choice releases the portrait cap');
+  upright.packets.length = 0;
+  await upright.page.locator('.quality-auto').click();
+  assert.equal(await settingsWidth(upright), 720, 'Auto reapplies even on the same rung');
+  await upright.page.context().close();
 
   // A manual Data saver choice must stay pinned while low-RTT pongs keep arriving. On the
   // owner's cellular relay, the About panel showed Data saver while the wire later climbed back
