@@ -149,7 +149,7 @@ export function pickStartPreset(hints: DeviceHints = {}): number {
  * the first seconds must not be a deliberately small picture.
  */
 export function encodeWidth(shown: number, ceiling: number, lastPushed: number): number {
-  if (shown > 0) return Math.max(720, Math.min(ceiling, shown));
+  if (shown > 0) return Math.min(ceiling, Math.max(720, shown));
   return lastPushed > 0 ? Math.min(ceiling, lastPushed) : ceiling;
 }
 
@@ -277,6 +277,24 @@ export function sampleDetailProbe(state: DetailProbeState, rtt: number, pongAge:
 export function hostEncodeCeiling(ceiling: number, host: HostEncode | null | undefined): number {
   const cap = usable(host);
   return cap ? Math.min(ceiling, cap.maxWidth) : ceiling;
+}
+
+/** Fit the source axes, independent of how the viewer rotates the canvas.
+ * hello supplies an initial aspect. Decoded pixels take over on monitor changes.
+ * The protocol carries width only and the portal produces even dimensions.
+ */
+export function fitEncodeWidth(ceiling: number, host: HostEncode | null,
+                                source: { w: number; h: number }): number {
+  const cap = usable(host);
+  if (!cap || !Number.isFinite(cap.maxHeight) || cap.maxHeight <= 0 ||
+      !(source.w > 0 && source.h > 0)) return ceiling;
+  const portrait = source.h > source.w;
+  const short = Math.min(cap.maxWidth, cap.maxHeight);
+  const long = Math.max(cap.maxWidth, cap.maxHeight);
+  const fit = Math.min(portrait ? short : long,
+    (portrait ? long : short) * source.w / source.h);
+  // Below 480 the Linux encoder itself clamps the request to 480.
+  return Math.min(ceiling, Math.max(480, 2 * Math.floor(fit / 2)));
 }
 
 /** A quality preset remains a bandwidth limit at 100% layout or while zoomed. */

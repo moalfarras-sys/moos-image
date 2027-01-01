@@ -11,7 +11,7 @@ import {
   type ClipResult, type FileListing, type FileEntry, type PowerAction, type TrustedDeviceInfo,
 } from "../lib/api";
 import { pickStartPreset, readDeviceHints, encodeWidth, autoPresetLimit, effectiveFps,
-  presetEncodeCeiling, ladderTick, sampleDetailProbe, LADDER, WEAK_LINK, type HostEncode } from "../lib/quality";
+  fitEncodeWidth, presetEncodeCeiling, ladderTick, sampleDetailProbe, LADDER, WEAK_LINK, type HostEncode } from "../lib/quality";
 import { hostKindFrom, type HostAction, type HostKind } from "../lib/hostActions";
 import { h264Failures, noteH264Failure, H264_MAX_FAILURES } from "../lib/h264state.ts";
 import { diffToOps } from "../lib/typing.ts";
@@ -1545,7 +1545,7 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
   const lastPushedWidth = useRef(0);
   const lastWidthPushAt = useRef(0);
 
-  const pushSettings = () => {
+  const requestedSettings = () => {
     const preset = QUALITY_PRESETS[presetIdxRef.current] ?? QUALITY_PRESETS[1];
     // The weak-link rung replaces the preset's numbers wholesale, and it wins over "100%" and
     // zoom as well: on that link the question is whether the pointer still answers, not detail.
@@ -1553,7 +1553,9 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
     const p = lean ? { ...preset, ...WEAK_LINK } : preset;
     // Layout and bandwidth are separate choices. Zoom or 100% must not silently turn
     // manual Data Saver's 1024 px stream into Ultra. Ultra remains an explicit choice.
-    const ceiling = presetEncodeCeiling(p.width, hostEncodeRef.current, autoRef.current);
+    const limit = presetEncodeCeiling(p.width, hostEncodeRef.current, autoRef.current);
+    const ceiling = fitEncodeWidth(limit, autoRef.current ? hostEncodeRef.current : null,
+      dimensions.current ?? screenSizeRef.current);
     const shown = displayWidthPx();
     // A zero means we could not measure right now (no canvas, no size, a frame mid-relayout). That
     // is NOT a request for full size — treating it as one made the encode width ping-pong between
@@ -1561,9 +1563,13 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
     // as the screen cutting out. See encodeWidth() for the measured sequence and why it also cost
     // the room H.264 on every single session.
     //
-    // The floor is 720: below that, text on a 1080p desktop is unreadable on ANY
-    // phone, and the encode cost of 720 vs 480 is noise even on llvmpipe.
-    const width = encodeWidth(shown, ceiling, lastPushedWidth.current);
+    // Keep text legible up to the available host budget.
+    return { p, lean, width: encodeWidth(shown, ceiling, lastPushedWidth.current), ceiling };
+  };
+
+  const pushSettings = () => {
+    const { p, lean, width } = requestedSettings();
+    if (width !== lastPushedWidth.current) lastWidthPushAt.current = Date.now();
     lastPushedWidth.current = width;
     // The owner's frame-rate choice rides on top of the resolution; the weak-link rung keeps its own.
     const fps = effectiveFps(p.fps, fpsPrefRef.current, lean);
@@ -1572,7 +1578,7 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
   };
   // `orient` belongs here: turning the picture swaps which of the source's axes runs across the
   // screen, so the number of encoded pixels this viewer can show changes with it.
-  useEffect(() => { pushSettings(); /* eslint-disable-next-line */ }, [presetIdx, viewMode, orient, weak, fpsPref]);
+  useEffect(() => { pushSettings(); /* eslint-disable-next-line */ }, [auto, presetIdx, viewMode, orient, weak, fpsPref]);
 
   /**
    * Re-ask when the size the picture is drawn at has genuinely moved.
@@ -1586,10 +1592,11 @@ export function RemoteScreen({ token, hostPowerAllowed, onExit, onAuthExpired, l
   useEffect(() => {
     const id = window.setInterval(() => {
       if (!connRef.current?.open) return;
-      const want = displayWidthPx();
-      if (want <= 0) return;
+      // Compare wire widths, not raw viewport pixels. A capped or zoomed
+      // viewer must not resend identical settings every two seconds.
+      const { width, ceiling } = requestedSettings();
       const prev = lastPushedWidth.current;
-      if (prev > 0 && Math.abs(want - prev) / prev < 0.12) return;
+      if (prev > 0 && prev <= ceiling && Math.abs(width - prev) / prev < 0.12) return;
       if (Date.now() - lastWidthPushAt.current < 1500) return;
       lastWidthPushAt.current = Date.now();
       pushSettings();
