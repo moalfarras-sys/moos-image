@@ -59,19 +59,6 @@ COPY tests/test_flatpak_transaction_signals.py /test_flatpak_transaction_signals
 # test file (the stage below runs the same probe as a suite), never shipped.
 COPY mira/test_visual_tier.py /mira/test_visual_tier.py
 
-# Read-only kernel diagnostics. Compile and test natively, ship only the executable.
-FROM base AS mokernel-build
-RUN dnf5 -y install cargo rust gcc
-WORKDIR /src/native
-# The atomic base can have a dangling /root symlink. Even frozen Cargo
-# needs a writable package-cache lock. Neither directory enters the final image.
-ENV HOME=/tmp/moos-builder CARGO_HOME=/tmp/moos-builder/cargo
-COPY native/Cargo.toml native/Cargo.lock ./
-COPY native/mokernel/ mokernel/
-RUN cargo test --frozen --workspace \
-    && cargo build --frozen --workspace --release \
-    && install -Dm755 target/release/moos-kernel-status /out/moos-kernel-status
-
 # Exactly the same native participation client as all x86 editions.
 FROM base AS community-build
 COPY community/ /src/community/
@@ -149,6 +136,21 @@ RUN dnf5 -y install gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DMOOS_KCM_CONTRACT_CHECK=ON \
     && cmake --build /src/moos-settings-kcm-build --parallel 2 \
     && DESTDIR=/out/kcm cmake --install /src/moos-settings-kcm-build
+
+# Read-only kernel diagnostics. Compile and test natively, ship only the executable.
+# Reuse the native compiler and glibc headers from the existing Qt build.
+# Keep the Cargo environment in a sibling of kcm-contract, never its parent.
+FROM qmlshell-build AS mokernel-build
+RUN dnf5 -y install --setopt=install_weak_deps=False cargo rust
+WORKDIR /src/native
+# The atomic base can have a dangling /root symlink. Even frozen Cargo
+# needs a writable package-cache lock. Neither directory enters the final image.
+ENV HOME=/tmp/moos-builder CARGO_HOME=/tmp/moos-builder/cargo
+COPY native/Cargo.toml native/Cargo.lock ./
+COPY native/mokernel/ mokernel/
+RUN cargo test --frozen --workspace \
+    && cargo build --frozen --workspace --release \
+    && install -Dm755 target/release/moos-kernel-status /out/moos-kernel-status
 
 # The status contract, EXECUTED before the modules may enter the image. The real status
 # helper publishes in a private runtime directory; the C++ contract every module compiles
