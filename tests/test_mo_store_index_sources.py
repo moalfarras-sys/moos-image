@@ -108,6 +108,22 @@ def run_auto_discovery(base: Path) -> dict:
     return json.loads(output.read_text(encoding="utf-8"))
 
 
+class ComponentIndex(unittest.TestCase):
+    def test_namespace_order_repetitions_and_snapshot_lifetime(self):
+        component = index.ET.fromstring(
+            '<component xmlns:x="urn:x"><x:name>الأول</x:name><summary/>'
+            '<name>Second</name><x:name>Third</x:name></component>'
+        )
+        expected = list(index.direct_children(component, "name"))
+        view = index._IndexedComponent(component)
+        self.assertEqual(list(index.direct_children(view, "name")), expected)
+        self.assertIs(index.first_child(view, "name"), component[0])
+        self.assertIsNone(index.first_child(view, "missing"))
+        self.assertEqual(list(view), list(component))
+        other = index._IndexedComponent(index.ET.fromstring("<component/>"))
+        self.assertIsNone(index.first_child(other, "name"))
+
+
 class UserRemoteIsTrusted(unittest.TestCase):
     """The user scope's Flathub is the same publisher as the system's: index it."""
 
