@@ -49,6 +49,28 @@ check(CLI.stat().st_mode & 0o111 != 0, "mokernel must be executable")
 check(not re.search(r"printf[^\n]*(?:Fedora|Red Hat)", cli_text, re.I),
       "mokernel exposes a foreign OS identity in its displayed status")
 
+# The policy launcher and native runtime must reach both image families together.
+helper = "/usr/libexec/moos-kernel-status"
+check(f'exec {helper} "$MOKERNEL_REV" "$POLICY" "$@"' in cli_text,
+      "the native reader must receive the existing architecture-scoped policy")
+native = ROOT / "native/mokernel/src"
+for file in ("main.rs", "support.rs"):
+    source = (native / file).read_text(encoding="utf-8")
+    check(not re.search(r"(?i)Fedora|Red Hat", source), f"foreign identity in {file}")
+check("#![forbid(unsafe_code)]" in (native / "main.rs").read_text(),
+      "the unprivileged kernel reader should remain safe Rust")
+for image in ("Containerfile", "Containerfile.arm"):
+    recipe = (ROOT / image).read_text()
+    final = recipe.rsplit("\nFROM base\n", 1)[-1]
+    builder = recipe.split("FROM qmlshell-build AS mokernel-build", 1)[-1].split("\nFROM ", 1)[0]
+    check("ENV HOME=/tmp/moos-builder CARGO_HOME=/tmp/moos-builder/cargo" in builder,
+          f"{image} must keep the Cargo lock outside the atomic root home")
+    check("FROM qmlshell-build AS mokernel-build" in recipe and "cargo test --frozen --workspace" in builder,
+          f"{image} must test Rust natively with locked inputs")
+    check(f"COPY --from=mokernel-build /out/moos-kernel-status {helper}" in final
+          and "RUN /usr/bin/mokernel --version" in final,
+          f"{image} must ship the reader and run the installed command")
+
 # ── Parse the declared policy out of the shipped script ───────────────────────
 policy_blocks = re.findall(
     r'^(?:POLICY_COMMON|X86_POLICY)="\n(.*?)^"',

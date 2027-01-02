@@ -328,6 +328,21 @@ RUN dnf5 -y install gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel \
     && cmake --build /src/moos-settings-kcm-build --parallel 2 \
     && DESTDIR=/out/kcm cmake --install /src/moos-settings-kcm-build
 
+# Read-only kernel diagnostics. Compile and test natively, ship only the executable.
+# Reuse the native compiler and glibc headers from the existing Qt build.
+# Keep the Cargo environment in a sibling of kcm-contract, never its parent.
+FROM qmlshell-build AS mokernel-build
+RUN dnf5 -y install --setopt=install_weak_deps=False cargo rust
+WORKDIR /src/native
+# The atomic base can have a dangling /root symlink. Even frozen Cargo
+# needs a writable package-cache lock. Neither directory enters the final image.
+ENV HOME=/tmp/moos-builder CARGO_HOME=/tmp/moos-builder/cargo
+COPY native/Cargo.toml native/Cargo.lock ./
+COPY native/mokernel/ mokernel/
+RUN cargo test --frozen --workspace \
+    && cargo build --frozen --workspace --release \
+    && install -Dm755 target/release/moos-kernel-status /out/moos-kernel-status
+
 # The status contract, EXECUTED before the modules may enter the image. The real status
 # helper publishes in a private runtime directory; the C++ contract every module compiles
 # in (moos-settings-contract-check, built above from the same source and never installed)
@@ -408,6 +423,7 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
             /ctx/smocf05/kmod-moos-smocf05-7.3.4-200.1.moos1.fc44.x86_64.rpm; \
     fi
 COPY system_files/ /
+COPY --from=mokernel-build /out/moos-kernel-status /usr/libexec/moos-kernel-status
 COPY --from=moremote-build /out/ /usr/lib/mo-remote/
 # Keep the vendored app's standalone icon byte-identical to MoOS's new
 # moos-pc-remote master. The complete hicolor family and scalable SVG already
@@ -457,6 +473,7 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
 # Final gate: validate that the result is a well-formed bootc container
 # (clean /var, valid ostree layout, kernel present, ...). The build FAILS
 # here if the image is not deployable — cheap insurance before CI push.
+RUN /usr/bin/mokernel --version | grep -q "^MoKernel rev [0-9][0-9]* on Linux "
 RUN bootc container lint
 
 # The base image carries registry-facing Artifact Hub links for its own project.

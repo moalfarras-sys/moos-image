@@ -538,7 +538,22 @@ def local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
 
 
+class _IndexedComponent(ET.Element):
+    """Short-lived read-only view. Keep the original child order across namespaces."""
+
+    def __init__(self, source: ET.Element):
+        super().__init__(source.tag, source.attrib)
+        self.text, self.tail = source.text, source.tail
+        self.extend(source)
+        self.by_name: dict[str, list[ET.Element]] = {}
+        for child in source:
+            self.by_name.setdefault(local_name(child.tag), []).append(child)
+
+
 def direct_children(element: ET.Element, name: str):
+    if isinstance(element, _IndexedComponent):
+        yield from element.by_name.get(name, ())
+        return
     for child in element:
         if local_name(child.tag) == name:
             yield child
@@ -1332,6 +1347,10 @@ def parse_component(
         return None
 
     app_id, arch, branch, canonical_ref = flatpak_ref
+    # Dozens of queries use the same direct children. Bound extra allocation
+    # for adversarially wide XML and never cache elements across components.
+    if len(component) <= 1024:
+        component = _IndexedComponent(component)
     names = localized_values(component, "name", 160)
     name = pick_localized(names, preferences)
     summary = pick_localized(

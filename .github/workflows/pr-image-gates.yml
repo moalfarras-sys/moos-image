@@ -37,6 +37,7 @@ on:
       # The native System Settings modules compile in the Containerfile's qmlshell-build
       # stage and build.sh gates the installed plugins; a change there reaches the image.
       - "moos-settings-kcm/**"
+      - "native/**"
       # Mira, the assistant: her mira-build stage runs her suites and stages her tree, and
       # build.sh gates the installed app; a change to her source reaches the image.
       - "mira/**"
@@ -56,8 +57,10 @@ jobs:
   image-gates:
     name: x86 image build and in-image gates (moos, nothing pushed)
     runs-on: ubuntu-latest
-    # The same measured ceiling as build.yml's job; see the history written there.
-    timeout-minutes: 240
+    # PR 386 run 53241157803 spent 85 minutes on one wallpaper download
+    # and hit 240 during Qt compilation. Allow that delay on this read-only
+    # validation job only. The production build and push budget is unchanged.
+    timeout-minutes: 330
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

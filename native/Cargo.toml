@@ -1,0 +1,6 @@
+[workspace]
+members = ["mokernel"]
+resolver = "3"
+
+[profile.release]
+strip = true
