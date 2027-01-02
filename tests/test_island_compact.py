@@ -237,6 +237,15 @@ def probe():
     assert not loader.property('active')
     window.setProperty('notificationApplet',window)
     assert loader.property('active')
+    # Qt defers RowLayout after hiding the bell. Under load a 20 ms sleep
+    # still measured the previous 46 px slot instead of the rendered 77 px.
+    # Wait for one frame, never for a passing dimension.
+    from PySide6.QtTest import QSignalSpy
+    def rendered_frame():
+        swapped = QSignalSpy(window.frameSwapped)
+        window.update()
+        assert swapped.wait(1500), 'compact Island did not render a frame'
+
     rows=[];is_old=os.environ.get('PROBE_OLD')=='1'
     for height in (34,40,54):
         compact.setWidth(compact.implicitWidth());compact.setHeight(height);compact.setX(12);compact.setY(20)
@@ -248,7 +257,7 @@ def probe():
             window.setProperty('voiceActionVisible',context=='search')
             window.setProperty('compactTitle','اختبار حدود النص العربية — عنوان طويل جداً في MoOS مع KDE' if window.property('rtl') else 'A long title with file names & <plain text> — MoOS KDE')
             window.setProperty('motionEnabled',os.environ['PROBE_FACTOR']=='1')
-            QTest.qWait(20)
+            rendered_frame()
             rect=caption.mapRectToItem(compact,caption.boundingRect())
             painted=caption.property('paintedHeight')
             if is_old:
@@ -286,7 +295,7 @@ def probe():
         window.setProperty('unreadCount',99)
         window.setProperty('remotePresent',True)
         window.setProperty('compactTitle','متصل' if window.property('rtl') else 'Online')
-        QTest.qWait(30)
+        rendered_frame()
         assert bell.isVisible() and bell.isEnabled() and '99' in bell.property('text')
         assert compact.width()==stable and caption.width()>=50,(caption.width(),height)
         box=bell.mapRectToItem(compact,bell.boundingRect())
