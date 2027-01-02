@@ -62,6 +62,9 @@ check("#![forbid(unsafe_code)]" in (native / "main.rs").read_text(),
 for image in ("Containerfile", "Containerfile.arm"):
     recipe = (ROOT / image).read_text()
     final = recipe.rsplit("\nFROM base\n", 1)[-1]
+    builder = recipe.split("FROM base AS mokernel-build", 1)[-1].split("\nFROM ", 1)[0]
+    check("ENV HOME=/tmp/moos-builder CARGO_HOME=/tmp/moos-builder/cargo" in builder,
+          f"{image} must keep the Cargo lock outside the atomic root home")
     check("FROM base AS mokernel-build" in recipe and "cargo test --frozen --workspace" in recipe,
           f"{image} must test Rust natively with locked inputs")
     check(f"COPY --from=mokernel-build /out/moos-kernel-status {helper}" in final

@@ -63,6 +63,9 @@ COPY mira/test_visual_tier.py /mira/test_visual_tier.py
 FROM base AS mokernel-build
 RUN dnf5 -y install cargo rust gcc
 WORKDIR /src/native
+# The atomic base can have a dangling /root symlink. Even frozen Cargo
+# needs a writable package-cache lock. Neither directory enters the final image.
+ENV HOME=/tmp/moos-builder CARGO_HOME=/tmp/moos-builder/cargo
 COPY native/Cargo.toml native/Cargo.lock ./
 COPY native/mokernel/ mokernel/
 RUN cargo test --frozen --workspace \

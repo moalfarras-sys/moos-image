@@ -30,7 +30,11 @@ class TaskManager(unittest.TestCase):
             bin_dir.mkdir()
             calls = home / "calls"
             stub = bin_dir / "setsid"
-            stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$MOOS_PROBE_CALLS"\n')
+            # Publish only a complete argv. A detached writer can be preempted
+            # after truncating the file and before printf writes the first byte.
+            stub.write_text('#!/bin/sh\n'
+                            'printf "%s\\n" "$@" > "$MOOS_PROBE_CALLS.tmp" && '
+                            'mv "$MOOS_PROBE_CALLS.tmp" "$MOOS_PROBE_CALLS"\n')
             stub.chmod(0o755)
             silent = '#!/bin/sh\nexit 0\n'
             for name in ("notify-send", "kdialog"):
