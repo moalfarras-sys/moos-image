@@ -512,9 +512,25 @@ class QmlTest(unittest.TestCase):
                     QCoreApplication.processEvents()
                     time.sleep(0.01)
             settle()
-            for sheet in ('home', 'pc', 'apps', 'system', 'workbench', 'connect', 'brain', 'settings', ''):
+            from PySide6.QtQuick import QQuickItem
+            destinations = ('home', 'lumen', 'pc', 'apps', 'system', 'workbench', 'connect', 'brain')
+            for sheet in ('', *destinations, 'settings', ''):
                 window.setProperty('sheet', sheet)
                 settle()
+                loaders = [item for item in window.findChildren(QQuickItem, 'miraDestination')
+                           if item.isVisible() and item.property("active")]
+                if sheet not in destinations:
+                    self.assertEqual(len(loaders), int(sheet == "settings"))
+                    continue
+                self.assertEqual(len(loaders), 1, sheet)
+                loader = loaders[0]
+                self.assertEqual(loader.property('source').fileName(), sheet.capitalize() + 'Page.qml')
+                self.assertEqual(len(loader.childItems()), 1, messages.lines)
+                page = loader.childItems()[0]
+                self.assertTrue(page.isVisible() and page.width() > 0 and page.height() > 0, sheet)
+                if sheet == 'lumen':
+                    window.setProperty('clock', 42.0)
+                    self.assertEqual(page.property('clock'), window.property('clock'))
             for lang in ('en', 'ar'):
                 controller.setLang(lang)
                 settle(0.1)

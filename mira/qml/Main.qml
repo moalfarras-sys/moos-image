@@ -183,7 +183,20 @@ ApplicationWindow {
                     anchors.fill: parent
                     anchors.margins: win.narrow ? 14 : 22
                     active: win.sheet !== ""
-                    sourceComponent: win.pageComponent(win.sheet)
+                    objectName: "miraDestination"
+                    // Keep one Loader. Inline page types compile at startup even
+                    // when inactive. Resolve only the fixed local URLs below.
+                    readonly property var destination: win.sheet ? win.pageComponent(win.sheet) : null
+                    onDestinationChanged: {
+                        if (typeof destination === "string")
+                            source = destination
+                        else
+                            sourceComponent = destination
+                    }
+                    onLoaded: {
+                        if (destination === "Mira/LumenPage.qml")
+                            item.clock = Qt.binding(function() { return win.clock })
+                    }
                 }
             }
         }
@@ -218,14 +231,14 @@ ApplicationWindow {
     // destination → page. A page not built yet shows the conversation's old sheet in its frame.
     function pageComponent(name) {
         switch (name) {
-        case "home": return mira.homePage ? homePageC : homeC
-        case "lumen": return mira.lumenPage ? lumenPageC : soonC
-        case "pc": return mira.pcPage ? pcPageC : pcC
-        case "system": return mira.systemPage ? sysPageC : sysC
-        case "apps": return mira.appsPage ? appsPageC : sysC
-        case "workbench": return mira.workbenchPage ? workbenchPageC : soonC
-        case "connect": return mira.connectPage ? connectPageC : soonC
-        case "brain": return mira.brainPage ? brainPageC : soonC
+        case "home": return mira.homePage ? "Mira/HomePage.qml" : homeC
+        case "lumen": return mira.lumenPage ? "Mira/LumenPage.qml" : soonC
+        case "pc": return mira.pcPage ? "Mira/PcPage.qml" : pcC
+        case "system": return mira.systemPage ? "Mira/SystemPage.qml" : sysC
+        case "apps": return mira.appsPage ? "Mira/AppsPage.qml" : sysC
+        case "workbench": return mira.workbenchPage ? "Mira/WorkbenchPage.qml" : soonC
+        case "connect": return mira.connectPage ? "Mira/ConnectPage.qml" : soonC
+        case "brain": return mira.brainPage ? "Mira/BrainPage.qml" : soonC
         default: return setC
         }
     }
@@ -247,15 +260,6 @@ ApplicationWindow {
         anchors.fill: parent; requestedSection: win.settingsSection; requestSerial: win.settingsRequest
     } } }
     Component { id: soonC; PageFrame { icon: "sparkle"; title: mira.s.page_loading } }
-    // the new pages (pages/*.py + qml/Mira/*Page.qml); each is used once its file exists
-    Component { id: homePageC; HomePage {} }
-    Component { id: lumenPageC; LumenPage { clock: win.clock } }
-    Component { id: pcPageC; PcPage {} }
-    Component { id: sysPageC; SystemPage {} }
-    Component { id: appsPageC; AppsPage {} }
-    Component { id: workbenchPageC; WorkbenchPage {} }
-    Component { id: connectPageC; ConnectPage {} }
-    Component { id: brainPageC; BrainPage {} }
 
     Toasts {
         id: toasts
