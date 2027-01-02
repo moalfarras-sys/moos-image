@@ -247,15 +247,22 @@ ApplicationWindow {
         anchors.fill: parent; requestedSection: win.settingsSection; requestSerial: win.settingsRequest
     } } }
     Component { id: soonC; PageFrame { icon: "sparkle"; title: mira.s.page_loading } }
-    // the new pages (pages/*.py + qml/Mira/*Page.qml); each is used once its file exists
-    Component { id: homePageC; HomePage {} }
-    Component { id: lumenPageC; LumenPage { clock: win.clock } }
-    Component { id: pcPageC; PcPage {} }
-    Component { id: sysPageC; SystemPage {} }
-    Component { id: appsPageC; AppsPage {} }
-    Component { id: workbenchPageC; WorkbenchPage {} }
-    Component { id: connectPageC; ConnectPage {} }
-    Component { id: brainPageC; BrainPage {} }
+    // Inline page types make Qt compile every destination before the first frame,
+    // even with pageLoader inactive. Only resolve fixed local URLs on navigation.
+    component Destination: Loader {
+        objectName: "miraDestination"
+    }
+    Component { id: homePageC; Destination { source: "Mira/HomePage.qml" } }
+    Component { id: lumenPageC; Destination {
+        source: "Mira/LumenPage.qml"
+        onLoaded: item.clock = Qt.binding(function() { return win.clock })
+    } }
+    Component { id: pcPageC; Destination { source: "Mira/PcPage.qml" } }
+    Component { id: sysPageC; Destination { source: "Mira/SystemPage.qml" } }
+    Component { id: appsPageC; Destination { source: "Mira/AppsPage.qml" } }
+    Component { id: workbenchPageC; Destination { source: "Mira/WorkbenchPage.qml" } }
+    Component { id: connectPageC; Destination { source: "Mira/ConnectPage.qml" } }
+    Component { id: brainPageC; Destination { source: "Mira/BrainPage.qml" } }
 
     Toasts {
         id: toasts
