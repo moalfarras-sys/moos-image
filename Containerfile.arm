@@ -59,6 +59,16 @@ COPY tests/test_flatpak_transaction_signals.py /test_flatpak_transaction_signals
 # test file (the stage below runs the same probe as a suite), never shipped.
 COPY mira/test_visual_tier.py /mira/test_visual_tier.py
 
+# Read-only kernel diagnostics. Compile and test natively, ship only the executable.
+FROM base AS mokernel-build
+RUN dnf5 -y install cargo rust gcc
+WORKDIR /src/native
+COPY native/Cargo.toml native/Cargo.lock ./
+COPY native/mokernel/ mokernel/
+RUN cargo test --frozen --workspace \
+    && cargo build --frozen --workspace --release \
+    && install -Dm755 target/release/moos-kernel-status /out/moos-kernel-status
+
 # Exactly the same native participation client as all x86 editions.
 FROM base AS community-build
 COPY community/ /src/community/
@@ -324,6 +334,7 @@ LABEL org.opencontainers.image.title="MoOS ARM" \
 
 # The complete MoOS identity, byte-identical to the x86 editions.
 COPY system_files/ /
+COPY --from=mokernel-build /out/moos-kernel-status /usr/libexec/moos-kernel-status
 COPY --from=qmlshell-build /out/moos-qml-shell /usr/bin/moos-qml-shell
 COPY --from=kcm-contract /out/kcm/usr/ /usr/
 COPY --from=moremote-build /out/ /usr/lib/mo-remote/
@@ -349,6 +360,7 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
 # The result must be a well-formed, deployable bootc container: clean /var, a
 # valid ostree layout, a kernel present. Cheap insurance before anything is
 # pushed or written to a disk image.
+RUN /usr/bin/mokernel --version | grep -q "^MoKernel rev [0-9][0-9]* on Linux "
 RUN bootc container lint
 
 LABEL org.opencontainers.image.documentation="https://github.com/moalfarras-sys/moos-image/blob/main/docs/MOOS_ARM_ORACLE.md" \

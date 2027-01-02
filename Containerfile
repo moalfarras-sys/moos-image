@@ -75,6 +75,16 @@ COPY tests/test_flatpak_transaction_signals.py /test_flatpak_transaction_signals
 # test file (the mira-build stage runs the same probe as a suite), never shipped.
 COPY mira/test_visual_tier.py /mira/test_visual_tier.py
 
+# Read-only kernel diagnostics. Compile and test natively, ship only the executable.
+FROM base AS mokernel-build
+RUN dnf5 -y install cargo rust gcc
+WORKDIR /src/native
+COPY native/Cargo.toml native/Cargo.lock ./
+COPY native/mokernel/ mokernel/
+RUN cargo test --frozen --workspace \
+    && cargo build --frozen --workspace --release \
+    && install -Dm755 target/release/moos-kernel-status /out/moos-kernel-status
+
 # Native participation is one small, dependency-free client package. The Oracle
 # server, operator tooling and test SDK never enter the desktop image.
 FROM base AS community-build
@@ -408,6 +418,7 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
             /ctx/smocf05/kmod-moos-smocf05-7.3.4-200.1.moos1.fc44.x86_64.rpm; \
     fi
 COPY system_files/ /
+COPY --from=mokernel-build /out/moos-kernel-status /usr/libexec/moos-kernel-status
 COPY --from=moremote-build /out/ /usr/lib/mo-remote/
 # Keep the vendored app's standalone icon byte-identical to MoOS's new
 # moos-pc-remote master. The complete hicolor family and scalable SVG already
@@ -457,6 +468,7 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
 # Final gate: validate that the result is a well-formed bootc container
 # (clean /var, valid ostree layout, kernel present, ...). The build FAILS
 # here if the image is not deployable — cheap insurance before CI push.
+RUN /usr/bin/mokernel --version | grep -q "^MoKernel rev [0-9][0-9]* on Linux "
 RUN bootc container lint
 
 # The base image carries registry-facing Artifact Hub links for its own project.

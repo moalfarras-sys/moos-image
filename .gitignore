@@ -87,3 +87,5 @@ moplayer/build/
 moplayer/.dart_tool/
 moplayer/.flutter-plugins-dependencies
 moplayer/linux/flutter/ephemeral/
+
+/native/target/

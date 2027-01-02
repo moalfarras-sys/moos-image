@@ -32,12 +32,6 @@ set -uo pipefail
 # support conversation can start from a number instead of a guess.
 MOKERNEL_REV=2
 
-C_OK=$'\033[32m'; C_BAD=$'\033[31m'; C_WARN=$'\033[33m'
-C_DIM=$'\033[2m'; C_B=$'\033[1m'; C_N=$'\033[0m'
-[ -t 1 ] || { C_OK=""; C_BAD=""; C_WARN=""; C_DIM=""; C_B=""; C_N=""; }
-
-pass=0; drift=0
-
 # THE DECLARED POLICY.
 #
 # One line per knob: sysctl|<name>|<expected>|<why it is not the default>
@@ -66,77 +60,6 @@ if [ "$(uname -m)" = "x86_64" ]; then
     POLICY="${POLICY}${X86_POLICY}"
 fi
 
-value_of() {
-    case "$1" in
-        sysctl) sysctl -n "$2" 2>/dev/null ;;
-        module) lsmod 2>/dev/null | awk -v m="$2" '$1 == m {found=1} END {print (found ? "loaded" : "absent")}' ;;
-        karg)   case " $(tr '\0' ' ' < /proc/cmdline 2>/dev/null) " in *" $2 "*) echo present ;; *) echo absent ;; esac ;;
-    esac
-}
-
-print_status() {
-    printf '%s\n' "${C_B}MoKernel rev ${MOKERNEL_REV}${C_N} ${C_DIM}on Linux $(uname -r)${C_N}"
-    printf '%s\n' "${C_DIM}MoOS configures the signed Linux kernel; it does not fork or rebuild it.${C_N}"
-    printf '\n'
-    local kind name want why have
-    while IFS='|' read -r kind name want why; do
-        [ -n "${kind:-}" ] || continue
-        have="$(value_of "$kind" "$name")"
-        if [ "$have" = "$want" ]; then
-            pass=$((pass + 1))
-            printf '  %s✓%s %-38s %s\n' "$C_OK" "$C_N" "$name" "$have"
-        else
-            drift=$((drift + 1))
-            printf '  %s✗%s %-38s %s (expected %s)\n' "$C_BAD" "$C_N" "$name" "${have:-unset}" "$want"
-            printf '      %s%s%s\n' "$C_DIM" "$why" "$C_N"
-        fi
-    done <<<"$POLICY"
-
-    # The per-machine half: what moos-hardware-adapt decided for THIS box.
-    printf '\n%sPer-machine (moos-hardware-adapt)%s\n' "$C_B" "$C_N"
-    if [ -r /etc/moos/hardware-adapt.state ]; then
-        printf '  %s·%s adapted: %s\n' "$C_DIM" "$C_N" "$(head -1 /etc/moos/hardware-adapt.state | cut -c1-72)"
-    else
-        printf '  %s!%s this machine has not been adapted yet\n' "$C_WARN" "$C_N"
-    fi
-    local cap max
-    cap="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 2>/dev/null)"
-    max="$(cat /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq 2>/dev/null)"
-    if [ -n "$cap" ] && [ -n "$max" ] && [ "$max" -gt 0 ] 2>/dev/null; then
-        if [ $((cap * 100 / max)) -lt 95 ]; then
-            printf '  %s✗%s CPU ceiling %s MHz of %s MHz (%s%%)\n' \
-                "$C_BAD" "$C_N" "$((cap / 1000))" "$((max / 1000))" "$((cap * 100 / max))"
-            drift=$((drift + 1))
-        else
-            printf '  %s✓%s CPU may use its full %s MHz\n' "$C_OK" "$C_N" "$((max / 1000))"
-            pass=$((pass + 1))
-        fi
-    fi
-    for disk in /sys/block/nvme*n1 /sys/block/sd?; do
-        [ -r "$disk/queue/scheduler" ] || continue
-        printf '  %s·%s %-12s I/O scheduler %s\n' "$C_DIM" "$C_N" \
-            "$(basename "$disk")" "$(sed -n 's/.*\[\([a-z-]*\)\].*/\1/p' "$disk/queue/scheduler")"
-    done
-
-    printf '\n'
-    if [ "$drift" -eq 0 ]; then
-        printf '%s✓ %d kernel settings live, 0 drifted%s\n' "$C_OK" "$pass" "$C_N"
-        return 0
-    fi
-    printf '%s✗ %d drifted%s, %d live\n' "$C_BAD" "$drift" "$C_N" "$pass"
-    printf '%sA drifted value means the kernel is NOT running what MoOS declared.%s\n' "$C_DIM" "$C_N"
-    return 1
-}
-
-case "${1:-status}" in
-    status|"") print_status ;;
-    --version|version) echo "MoKernel rev ${MOKERNEL_REV} on Linux $(uname -r)" ;;
-    --quiet|-q) print_status >/dev/null; [ "$drift" -eq 0 ] ;;
-    --help|-h)
-        printf 'mokernel [status|--version|--quiet]\n\n'
-        printf '  status     what MoOS declares for the kernel, and what the kernel has (default)\n'
-        printf '  --version  MoKernel revision and the Linux release it rides\n'
-        printf '  --quiet    exit 0 when nothing has drifted; print nothing\n'
-        ;;
-    *) echo "mokernel: unknown argument '$1' (try --help)" >&2; exit 2 ;;
-esac
+# Keep policy and architecture selection here. The native reader owns all
+# measurements and exit codes. A missing reader must fail the self-check.
+exec /usr/libexec/moos-kernel-status "$MOKERNEL_REV" "$POLICY" "$@"

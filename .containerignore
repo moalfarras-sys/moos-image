@@ -66,3 +66,5 @@ output/
 # resolution captures of the OWNER'S LIVE DESKTOP. A local build must not hand
 # those to the builder, and a build context is not a private place.
 test-results/
+
+native/target/

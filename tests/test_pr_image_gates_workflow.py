@@ -35,7 +35,7 @@ def code(text: str) -> str:
 
 
 class SameImage(unittest.TestCase):
-    def test_remote_changes_build_both_images_before_merge(self) -> None:
+    def test_remote_and_rust_changes_build_both_images_before_merge(self) -> None:
         for containerfile in ('Containerfile', 'Containerfile.arm'):
             self.assertIn('COPY moremote/', (ROOT / containerfile).read_text())
         workflow = code(PR)
@@ -47,13 +47,14 @@ class SameImage(unittest.TestCase):
         inputs = ('moremote/agent-linux/PortalBridge.cs',
                   'moremote/agent-linux/mo-remote-portal.py',
                   'moremote/tests/MoRemote.Tests/PortalRecoveryTests.cs',
-                  'moremote/controller/package-lock.json')
+                  'moremote/controller/package-lock.json',
+                  'native/Cargo.lock', 'native/mokernel/src/main.rs')
         for lane, block in (('x86 PR', x86), ('ARM push', push), ('ARM PR', pull_request)):
             paths = re.findall(r'^\s*- "([^"]+)"\s*$', block, re.M)
             for path in inputs:
                 with self.subTest(lane=lane, path=path):
                     self.assertTrue(any(fnmatch.fnmatchcase(path, pattern) for pattern in paths),
-                                    f'{lane} omits shipped Remote input {path}')
+                                    f'{lane} omits shipped source input {path}')
 
     def test_moplayer_changes_build_both_images_before_merge(self) -> None:
         for containerfile in ('Containerfile', 'Containerfile.arm'):
