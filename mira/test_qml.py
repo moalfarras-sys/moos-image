@@ -518,9 +518,9 @@ class QmlTest(unittest.TestCase):
                 window.setProperty('sheet', sheet)
                 settle()
                 loaders = [item for item in window.findChildren(QQuickItem, 'miraDestination')
-                           if item.isVisible()]
+                           if item.isVisible() and item.property("active")]
                 if sheet not in destinations:
-                    self.assertFalse(loaders)
+                    self.assertEqual(len(loaders), int(sheet == "settings"))
                     continue
                 self.assertEqual(len(loaders), 1, sheet)
                 loader = loaders[0]
